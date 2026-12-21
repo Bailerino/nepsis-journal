@@ -1,0 +1,24 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="OrthodoxCross.qml">OrthodoxCross.qml</file>
+        <file alias="HistorySidebar.qml">HistorySidebar.qml</file>
+        <file alias="IconQuoteCard.qml">IconQuoteCard.qml</file>
+        <file alias="IconLightbox.qml">IconLightbox.qml</file>
+        <file alias="StateSelector.qml">StateSelector.qml</file>
+        <file alias="PromptCard.qml">PromptCard.qml</file>
+        <file alias="PromptSection.qml">PromptSection.qml</file>
+        <file alias="ShortcutsOverlay.qml">ShortcutsOverlay.qml</file>
+        <file alias="nepsis.svg">../share/nepsis.svg</file>
+        <file alias="icons/pantocrator.jpg">icons/pantocrator.jpg</file>
+        <file alias="icons/trinity.jpg">icons/trinity.jpg</file>
+        <file alias="icons/vladimirskaya.jpg">icons/vladimirskaya.jpg</file>
+        <file alias="icons/ladder.jpg">icons/ladder.jpg</file>
+        <file alias="icons/chrysostom.jpg">icons/chrysostom.jpg</file>
+        <file alias="icons/basil.jpg">icons/basil.jpg</file>
+        <file alias="icons/climacus.jpg">icons/climacus.jpg</file>
+        <file alias="icons/palamas.jpg">icons/palamas.jpg</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="i18n/da.json">i18n/da.json</file>
+    </qresource>
+</RCC>

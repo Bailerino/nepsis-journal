@@ -1,0 +1,40 @@
+#pragma once
+
+#include <QDate>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+struct SacredIcon {
+    QString key;
+    QString resourcePath;
+    QString title;
+    QString provenance;
+};
+
+struct PatristicQuote {
+    int id = 0;
+    QString text;
+    QString author;
+    QString source;
+    QString iconKey;
+};
+
+namespace Patristics {
+
+const QVector<SacredIcon> &sacredIcons();
+SacredIcon iconByKey(const QString &key);
+SacredIcon nextIcon(const QString &currentKey);
+
+const QVector<PatristicQuote> &quotes();
+PatristicQuote quoteById(int id);
+PatristicQuote quoteForDate(const QDate &date);
+PatristicQuote nextQuote(int currentId);
+
+const QStringList &reflectionPrompts();
+QString promptForDate(const QDate &date);
+QString nextPrompt(const QString &currentPrompt);
+
+const QStringList &canonicalStates();
+
+} // namespace Patristics

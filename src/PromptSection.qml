@@ -1,0 +1,172 @@
+import QtQuick
+import QtQuick.Layouts
+
+Item {
+    id: root
+    required property var winRoot
+    required property int mode
+
+    implicitHeight: stack.implicitHeight
+
+    function syncAll() {
+        morningGratitudeCard.syncText(backend.morningGratitude)
+        morningWatchfulnessCard.syncText(backend.morningWatchfulness)
+        morningIntentionCard.syncText(backend.morningIntention)
+        eveningThanksgivingCard.syncText(backend.eveningThanksgiving)
+        eveningExaminationCard.syncText(backend.eveningExamination)
+        eveningEntrustingCard.syncText(backend.eveningEntrusting)
+        reflectionCard.syncText(backend.reflectionBody)
+    }
+
+    Connections {
+        target: backend
+        function onEntryReloaded() {
+            root.syncAll()
+        }
+    }
+
+    StackLayout {
+        id: stack
+        anchors.left: parent.left
+        anchors.right: parent.right
+        currentIndex: root.mode
+
+        // Mode 0: Morning Watchfulness & Offering.
+        Item {
+            implicitHeight: morningCol.implicitHeight
+            ColumnLayout {
+                id: morningCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                spacing: 16
+
+                StateSelector {
+                    objectName: "morningStateSelector"
+                    Layout.fillWidth: true
+                    winRoot: root.winRoot
+                    promptText: qsTr("How is your heart as this day begins?")
+                    selectedStates: backend.morningStates
+                    onStateToggled: function(key) { backend.toggleMorningState(key) }
+                }
+
+                PromptCard {
+                    id: morningGratitudeCard
+                    Layout.fillWidth: true
+                    winRoot: root.winRoot
+                    eyebrow: qsTr("GRATITUDE")
+                    question: qsTr("What gift from God are you thankful for as this day begins?")
+                    placeholder: qsTr("Name a blessing, small or large, with a thankful heart…")
+                    initialText: backend.morningGratitude
+                    editorObjectName: "morningGratitudeEditor"
+                    onEdited: function(v) { backend.setMorningGratitude(v) }
+                }
+
+                PromptCard {
+                    id: morningWatchfulnessCard
+                    Layout.fillWidth: true
+                    winRoot: root.winRoot
+                    eyebrow: qsTr("WATCHFULNESS · NEPSIS")
+                    question: qsTr("What thought, passion, or distraction do you need to guard your heart against today?")
+                    placeholder: qsTr("Notice where impatience, anxiety, or pride may knock…")
+                    initialText: backend.morningWatchfulness
+                    editorObjectName: "morningWatchfulnessEditor"
+                    onEdited: function(v) { backend.setMorningWatchfulness(v) }
+                }
+
+                PromptCard {
+                    id: morningIntentionCard
+                    Layout.fillWidth: true
+                    winRoot: root.winRoot
+                    eyebrow: qsTr("SERVICE & INTENTION")
+                    question: qsTr("How can you show patience, humility, or love to someone God places in your path today?")
+                    placeholder: qsTr("Set one quiet, concrete intention for the day ahead…")
+                    initialText: backend.morningIntention
+                    editorObjectName: "morningIntentionEditor"
+                    onEdited: function(v) { backend.setMorningIntention(v) }
+                }
+            }
+        }
+
+        // Mode 1: Evening Examination of Conscience & Thanksgiving.
+        Item {
+            implicitHeight: eveningCol.implicitHeight
+            ColumnLayout {
+                id: eveningCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                spacing: 16
+
+                StateSelector {
+                    objectName: "eveningStateSelector"
+                    Layout.fillWidth: true
+                    winRoot: root.winRoot
+                    promptText: qsTr("How does your heart rest tonight?")
+                    selectedStates: backend.eveningStates
+                    onStateToggled: function(key) { backend.toggleEveningState(key) }
+                }
+
+                PromptCard {
+                    id: eveningThanksgivingCard
+                    Layout.fillWidth: true
+                    winRoot: root.winRoot
+                    eyebrow: qsTr("THANKSGIVING")
+                    question: qsTr("Where did you notice God's grace, beauty, or mercy today?")
+                    placeholder: qsTr("Recall the quiet mercies of this day…")
+                    initialText: backend.eveningThanksgiving
+                    editorObjectName: "eveningThanksgivingEditor"
+                    onEdited: function(v) { backend.setEveningThanksgiving(v) }
+                }
+
+                PromptCard {
+                    id: eveningExaminationCard
+                    Layout.fillWidth: true
+                    winRoot: root.winRoot
+                    eyebrow: qsTr("EXAMINATION OF CONSCIENCE")
+                    question: qsTr("Where did you lose watchfulness, speak hastily, or turn away from peace today?")
+                    placeholder: qsTr("Be honest and gentle—bring each failing quietly before God…")
+                    initialText: backend.eveningExamination
+                    editorObjectName: "eveningExaminationEditor"
+                    onEdited: function(v) { backend.setEveningExamination(v) }
+                }
+
+                PromptCard {
+                    id: eveningEntrustingCard
+                    Layout.fillWidth: true
+                    winRoot: root.winRoot
+                    eyebrow: qsTr("ENTRUSTING TO GOD")
+                    question: qsTr("What burden or worry can you lay down in prayer before you rest tonight?")
+                    placeholder: qsTr("Release what you cannot carry and commend the night to Christ…")
+                    initialText: backend.eveningEntrusting
+                    editorObjectName: "eveningEntrustingEditor"
+                    onEdited: function(v) { backend.setEveningEntrusting(v) }
+                }
+            }
+        }
+
+        // Mode 2: Freeform Quiet Reflection.
+        Item {
+            implicitHeight: reflectionCol.implicitHeight
+            ColumnLayout {
+                id: reflectionCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                spacing: 16
+
+                PromptCard {
+                    id: reflectionCard
+                    Layout.fillWidth: true
+                    winRoot: root.winRoot
+                    eyebrow: qsTr("QUIET REFLECTION")
+                    question: backend.reflectionPrompt
+                    placeholder: qsTr("Write freely in stillness…")
+                    initialText: backend.reflectionBody
+                    editorObjectName: "reflectionEditor"
+                    minEditorHeight: 240
+                    actionLabel: qsTr("New prompt")
+                    onActionClicked: backend.cycleReflectionPrompt()
+                    onEdited: function(v) { backend.setReflectionBody(v) }
+                }
+            }
+        }
+    }
+}
