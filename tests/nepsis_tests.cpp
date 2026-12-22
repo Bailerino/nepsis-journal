@@ -1,3 +1,4 @@
+#include <QClipboard>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -14,12 +15,16 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QTemporaryDir>
+#include <QTextBlock>
+#include <QTextDocument>
+#include <QTextLayout>
 #include <QThread>
 #include <QtQuickTest/quicktest.h>
 #include <QtTest>
 
 #include "backend.h"
 #include "backups.h"
+#include "churchday.h"
 #include "churchyear.h"
 #include "customquotes.h"
 #include "journalstore.h"
@@ -28,6 +33,7 @@
 #include "pomyanik.h"
 #include "reminders.h"
 #include "sayings.h"
+#include "scripture.h"
 #include "singleinstance.h"
 #include "theme.h"
 #include "translator.h"
@@ -1119,6 +1125,8 @@ private slots:
         cleanBackend.refreshToday(day2);
         QCOMPARE(cleanBackend.currentDate(), day2);
         QVERIFY(cleanBackend.isToday());
+        QVERIFY(cleanBackend.churchDay()->isToday()); // and The Day with it
+        QCOMPARE(cleanBackend.churchDay()->date(), day2);
 
         // Case 2: Active unsaved writing is preserved and isToday updates cleanly.
         Backend dirtyBackend(dir.path(), day1);
@@ -1176,24 +1184,42 @@ private slots:
             {{2026, 2, 15}, {"Judgment Sunday (Meatfare)"}, "Triodion", ""},
             {{2026, 2, 16}, {}, "Cheesefare Week", ""},
             {{2026, 2, 22}, {"Forgiveness Sunday (Cheesefare)"}, "Cheesefare Week", ""},
-            {{2026, 2, 23}, {}, "Great Lent · Week 1", ""},
+            {{2026, 2, 14}, {"Saturday of Souls"}, "Triodion", ""},
+            {{2026, 2, 23}, {"Clean Monday"}, "Great Lent · Week 1", ""},
+            {{2026, 2, 24}, {}, "Great Lent · Week 1", ""},
+            {{2026, 2, 28}, {"St. Theodore the Tyro and the Miracle of the Kollyva"}, "Great Lent · Week 1", ""},
+            {{2026, 3, 26}, {"Great Canon of St. Andrew of Crete"}, "Great Lent · Week 5", ""},
+            {{2026, 3, 28}, {"Saturday of the Akathist"}, "Great Lent · Week 5", ""},
             {{2026, 3, 22}, {"Sunday of St. John Climacus"}, "Great Lent · Week 4", "ladder"},
             {{2026, 3, 25}, {"Annunciation of the Theotokos"}, "Great Lent · Week 5", "vladimirskaya"},
             {{2026, 3, 29}, {"Sunday of St. Mary of Egypt"}, "Great Lent · Week 5", ""},
             {{2026, 4, 4}, {"Lazarus Saturday"}, "Great Lent", ""},
             {{2026, 4, 6}, {"Great & Holy Monday"}, "Holy Week", "pantocrator"},
             {{2026, 4, 12}, {"Holy Pascha"}, "Bright Week", "pantocrator"},
-            {{2026, 4, 15}, {}, "Bright Week", "pantocrator"},
+            {{2026, 4, 15}, {"Bright Wednesday"}, "Bright Week", "pantocrator"},
+            {{2026, 4, 17}, {"Bright Friday", "Life-Giving Spring of the Theotokos"}, "Bright Week", "pantocrator"},
             {{2026, 4, 19}, {"Thomas Sunday"}, "Paschaltide", ""},
             {{2026, 5, 6}, {"Mid-Pentecost"}, "Paschaltide", ""},
             {{2026, 5, 31}, {"Holy Pentecost"}, "Paschaltide", "trinity"},
-            {{2026, 6, 1}, {}, "Trinity Week", "trinity"},
+            {{2026, 5, 30}, {"Saturday of Souls"}, "Paschaltide", ""},
+            {{2026, 6, 1}, {"Monday of the Holy Spirit"}, "Trinity Week", "trinity"},
+            {{2026, 6, 2}, {}, "Trinity Week", "trinity"},
             {{2026, 6, 7}, {"Sunday of All Saints"}, "", ""},
             {{2026, 6, 8}, {}, "Apostles' Fast", ""},
             {{2026, 6, 29}, {"Sts. Peter & Paul"}, "", "pantocrator"},
             {{2026, 8, 6}, {"Transfiguration of the Lord"}, "Dormition Fast", "pantocrator"},
             {{2026, 11, 14}, {}, "", ""},
             {{2026, 11, 15}, {}, "Nativity Fast", ""},
+            // Sundays named for what stands beside them.
+            {{2026, 7, 19}, {"Sunday of the Fathers of the Fourth Council"}, "", ""},
+            {{2026, 9, 13}, {"Sunday before the Holy Cross"}, "", ""},
+            {{2026, 9, 20}, {"Sunday after the Holy Cross"}, "", ""},
+            {{2026, 10, 11}, {"Sunday of the Fathers of the Seventh Council"}, "", ""},
+            {{2026, 12, 20}, {"Sunday before the Nativity"}, "Nativity Fast", ""},
+            {{2023, 12, 24}, {"Eve of the Nativity", "Sunday before the Nativity"}, "Nativity Fast", ""},
+            {{2026, 12, 27}, {"Sunday after the Nativity"}, "Christmastide", ""},
+            {{2027, 1, 3}, {"Sunday before Theophany"}, "Christmastide", ""},
+            {{2027, 1, 10}, {"Sunday after Theophany"}, "", ""},
             {{2026, 12, 25}, {"Nativity of Christ"}, "Christmastide", "vladimirskaya"},
             {{2027, 1, 5}, {"Eve of Theophany"}, "", ""},
             // Pascha so late that the Apostles' Fast is over before it begins.
@@ -1207,6 +1233,9 @@ private slots:
             {{2026, 4, 7}, {"Great & Holy Tuesday", "Annunciation of the Theotokos"}, "Holy Week", "pantocrator"},
             {{2026, 7, 11}, {}, "Apostles' Fast", ""},
             {{2026, 7, 12}, {"Sts. Peter & Paul"}, "", "pantocrator"},
+            {{2026, 1, 11}, {"Sunday after the Nativity"}, "Christmastide", ""},
+            // A great feast comes before what the day of the week is called.
+            {{2010, 2, 15}, {"Presentation of the Lord", "Clean Monday"}, "Great Lent · Week 1", "vladimirskaya"},
             {{2026, 12, 25}, {}, "Nativity Fast", ""},
             {{2027, 1, 18}, {"Eve of Theophany"}, "", ""},
             {{2075, 4, 7}, {"Holy Pascha", "Annunciation of the Theotokos"}, "Bright Week", "pantocrator"},
@@ -1317,6 +1346,297 @@ private slots:
         Backend backend(dir.path() + "/entries", holyThursday);
         QCOMPARE(backend.archdiocese(), QStringLiteral("greek"));
         QVERIFY(backend.showStreaks());
+    }
+
+    void daysAroundTheFeastsBelongToThem() {
+        struct Day {
+            QDate date;
+            QString belongs;
+        };
+        // As the Antiochian Archdiocese names them.
+        const QVector<Day> days = {
+            {{2027, 1, 2}, "Forefeast of Theophany"},
+            {{2027, 1, 5}, ""}, // the Eve has its own name
+            {{2027, 1, 6}, ""},
+            {{2027, 1, 7}, "Afterfeast of Theophany"},
+            {{2027, 1, 14}, "Leavetaking of Theophany"},
+            {{2027, 1, 15}, ""},
+            {{2027, 2, 1}, "Forefeast of the Presentation"},
+            {{2027, 2, 9}, "Leavetaking of the Presentation"},
+            {{2037, 2, 3}, ""}, // not so near to Lent
+            {{2027, 3, 24}, "Forefeast of the Annunciation"},
+            {{2027, 3, 26}, ""},
+            {{2018, 3, 24}, "Forefeast of the Annunciation"},
+            {{2026, 5, 20}, "Leavetaking of Pascha"},
+            {{2026, 5, 21}, ""},
+            {{2026, 5, 22}, "Afterfeast of the Ascension"},
+            {{2026, 5, 29}, "Leavetaking of the Ascension"},
+            {{2026, 6, 6}, "Leavetaking of Pentecost"},
+            {{2026, 8, 5}, "Forefeast of the Transfiguration"},
+            {{2026, 8, 13}, "Leavetaking of the Transfiguration"},
+            {{2026, 8, 14}, "Forefeast of the Dormition"},
+            {{2026, 8, 23}, "Leavetaking of the Dormition"},
+            {{2026, 9, 7}, "Forefeast of the Nativity of the Theotokos"},
+            {{2026, 9, 12}, "Leavetaking of the Nativity of the Theotokos"},
+            {{2026, 9, 13}, "Forefeast of the Exaltation of the Cross"},
+            {{2026, 9, 21}, "Leavetaking of the Exaltation of the Cross"},
+            {{2026, 11, 20}, "Forefeast of the Entry of the Theotokos"},
+            {{2026, 11, 25}, "Leavetaking of the Entry of the Theotokos"},
+            {{2026, 12, 19}, ""},
+            {{2026, 12, 22}, "Forefeast of the Nativity of Christ"},
+            {{2026, 12, 24}, ""},
+            {{2026, 12, 26}, "Afterfeast of the Nativity of Christ"},
+            {{2026, 12, 31}, "Leavetaking of the Nativity of Christ"},
+        };
+        for (const Day &day : days)
+            QCOMPARE(day.date.toString(Qt::ISODate) + ' ' + Liturgical::dayInfo(day.date, CalendarStyle::RevisedJulian).feastNearby(),
+                     day.date.toString(Qt::ISODate) + ' ' + day.belongs);
+        QCOMPARE(Liturgical::dayInfo({2027, 1, 4}, CalendarStyle::OldCalendar).feastNearby(),
+                 QStringLiteral("Forefeast of the Nativity of Christ"));
+    }
+
+    void tonesFollowTheWeeks() {
+        const auto tones = [](QDate date, int days, int step = 1) {
+            QList<int> found;
+            for (; days > 0; --days, date = date.addDays(step))
+                found << Liturgical::dayInfo(date, CalendarStyle::RevisedJulian).tone();
+            return found;
+        };
+        // From Lazarus Saturday to the week after Thomas Sunday: Bright Week
+        // has a tone for each day, and the great days have their own hymns.
+        QCOMPARE(tones({2026, 4, 3}, 19), QList<int>({1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3, 4, 5, 6, 8, 0, 1, 1}));
+        // The Sundays of 2026 from the Ascension on, with Pentecost.
+        QCOMPARE(tones({2026, 5, 24}, 10, 7), QList<int>({6, 0, 8, 1, 2, 3, 4, 5, 6, 7}));
+        QCOMPARE(tones({2026, 5, 21}, 1), QList<int>({0}));
+        // The feasts of the Lord, among their neighbours.
+        QCOMPARE(tones({2026, 12, 24}, 3), QList<int>({4, 0, 4}));
+        QCOMPARE(tones({2027, 1, 5}, 3), QList<int>({6, 0, 6}));
+        QCOMPARE(tones({2026, 8, 5}, 3), QList<int>({8, 0, 8}));
+        QCOMPARE(tones({2026, 9, 13}, 3), QList<int>({6, 0, 6}));
+        QCOMPARE(tones({2026, 10, 4}, 2, 7), QList<int>({1, 2})); // as a parish's bulletin has them
+    }
+
+    void everyPassageHasItsWords() {
+        QMap<QByteArray, QString> passages; // and a day that reads each
+        for (const CalendarStyle style : {CalendarStyle::RevisedJulian, CalendarStyle::OldCalendar}) {
+            for (QDate date(2000, 1, 1); date.year() < 2100; date = date.addDays(1)) {
+                const LiturgicalDay day = Liturgical::dayInfo(date, style);
+                for (const Archdiocese archdiocese : {Archdiocese::Antiochian, Archdiocese::Greek}) {
+                    const QList<Reading> readings = ChurchYear::readings(day, style, archdiocese);
+                    QVERIFY2(!readings.isEmpty(), qPrintable(date.toString(Qt::ISODate)));
+                    for (const Reading &reading : readings)
+                        passages.insert(reading.passage.toByteArray(), date.toString(Qt::ISODate));
+                }
+            }
+        }
+        QVERIFY(passages.size() > 600);
+
+        static const QRegularExpression firstVerse("(\\d+):(\\d+)"), lastVerse("(\\d+)$"), number("(?:(\\d+):)?(\\d+)$");
+        // The Septuagint's Proverbs don't have these, or join them to another.
+        const QSet<QString> absent = {"1:16", "4:7", "8:33", "11:4", "11:11", "13:6", "16:2", "16:3", "16:4", "21:5", "23:23"};
+        QStringList faults;
+        QSet<QString> books;
+        for (auto it = passages.cbegin(); it != passages.cend(); ++it) {
+            const QString cited = QString::fromLatin1(it.key());
+            const auto check = [&](bool fine, const QString &what) {
+                if (!fine)
+                    faults << cited + " (" + it.value() + "): " + what;
+            };
+            const QList<Scripture::Verse> verses = Scripture::verses(it.key());
+            check(!verses.isEmpty(), "no words");
+            if (verses.isEmpty())
+                continue;
+            check(verses.first().label == firstVerse.match(cited).captured(2), "begins at " + verses.first().label);
+            check(number.match(verses.last().label).captured(2) == lastVerse.match(cited).captured(1)
+                      || (cited == "Prov 15:20-16:9" && verses.last().text.endsWith("the ungodly man is kept for the evil day.")),
+                  "ends at " + verses.last().label);
+            check(verses.first().startsParagraph, "no first paragraph");
+            QString chapter = firstVerse.match(cited).captured(1);
+            int before = verses.first().label.toInt() - 1;
+            for (const Scripture::Verse &verse : verses) {
+                const auto label = number.match(verse.label);
+                const int at = label.captured(2).toInt();
+                if (!label.captured(1).isEmpty())
+                    chapter = label.captured(1);
+                int next = before + 1;
+                while (cited.startsWith("Prov ") && absent.contains(chapter + ':' + QString::number(next)))
+                    ++next;
+                // Out of turn only where the citation has a gap, or passes to
+                // another chapter.
+                check(at == next || (at == 1 && !label.captured(1).isEmpty())
+                          || cited.contains(QRegularExpression("[;,] (?:\\w+ )?(?:\\d+:)?" + QString::number(at) + "\\b")),
+                      QStringLiteral("%1 after %2").arg(verse.label).arg(before));
+                check(!verse.text.isEmpty() && verse.text == verse.text.simplified() && !verse.text.contains(QRegularExpression("[¶=<>\\d]")),
+                      verse.label + ": " + verse.text);
+                before = at;
+            }
+            for (const QString &part : Scripture::reference(it.key()).split("; ")) {
+                if (part.contains(QChar(QChar::Nbsp)))
+                    books << part.left(part.lastIndexOf(QChar(QChar::Nbsp))).replace(QChar(QChar::Nbsp), ' ');
+            }
+        }
+        QVERIFY2(faults.isEmpty(), qPrintable(faults.mid(0, 12).join('\n')));
+        // None of them under the table's short name.
+        QCOMPARE(books, QSet<QString>({"Genesis", "Proverbs", "Isaiah", "Joel", "Zechariah", "Matthew", "Mark", "Luke", "John", "Acts",
+                                       "Romans", "1 Corinthians", "2 Corinthians", "Galatians", "Ephesians", "Philippians", "Colossians",
+                                       "1 Thessalonians", "2 Thessalonians", "1 Timothy", "2 Timothy", "Titus", "Philemon", "Hebrews",
+                                       "James", "1 Peter", "2 Peter", "1 John", "2 John", "3 John", "Jude"}));
+    }
+
+    void passagesAreQuotedWordForWord() {
+        const auto labels = [](const char *citation) {
+            QStringList out;
+            for (const Scripture::Verse &verse : Scripture::verses(citation))
+                out << (verse.startsParagraph ? "¶" : "") + QString(verse.label).replace(QChar(QChar::Nbsp), ' ');
+            return out.join(' ');
+        };
+        const auto words = [](const char *citation) { return Scripture::verses(citation).first().text; };
+        // The King James Version, and Brenton's Septuagint.
+        QCOMPARE(words("John 1:1-17"), QStringLiteral("In the beginning was the Word, and the Word was with God, and the Word was God."));
+        QCOMPARE(words("Heb 9:8-23"), QStringLiteral("The Holy Ghost this signifying, that the way into the holiest of all was not yet made "
+                                                     "manifest, while as the first tabernacle was yet standing:"));
+        QCOMPARE(words("Gen 1:1-13"), QStringLiteral("In the beginning God made the heaven and the earth."));
+        QCOMPARE(words("Isa 1:1-20"), QStringLiteral("The vision which Esaias the son of Amos saw, which he saw against Juda and against "
+                                                     "Jerusalem, in the reign of Ozias, and Joatham, and Achaz, and Ezekias, who reigned "
+                                                     "over Judea."));
+
+        // A gap begins a paragraph. Where the chapter or the book changes, the
+        // verse says so.
+        QCOMPARE(labels("Acts 1:12-17, 21-26"), QStringLiteral("¶12 13 14 ¶15 16 17 ¶21 22 23 24 25 26"));
+        QCOMPARE(labels("Matt 8:28-9:1"), QStringLiteral("¶28 29 30 31 32 33 34 ¶9:1"));
+        const QString thursday = labels("Matt 26:1-20; John 13:3-17; Matt 26:21-39; Luke 22:43-44; Matt 26:40-27:2");
+        QVERIFY2(thursday.contains(" 20 ¶John 13:3 4 ") && thursday.contains(" 17 ¶Matthew 26:21 22 "), qPrintable(thursday));
+        QVERIFY2(thursday.contains(" 39 ¶Luke 22:43 44 ¶Matthew 26:40 41 ") && thursday.endsWith(" 75 ¶27:1 2"), qPrintable(thursday));
+        QCOMPARE(Scripture::reference("Titus 1:1-5; 2:15-3:2, 12-15"),
+                 QStringLiteral("Titus\u00a01:1–5; 2:15–3:2, 12–15"));
+        QCOMPARE(Scripture::reference("1Tim 4:4-8, 16"), QStringLiteral("1\u00a0Timothy\u00a04:4–8, 16"));
+        QVERIFY(Scripture::verses("Obad 1:1-9").isEmpty()); // which is never read
+
+        // On the page a number is never left at the end of a line, with its
+        // verse on the next.
+        const QString html = Scripture::richText("Matt 26:1-20; John 13:3-17; Matt 26:21-39; Luke 22:43-44; Matt 26:40-27:2");
+        QVERIFY(html.startsWith("<p><span class=\"verse\">1\u00a0</span>And it came to pass"));
+        QTextDocument page;
+        page.setHtml(html);
+        int lines = 0;
+        for (int width = 220; width < 900; width += 20) {
+            page.setTextWidth(width);
+            QVERIFY(page.size().height() > 0); // which lays it out
+            for (QTextBlock block = page.begin(); block.isValid(); block = block.next()) {
+                for (int i = 0; i < block.layout()->lineCount(); ++i, ++lines) {
+                    const QTextLine line = block.layout()->lineAt(i);
+                    const QString text = block.text().mid(line.textStart(), line.textLength()).trimmed();
+                    QVERIFY2(!text.back().isDigit(), qPrintable(text));
+                }
+            }
+        }
+        QVERIFY2(lines > 1000, qPrintable(QString::number(lines)));
+    }
+
+    void readingsFollowTheArchdioceseAndTheCalendar() {
+        struct Day {
+            QDate date;
+            QString antioch;
+            QString greek; // where it differs
+        };
+        const auto read = [](const QDate &date, CalendarStyle style, Archdiocese archdiocese) {
+            return ChurchDay::readingsInShort(Liturgical::dayInfo(date, style), style, archdiocese).replace(QChar(QChar::Nbsp), ' ');
+        };
+        // As the two archdioceses published them.
+        const QVector<Day> days = {
+            {{2026, 12, 22}, "Hebrews 9:8–23  ·  Mark 10:2–12", ""},
+            {{2026, 12, 25}, "Galatians 4:4–7  ·  Matthew 2:1–12", ""},
+            {{2026, 2, 23}, "Isaiah 1:1–20  ·  Genesis 1:1–13  ·  Proverbs 1:1–20", ""},
+            {{2026, 4, 12}, "Acts 1:1–8  ·  John 1:1–17", ""},
+            {{2026, 6, 14}, "Acts 11:19–30  ·  Matthew 4:18–23", "Romans 2:10–16  ·  Matthew 4:18–23"},
+            {{2026, 11, 27}, "1 Timothy 4:4–8, 16  ·  Luke 19:12–28", "1 Timothy 4:4–8  ·  Luke 19:12–28"},
+        };
+        for (const Day &day : days) {
+            QCOMPARE(read(day.date, CalendarStyle::RevisedJulian, Archdiocese::Antiochian), day.antioch);
+            QCOMPARE(read(day.date, CalendarStyle::RevisedJulian, Archdiocese::Greek), day.greek.isEmpty() ? day.antioch : day.greek);
+        }
+        QCOMPARE(read({2027, 1, 7}, CalendarStyle::OldCalendar, Archdiocese::Antiochian), days.at(1).antioch);
+        QVERIFY(read({2026, 12, 25}, CalendarStyle::OldCalendar, Archdiocese::Antiochian) != days.at(1).antioch);
+        // The table ends there.
+        QCOMPARE(read({1999, 12, 31}, CalendarStyle::RevisedJulian, Archdiocese::Greek), QString());
+        QCOMPARE(read({2100, 1, 1}, CalendarStyle::RevisedJulian, Archdiocese::Greek), QString());
+    }
+
+    void everyDayHasAName() {
+        ChurchDay page(QDate(2026, 12, 22));
+        // Whatever is kept, the page has a title, a fast and readings.
+        for (const CalendarStyle style : {CalendarStyle::RevisedJulian, CalendarStyle::OldCalendar}) {
+            for (const Archdiocese archdiocese : {Archdiocese::Antiochian, Archdiocese::Greek}) {
+                page.setPractice(style, archdiocese);
+                for (page.show("2027-12-31"); page.date() >= QDate(2024, 1, 1); page.step(-1)) {
+                    const QVariantMap day = page.page();
+                    const QString title = day["title"].toString();
+                    QVERIFY2(!title.isEmpty() && !day["fast"].toString().isEmpty() && !day["readings"].toList().isEmpty(),
+                             qPrintable(page.dateIso()));
+                    QVERIFY2(!day["others"].toStringList().contains(title), qPrintable(page.dateIso() + ' ' + title));
+                }
+            }
+        }
+
+        const auto describe = [&](const QString &date) {
+            page.show(date);
+            const QVariantMap day = page.page();
+            return QStringList{day["eyebrow"].toString().replace("  ·  ", " · "), day["title"].toString(), day["others"].toStringList().value(0)};
+        };
+        page.setPractice(CalendarStyle::RevisedJulian, Archdiocese::Antiochian);
+        QCOMPARE(describe("2026-12-22"), QStringList({"Nativity Fast · Forefeast of the Nativity of Christ · Tone 4", "Anastasia the Great Martyr",
+                                                      "Chrysogonos, Theodota, Evodias, & Eutychianus, the Martyrs"}));
+        QCOMPARE(describe("2026-12-25").at(1), QStringLiteral("Nativity of Christ"));
+        // Sundays go by their Gospel when nothing greater names them.
+        QCOMPARE(describe("2026-10-04"), QStringList({"Tone 1", "2nd Sunday of Luke", "Hierotheus, Bishop of Athens"}));
+        QCOMPARE(describe("2026-07-05").at(1), QStringLiteral("5th Sunday of Matthew"));
+        QCOMPARE(describe("2025-09-28").at(1), QStringLiteral("1st Sunday of Luke"));
+        // The fourth of Luke, which the Fathers of the Council take over.
+        QCOMPARE(describe("2025-10-12"), QStringList({"Tone 1", "Sunday of the Fathers of the Seventh Council",
+                                                      "Probus, Andronicus, & Tarachus, Martyrs of Tarsus"}));
+        QCOMPARE(describe("2027-02-14").at(1), QStringLiteral("Sunday of the Canaanite Woman"));
+        QCOMPARE(describe("2026-06-14"), QStringList({"Apostles' Fast · Tone 1", "Sunday of All Saints of Antioch and North America",
+                                                      "Holy Prophet Elisseus (Elisha)"}));
+        // Antioch's own bishop of Brooklyn, on the first Saturday of November.
+        QCOMPARE(describe("2026-11-07").at(1), QStringLiteral("Raphael, Bishop of Brooklyn"));
+        QVERIFY(describe("2026-11-14").at(1) != QStringLiteral("Raphael, Bishop of Brooklyn"));
+        QCOMPARE(page.page()["churchDate"].toString(), QString());
+        page.setPractice(CalendarStyle::RevisedJulian, Archdiocese::Greek);
+        QCOMPARE(describe("2026-06-14").at(1), QStringLiteral("2nd Sunday of Matthew"));
+        QVERIFY(describe("2026-11-07").at(1) != QStringLiteral("Raphael, Bishop of Brooklyn"));
+        // On the Old Calendar the saints are those of its own date.
+        page.setPractice(CalendarStyle::OldCalendar, Archdiocese::Antiochian);
+        QCOMPARE(describe("2027-01-04"), QStringList({"Nativity Fast · Forefeast of the Nativity of Christ · Tone 6", "Anastasia the Great Martyr",
+                                                      "Chrysogonos, Theodota, Evodias, & Eutychianus, the Martyrs"}));
+        QCOMPARE(page.page()["churchDate"].toString(), QStringLiteral("December 22 on the Old Calendar"));
+        // Beyond the table there is still the day, without its fast and readings.
+        page.show("2101-12-25");
+        QVERIFY(!page.page()["title"].toString().isEmpty() && page.page()["readings"].toList().isEmpty());
+        QVERIFY(!page.page().contains("fast"));
+    }
+
+    void theDaysPageHasADateOfItsOwn() {
+        ChurchDay page(QDate(2026, 12, 22));
+        QSignalSpy changes(&page, &ChurchDay::changed);
+        QVERIFY(page.isToday() && page.canWrite());
+        page.show("2026-12-22"); // where it is already
+        page.show("tomorrow");
+        QCOMPARE(changes.count(), 0);
+        page.step(1);
+        QCOMPARE(page.dateIso(), QStringLiteral("2026-12-23"));
+        QVERIFY(!page.isToday() && !page.canWrite());
+        // Midnight makes it today, and the next one leaves it where it is not
+        // looking at today.
+        page.setToday(QDate(2026, 12, 23));
+        QVERIFY(page.isToday() && page.canWrite());
+        page.setToday(QDate(2026, 12, 24));
+        QCOMPARE(page.dateIso(), QStringLiteral("2026-12-24"));
+        page.show("2026-04-12");
+        page.setToday(QDate(2026, 12, 25));
+        QCOMPARE(page.dateIso(), QStringLiteral("2026-04-12"));
+        QVERIFY(page.canWrite());
+        page.showToday();
+        QCOMPARE(page.dateIso(), QStringLiteral("2026-12-25"));
     }
 
     void pomyanikRoundTripAndMutations() {
@@ -1914,6 +2234,13 @@ private slots:
         QCOMPARE(app.window->property("activeView").toString(), QStringLiteral("journal"));
         QCOMPARE(app.window->property("mode").toInt(), 1);
         QCOMPARE(app.backend.currentDateIso(), QStringLiteral("2026-12-20"));
+        // The Day is today's unless another is named, and leaves the journal be.
+        ask({{"date", ""}, {"view", "day"}, {"mode", -1}});
+        QCOMPARE(app.window->property("activeView").toString(), QStringLiteral("day"));
+        QCOMPARE(app.backend.churchDay()->dateIso(), QStringLiteral("2026-12-22"));
+        ask({{"date", "2027-05-02"}, {"view", "day"}, {"mode", -1}});
+        QCOMPARE(app.backend.churchDay()->dateIso(), QStringLiteral("2027-05-02"));
+        QCOMPARE(app.backend.currentDateIso(), QStringLiteral("2026-12-20"));
 
         // A copy can be made and put back from the settings page.
         app.backend.setMorningGratitude(QStringLiteral("Before."));
@@ -1930,6 +2257,148 @@ private slots:
         app.picture("put-back");
         QMetaObject::invokeMethod(confirm, "clicked");
         QTRY_COMPARE(app.backend.morningGratitude(), QStringLiteral("Before."));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    void theDayOpensFromEverywhereAndKeepsItsDate() {
+        QTemporaryDir dir;
+        TestWindow app(dir.path(), QDate(2026, 12, 22));
+        QVERIFY(app.isReady());
+        app.window->resize(1200, 900);
+        const auto view = [&] { return app.window->property("activeView").toString(); };
+        const auto text = [&](const char *name) {
+            auto *label = app.find(name);
+            return label ? label->property("text").toString().replace(QChar(QChar::Nbsp), ' ') : QStringLiteral("(missing)");
+        };
+        const auto title = [&] { return app.find("dayHeader")->property("title").toString(); };
+        const auto isShown = [&](const char *name) { return app.find(name) && app.find(name)->isVisible(); };
+
+        QCOMPARE(text("appointedReadingsLabel"), QStringLiteral("Hebrews 9:8–23  ·  Mark 10:2–12"));
+        // From the keyboard, the sidebar, and the two lines above the saying.
+        app.press(Qt::Key_G, Qt::ControlModifier);
+        QCOMPARE(view(), QStringLiteral("day"));
+        QCOMPARE(title(), QStringLiteral("Anastasia the Great Martyr"));
+        QCOMPARE(text("dayFast"), QStringLiteral("Strict fast"));
+        QVERIFY(text("dayFastNote").endsWith("ask your priest how to keep it."));
+        QCOMPARE(text("readingReference_0"), QStringLiteral("Hebrews 9:8–23"));
+        QCOMPARE(text("readingReference_1"), QStringLiteral("Mark 10:2–12"));
+        app.press(Qt::Key_Escape);
+        QCOMPARE(view(), QStringLiteral("journal"));
+        QVERIFY(!app.find("dayHeader"));
+        for (const char *line : {"liturgicalSummaryLabel", "appointedReadingsLabel"}) {
+            app.click(item(app.find(line), "words"));
+            QCOMPARE(view(), QStringLiteral("day"));
+            app.press(Qt::Key_G, Qt::ControlModifier);
+            QCOMPARE(view(), QStringLiteral("journal"));
+        }
+        app.click(app.find("navDay"));
+        QCOMPARE(view(), QStringLiteral("day"));
+
+        // It looks ahead, where the journal can't follow.
+        QVERIFY(!isShown("todayButton") && isShown("writeOnThisDay"));
+        app.press(Qt::Key_Right, Qt::AltModifier);
+        app.click(app.find("nextDayButton"));
+        QCOMPARE(app.backend.churchDay()->dateIso(), QStringLiteral("2026-12-24"));
+        QCOMPARE(app.backend.currentDateIso(), QStringLiteral("2026-12-22"));
+        QCOMPARE(title(), QStringLiteral("Eve of the Nativity"));
+        QVERIFY(isShown("todayButton") && !isShown("writeOnThisDay"));
+        app.click(app.find("day_26"));
+        QCOMPARE(app.backend.churchDay()->dateIso(), QStringLiteral("2026-12-25"));
+        QCOMPARE(view(), QStringLiteral("day"));
+        QCOMPARE(title(), QStringLiteral("Nativity of Christ"));
+        QCOMPARE(text("dayFast"), QStringLiteral("No fast"));
+        QVERIFY(!text("dayFastNote").contains("priest"));
+        app.click(app.find("todayButton"));
+        QVERIFY(app.backend.churchDay()->isToday());
+
+        // From a day that has come, a step to its page in the journal.
+        app.press(Qt::Key_Left, Qt::AltModifier);
+        QTRY_VERIFY(isShown("writeOnThisDay"));
+        app.press(Qt::Key_End);
+        auto *flick = app.find("mainFlick");
+        QTRY_COMPARE(flick->property("contentY").toReal(), flick->property("contentHeight").toReal() - flick->height());
+        app.click(app.find("writeOnThisDay"));
+        QCOMPARE(view(), QStringLiteral("journal"));
+        QCOMPARE(app.backend.currentDateIso(), QStringLiteral("2026-12-21"));
+        // There the days to come are still out of reach, and The Day opens on
+        // the journal's own.
+        app.click(app.find("day_26"));
+        QCOMPARE(app.backend.currentDateIso(), QStringLiteral("2026-12-21"));
+        app.press(Qt::Key_M, Qt::ControlModifier);
+        app.click(app.find("day_20"));
+        QCOMPARE(view(), QStringLiteral("journal"));
+        QCOMPARE(app.backend.currentDateIso(), QStringLiteral("2026-12-19"));
+        app.press(Qt::Key_G, Qt::ControlModifier);
+        QCOMPARE(app.backend.churchDay()->dateIso(), QStringLiteral("2026-12-19"));
+
+        // It follows the settings and the desktop's language.
+        app.backend.setCalendarStyle(Liturgical::calendarStyleKey(CalendarStyle::OldCalendar));
+        QCOMPARE(text("dayChurchDate"), QStringLiteral("December 6 on the Old Calendar"));
+        QVERIFY(write(dir.path() + "/language", "da\n"));
+        QTRY_COMPARE(text("dayChurchDate"), QStringLiteral("6. december efter den gamle kalender"));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    void theDayIsReadFromTheKeyboard() {
+        QTemporaryDir dir;
+        TestWindow app(dir.path(), QDate(2026, 12, 22));
+        QVERIFY(app.isReady());
+        app.window->resize(1000, 600);
+        // What is typed after leaving the page doesn't end up on it.
+        auto *editor = app.find("morningGratitudeEditor");
+        app.press(Qt::Key_1, Qt::ControlModifier);
+        editor->forceActiveFocus();
+        app.type("Snow");
+        app.press(Qt::Key_G, Qt::ControlModifier);
+        app.type("fall x");
+        QCOMPARE(editor->property("text").toString(), QStringLiteral("Snow"));
+
+        auto *flick = app.find("mainFlick");
+        const auto at = [&] { return flick->property("contentY").toReal(); };
+        const auto bottom = [&] { return flick->property("contentHeight").toReal() - flick->height(); };
+        app.press(Qt::Key_Home);
+        QTRY_COMPARE(at(), 0.0);
+        QTRY_VERIFY(bottom() > flick->height());
+        app.press(Qt::Key_Space);
+        QTRY_COMPARE(at(), flick->height() * 0.85);
+        app.press(Qt::Key_Down);
+        QTRY_VERIFY(at() > flick->height() * 0.85 + 40);
+        app.press(Qt::Key_Space, Qt::ShiftModifier);
+        app.press(Qt::Key_PageUp);
+        QTRY_COMPARE(at(), 0.0);
+        app.press(Qt::Key_End);
+        QTRY_COMPARE(at(), bottom());
+        // Another day begins at its top.
+        app.press(Qt::Key_Left, Qt::AltModifier);
+        QCOMPARE(at(), 0.0);
+
+        // The sidebar's search still takes a space.
+        app.press(Qt::Key_F, Qt::ControlModifier);
+        app.type("a b");
+        QCOMPARE(app.find("searchField")->property("text").toString(), QStringLiteral("a b"));
+        QCOMPARE(at(), 0.0);
+        // Escape closes the search first, which then hears nothing more.
+        app.press(Qt::Key_Escape);
+        QCOMPARE(app.window->property("activeView").toString(), QStringLiteral("day"));
+        app.type("x");
+        QCOMPARE(app.find("searchField")->property("text").toString(), QString());
+
+        // A verse can be marked and copied, from one passage at a time.
+        auto *epistle = app.find("readingText_0"), *gospel = app.find("readingText_1");
+        const auto selected = [](QQuickItem *words) { return words->property("selectedText").toString(); };
+        QMetaObject::invokeMethod(epistle, "select", Q_ARG(int, 3), Q_ARG(int, 15));
+        QCOMPARE(selected(epistle).size(), 12);
+        const QString verse = selected(epistle);
+        app.press(Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), verse);
+        QMetaObject::invokeMethod(gospel, "select", Q_ARG(int, 4), Q_ARG(int, 9));
+        QCOMPARE(selected(epistle), QString());
+        app.press(Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), selected(gospel));
+
+        app.press(Qt::Key_Escape);
+        QCOMPARE(app.window->property("activeView").toString(), QStringLiteral("journal"));
+        QCOMPARE(editor->property("text").toString(), QStringLiteral("Snow"));
         QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
     }
 
@@ -1964,17 +2433,35 @@ private slots:
         app.click(toggle);
         QTRY_VERIFY(app.find("sourcesList"));
         app.picture("sources");
+        int known = 0;
         for (const QVariantList &sources : {app.backend.quotedBooks(), app.backend.iconSources()}) {
-            for (const QVariant &source : sources) {
-                const QVariantMap known = source.toMap();
-                const QString author = known.value("author").toString();
-                const QString name = (author.isEmpty() ? QString() : author + " · ") + known.value("title").toString();
+            for (const QVariant &value : sources) {
+                const QVariantMap source = value.toMap();
+                const QString author = source.value("author").toString();
+                const QString name = (author.isEmpty() ? QString() : author + " · ") + source.value("title").toString();
                 auto *row = app.find("source_" + name);
                 QVERIFY2(row, qPrintable(name));
                 app.click(item(row, "words"));
-                QVERIFY2(browser.pages == QList<QUrl>{QUrl(known.value("link").toString())}, qPrintable(name));
+                QVERIFY2(browser.pages == QList<QUrl>{QUrl(source.value("link").toString())}, qPrintable(name));
                 browser.pages.clear();
+                ++known;
             }
+        }
+        // So do the Bibles, the calendars and the typeface, which the window lists itself.
+        QList<QQuickItem *> rows;
+        const std::function<void(QQuickItem *)> gather = [&](QQuickItem *within) {
+            for (QQuickItem *child : within->childItems()) {
+                if (child->objectName().startsWith("source_"))
+                    rows << child;
+                gather(child);
+            }
+        };
+        gather(app.find("sourcesList"));
+        QCOMPARE(rows.size(), known + 8);
+        for (QQuickItem *row : std::as_const(rows)) {
+            app.click(item(row, "words"));
+            QVERIFY2(browser.pages.size() == 1 && browser.pages.first().scheme() == "https", qPrintable(row->objectName()));
+            browser.pages.clear();
         }
         app.click(toggle);
         QTRY_VERIFY(!app.find("sourcesList"));
@@ -2135,7 +2622,7 @@ private slots:
         QVERIFY(back->isVisible());
         QTRY_VERIFY(next->mapToScene({next->width(), 0}).x() <= back->mapToScene({}).x());
         backend.goToToday();
-        for (const QString name : {"Intercessions", "Confession", "Patterns", "Settings", "Journal"}) {
+        for (const QString name : {"Day", "Intercessions", "Confession", "Patterns", "Settings", "Journal"}) {
             QTest::keyClick(window, Qt::Key_B, Qt::ControlModifier);
             QVERIFY(sidebar->isVisible());
             QTRY_COMPARE(window->property("drawerSlide").toDouble(), 0.0);

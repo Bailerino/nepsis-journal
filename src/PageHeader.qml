@@ -14,6 +14,7 @@ ColumnLayout {
     spacing: winRoot.px(4)
 
     Eyebrow {
+        Layout.fillWidth: true
         winRoot: root.winRoot
         text: root.eyebrow
     }

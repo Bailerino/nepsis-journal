@@ -61,7 +61,8 @@ Backend::Backend(const QString &storageDirectory, const QDate &today, QObject *p
     , m_backups(m_store.metadataDirectory(), m_store.directory(), this)
     , m_reminders({}, {}, {}, this)
     , m_today(today.isValid() ? today : QDate::currentDate())
-    , m_fixedToday(today.isValid()) {
+    , m_fixedToday(today.isValid())
+    , m_churchDay(m_today, this) {
     connect(&m_reminders, &ReminderManager::statusChanged, this, &Backend::remindersChanged);
 
     m_saveTimer.setSingleShot(true);
@@ -444,6 +445,7 @@ void Backend::refreshToday(const QDate &now) {
         return;
     const bool wasViewingOldToday = (m_entry.date == m_today);
     m_today = now;
+    m_churchDay.setToday(now);
     emit todayChanged();
     historyHasChanged();
     if (m_backsUp)
@@ -887,7 +889,6 @@ QVariantList Backend::calendarMonthDays(int year, int month) const {
         cell.insert(QStringLiteral("day"), d.day());
         cell.insert(QStringLiteral("inMonth"), d.month() == month);
         cell.insert(QStringLiteral("isToday"), d == m_today);
-        cell.insert(QStringLiteral("isSelected"), d == m_entry.date);
         cell.insert(QStringLiteral("isFuture"), d > m_today);
         cell.insert(QStringLiteral("written"), entry != nullptr);
         cell.insert(QStringLiteral("hasMorning"), entry && entry->hasMorning());
@@ -1269,6 +1270,7 @@ void Backend::setSaveState(const QString &status, const QString &error) {
 
 void Backend::updateLiturgical() {
     m_liturgical = Liturgical::dayInfo(m_entry.date, m_calendarStyle);
+    m_churchDay.setPractice(m_calendarStyle, m_archdiocese);
     emit liturgicalChanged();
 }
 

@@ -99,21 +99,43 @@ ColumnLayout {
                 color: root.winRoot.textMuted
             }
 
-            Group { text: qsTr("The fasts of the year:") }
+            Group { text: qsTr("The readings are given in these translations, both in the public domain:") }
+            Source {
+                name: qsTr("King James Version · The New Testament")
+                link: "https://ebible.org/eng-kjv/"
+                details: qsTr("The standard text of 1769, from eBible.org")
+            }
+            Source {
+                name: qsTr("Sir Lancelot Brenton · The Septuagint Version of the Old Testament")
+                link: "https://archive.org/details/septuagintversio1879bren"
+                details: qsTr("London: Samuel Bagster and Sons, 1879 · from the Christian Classics Ethereal Library, corrected from the printed book")
+            }
+
+            Group { text: qsTr("The fasts, the readings and the saints of the year:") }
             Source {
                 name: qsTr("orthocal, by Brian Glass")
                 link: "https://github.com/brianglass/orthocal-python"
-                details: qsTr("The reckoning behind the fasts of 2000 to 2099 · MIT License")
+                details: qsTr("The reckoning behind the fasts and readings of 2000 to 2099 · MIT License")
             }
             Source {
                 name: qsTr("Antiochian Orthodox Christian Archdiocese of North America")
                 link: "https://www.antiochian.org/liturgicday"
-                details: qsTr("Its calendars of 2023 to 2026, which the fasts are checked against")
+                details: qsTr("The saints' names · checked against its calendars: the readings of 2018 to 2026, the fasts of 2023 to 2026")
             }
             Source {
                 name: qsTr("Greek Orthodox Archdiocese of America")
                 link: "https://www.goarch.org/chapel/calendar"
-                details: qsTr("Its calendars of 2025 to 2035, which the fasts are checked against")
+                details: qsTr("Checked against its calendars: the readings of 2018 to 2027, the fasts of 2025 to 2035")
+            }
+            Source {
+                name: qsTr("Orthodox Church in America")
+                link: "https://www.oca.org/saints/lives"
+                details: qsTr("Its list of saints, which the names are checked against")
+            }
+            Source {
+                name: qsTr("Wikipedia · Eastern Orthodox liturgical calendar")
+                link: "https://en.wikipedia.org/wiki/Eastern_Orthodox_liturgical_calendar"
+                details: qsTr("Its page for each day, for the names the other lists don't have")
             }
 
             Group { text: qsTr("The icons, from photographs in the public domain:") }

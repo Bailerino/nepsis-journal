@@ -7,6 +7,7 @@
 ## What it does
 
 - **Daily Iconography, Liturgical Rhythm & Patristic Sayings**: Each day opens with an icon and a saying from the Desert Fathers, St. John Chrysostom, St. Basil the Great, St. Isaac the Syrian, St. John of Kronstadt, and others. The 170 sayings are quoted word for word from printed books, with the page beneath each one a click away, and feasts, saints' days, and Great Lent have their own. Includes a 100% offline Orthodox calendar, New or Old, that names each day's feast or season and its fast as the Antiochian or the Greek Archdiocese keeps it. Press `Ctrl+I` (or click the icon) to contemplate it alone, filling the window; `Space` brings the next icon and `Esc` returns to the page.
+- **The Day** (`Ctrl+G`, or click the gold line above the date): One page for the day as the Church keeps it: its feast or Sunday, its saints, the tone, what may be eaten and why, and the Epistle and Gospel in full, or the Old Testament readings of Great Lent. It knows every day from 2000 to 2099, on either calendar, as the Antiochian or the Greek Archdiocese appoints it, and opens a day in the journal with one click.
 - **Morning & Evening Check-ins**:
   - **Morning**: Inner-state check-in (*Peaceful, Grateful, Watchful, Hopeful, Distracted, Restless, Heavy*) plus guided reflections on *Gratitude*, *Watchfulness (Nepsis)*, and *Service & Intention*.
   - **Evening**: Evening inner-state check-in plus *Thanksgiving*, *Examination of Conscience*, and *Entrusting to God*.
@@ -29,6 +30,8 @@
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Switch between Morning, Evening, and Reflection |
 | `Alt+Left` / `Alt+Right` | Previous or next day |
 | `Ctrl+T` | Return to today |
+| `Ctrl+G` | The Day: feast, fast, and readings |
+| `Space` / `Shift+Space`, `Up` / `Down` | Read on or back, on The Day |
 | `Ctrl+I` | Contemplate the daily icon |
 | `Space` | Next icon, while contemplating |
 | `Ctrl+R` | Show another Patristic saying |
@@ -47,6 +50,7 @@
 
 ```bash
 nepsis --date 2026-12-20 --mode evening
+nepsis --mode day --date 2027-05-02
 nepsis --mode intercessions
 nepsis --mode settings
 nepsis ~/.local/share/nepsis/entries/2026-12-21.md
@@ -73,6 +77,18 @@ tools/check-texts.py        # every text, or only some: tools/check-texts.py 117
 ```
 
 It opens each cited page at archive.org or ccel.org and compares the text with it word for word. It needs the internet, so it isn't part of `bin/test`, which checks that no reference is incomplete.
+
+## The Church's Year
+
+The app carries the answers, not the rules: tables that these tools make, each of which says at its head where to get what it needs and how to run it. `--check` compares the table with what the tool would write.
+
+| Tool | Makes | From |
+| --- | --- | --- |
+| `tools/church-year/build.py` | `src/data/church-year.txt`: each day's fast and appointed readings | [orthocal](https://github.com/brianglass/orthocal-python), by Brian Glass (MIT, `licenses/orthocal.txt`) |
+| `tools/church-year/scripture.py` | `src/data/scripture.txt`: the verses those readings use | the [King James Version](https://ebible.org/eng-kjv/) for the New Testament; for the Old, [Brenton's Septuagint](https://ccel.org/ccel/brenton/lxx/htm/TOC.htm), corrected from [scans of the printed book](https://archive.org/details/septuagintversio1879bren) |
+| `tools/church-year/saints.py` | `src/data/saints.json`: the saints of each day | the [Antiochian Archdiocese's daily pages](https://www.antiochian.org/liturgicday); each name confirmed by the [Orthodox Church in America's](https://www.oca.org/saints/lives), orthocal's, or [Wikipedia's](https://en.wikipedia.org/wiki/Eastern_Orthodox_liturgical_calendar) list |
+
+The fasts and readings are checked against what the two archdioceses published. The Greek Archdiocese's agree on every one of its published days. The Antiochian Archdiocese's own calendars differ from year to year, and the app keeps its standing practice. Only what is free to copy is quoted, so the lives of the saints are left out.
 
 ## Historical Iconography Sources
 

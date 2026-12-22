@@ -17,6 +17,7 @@
         <file alias="PageLink.qml">PageLink.qml</file>
         <file alias="Pill.qml">Pill.qml</file>
         <file alias="LineField.qml">LineField.qml</file>
+        <file alias="LinkWords.qml">LinkWords.qml</file>
         <file alias="PageHeader.qml">PageHeader.qml</file>
         <file alias="Hairline.qml">Hairline.qml</file>
         <file alias="RemoveMark.qml">RemoveMark.qml</file>
@@ -24,6 +25,7 @@
         <file alias="PromptSection.qml">PromptSection.qml</file>
         <file alias="IntercessionsView.qml">IntercessionsView.qml</file>
         <file alias="ConfessionPrepView.qml">ConfessionPrepView.qml</file>
+        <file alias="DayView.qml">DayView.qml</file>
         <file alias="PatternsView.qml">PatternsView.qml</file>
         <file alias="SettingsView.qml">SettingsView.qml</file>
         <file alias="ShortcutsOverlay.qml">ShortcutsOverlay.qml</file>
@@ -40,7 +42,9 @@
         <file alias="fonts/EBGaramond-Italic.ttf">fonts/EBGaramond-Italic.ttf</file>
         <file alias="data/books.json">data/books.json</file>
         <file alias="data/church-year.txt">data/church-year.txt</file>
+        <file alias="data/saints.json">data/saints.json</file>
         <file alias="data/sayings.json">data/sayings.json</file>
+        <file alias="data/scripture.txt">data/scripture.txt</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/da.json">i18n/da.json</file>
     </qresource>

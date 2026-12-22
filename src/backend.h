@@ -1,6 +1,7 @@
 #pragma once
 
 #include "backups.h"
+#include "churchday.h"
 #include "churchyear.h"
 #include "customquotes.h"
 #include "journalstore.h"
@@ -54,6 +55,9 @@ class Backend : public QObject {
     // why. In the desktop's language: read translator.language beside them.
     Q_PROPERTY(QString liturgicalSummary READ liturgicalSummary NOTIFY liturgicalChanged)
     Q_PROPERTY(QString fastNote READ fastNote NOTIFY liturgicalChanged)
+    // The passages read that day, by name, and the page that has them in full.
+    Q_PROPERTY(QString appointedReadings READ appointedReadings NOTIFY liturgicalChanged)
+    Q_PROPERTY(ChurchDay *churchDay READ churchDay CONSTANT)
 
     Q_PROPERTY(QStringList morningStates READ morningStates NOTIFY entryChanged)
     Q_PROPERTY(QStringList eveningStates READ eveningStates NOTIFY entryChanged)
@@ -157,6 +161,8 @@ public:
     QString archdiocese() const { return ChurchYear::archdioceseKey(m_archdiocese); }
     QString liturgicalSummary() const { return summaryOf(m_liturgical); }
     QString fastNote() const;
+    QString appointedReadings() const { return ChurchDay::readingsInShort(m_liturgical, m_calendarStyle, m_archdiocese); }
+    ChurchDay *churchDay() { return &m_churchDay; }
 
     QStringList morningStates() const { return m_entry.morningStates; }
     QStringList eveningStates() const { return m_entry.eveningStates; }
@@ -382,6 +388,7 @@ private:
     CalendarStyle m_calendarStyle = CalendarStyle::RevisedJulian;
     Archdiocese m_archdiocese = Archdiocese::Antiochian;
     LiturgicalDay m_liturgical;
+    ChurchDay m_churchDay;
     JournalEntry m_entry;
     QVector<JournalEntry> m_allEntries;
     JournalStamps m_stamps;

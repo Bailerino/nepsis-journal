@@ -42,9 +42,15 @@ public:
     QString suggestedIconKey;
     bool isGreatFeast = false;
 
+    // The week's tone of the eight, or 0 on the days that have their own.
+    int tone() const;
+
     // In the desktop's language as it is now, so ask when showing them.
     QStringList feastNames() const;
     QString seasonName() const;
+    // "Forefeast of Theophany": the great feast that this day leads up to, or
+    // still belongs to. Empty on the feast itself.
+    QString feastNearby() const;
 };
 
 namespace Liturgical {

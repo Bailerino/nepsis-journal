@@ -2,8 +2,10 @@
 
 #include "liturgical.h"
 
+#include <QByteArrayView>
 #include <QCoreApplication>
 #include <QDate>
+#include <QList>
 #include <QString>
 
 #include <optional>
@@ -25,6 +27,17 @@ enum class Fast {
     Strict,
 };
 
+// A passage appointed for a day, as the table cites it: Scripture has its words.
+struct Reading {
+    enum Kind {
+        Epistle,
+        Gospel,
+        OldTestament,
+    };
+    Kind kind = Epistle;
+    QByteArrayView passage;
+};
+
 // The Church's year as it is published. The fasts and readings follow more
 // rules than belong in a journal, so they are looked up in a table made once,
 // by tools/church-year/build.py, for the years 2000 to 2099.
@@ -37,6 +50,7 @@ public:
 
     // Nothing outside the years the table covers.
     static std::optional<Fast> fast(const LiturgicalDay &day, CalendarStyle style, Archdiocese archdiocese);
+    static QList<Reading> readings(const LiturgicalDay &day, CalendarStyle style, Archdiocese archdiocese);
 
     // "Wine and oil allowed". Empty on a day nobody would expect to be a fast.
     static QString label(const LiturgicalDay &day, Fast fast);

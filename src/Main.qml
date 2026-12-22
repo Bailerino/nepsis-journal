@@ -55,8 +55,11 @@ ApplicationWindow {
 
     // 0 = Morning, 1 = Evening, 2 = Reflection
     property int mode: typeof initialMode !== "undefined" ? initialMode : backend.defaultMode
-    // "journal" | "intercessions" | "confession" | "patterns" | "settings"
+    // "journal" | "day" | "intercessions" | "confession" | "patterns" | "settings"
     property string activeView: typeof initialView !== "undefined" ? initialView : "journal"
+    // The journal and the Church's day are each open on a date of their own.
+    readonly property bool onTheDay: activeView === "day"
+    readonly property date shownDate: onTheDay ? backend.churchDay.date : backend.currentDate
     // Beside the page when there is room for both. In a narrow window it is a
     // drawer over the page instead, closed until asked for.
     readonly property int sidebarWidth: px(264)
@@ -69,8 +72,12 @@ ApplicationWindow {
     property real drawerSlide: drawerOpen ? 0 : 1
     Behavior on drawerSlide { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
-    // A new page fades in, so a change of day or view doesn't flash.
-    onActiveViewChanged: pageFade.restart()
+    // A new page fades in, so a change of day or view doesn't flash. The pen is
+    // put down first: an editor out of sight would still take what is typed.
+    onActiveViewChanged: {
+        mainFlick.forceActiveFocus()
+        pageFade.restart()
+    }
     onModeChanged: pageFade.restart()
     NumberAnimation {
         id: pageFade
@@ -89,7 +96,10 @@ ApplicationWindow {
             sidebarOpen = !sidebarOpen
     }
 
+    // The Church's day opens on the journal's date.
     function showView(name) {
+        if (name === "day" && !onTheDay)
+            backend.churchDay.show(backend.currentDateIso)
         activeView = name
         drawerOpen = false
         mainFlick.contentY = 0
@@ -101,6 +111,50 @@ ApplicationWindow {
 
     function openJournalView() {
         showView("journal")
+    }
+
+    function openJournalOn(iso) {
+        backend.selectDate(iso)
+        openJournalView()
+    }
+
+    // A date picked in the month: The Day goes there if it is open, and every
+    // other view makes way for the journal.
+    function openDate(iso) {
+        if (!onTheDay)
+            return openJournalOn(iso)
+        backend.churchDay.show(iso)
+        drawerOpen = false
+    }
+
+    function stepDay(days) {
+        if (onTheDay)
+            return backend.churchDay.step(days)
+        activeView = "journal"
+        days < 0 ? backend.previousDay() : backend.nextDay()
+    }
+
+    function goToToday() {
+        if (onTheDay)
+            return backend.churchDay.showToday()
+        activeView = "journal"
+        backend.goToToday()
+    }
+
+    function scrollTo(y) {
+        pageScroll.to = Math.max(0, Math.min(y, mainFlick.contentHeight - mainFlick.height))
+        pageScroll.restart()
+    }
+    // From where the page is going, so keys pressed quickly all count.
+    function scrollBy(distance) {
+        scrollTo((pageScroll.running ? pageScroll.to : mainFlick.contentY) + distance)
+    }
+    NumberAnimation {
+        id: pageScroll
+        target: mainFlick
+        property: "contentY"
+        duration: 160
+        easing.type: Easing.OutCubic
     }
 
     function ensureCursorVisible(editorItem, cursorRect) {
@@ -141,14 +195,17 @@ ApplicationWindow {
     }
 
     // Nepsis was started again while this window is open: show what was asked
-    // for there, and come forward.
+    // for there, and come forward. The Church's day is today unless a date is
+    // named, whatever page the journal is on.
     function openRequest(request) {
-        if (request.date.length > 0)
-            backend.selectDate(request.date)
         if (request.mode >= 0)
             mode = request.mode
         if (request.view.length > 0)
             showView(request.view)
+        if (request.view === "day" && request.date.length === 0)
+            backend.churchDay.showToday()
+        else if (request.date.length > 0)
+            onTheDay ? backend.churchDay.show(request.date) : backend.selectDate(request.date)
         requestActivate()
     }
 
@@ -169,22 +226,33 @@ ApplicationWindow {
             pageFade.restart()
         }
     }
+    Connections {
+        target: backend.churchDay
+        enabled: win.onTheDay
+        function onChanged() {
+            pageScroll.stop()
+            mainFlick.contentY = 0
+            pageFade.restart()
+        }
+    }
 
     // Typing-safe shortcuts: every global shortcut uses Ctrl, Alt, or F1 so bare
     // letters always go cleanly into the journal editors.
     Shortcut { sequence: "Ctrl+1"; onActivated: { win.activeView = "journal"; win.mode = 0 } }
     Shortcut { sequence: "Ctrl+2"; onActivated: { win.activeView = "journal"; win.mode = 1 } }
     Shortcut { sequence: "Ctrl+3"; onActivated: { win.activeView = "journal"; win.mode = 2 } }
-    Shortcut { sequence: "Alt+Left"; onActivated: { win.activeView = "journal"; backend.previousDay() } }
-    Shortcut { sequence: "Alt+Right"; onActivated: { win.activeView = "journal"; backend.nextDay() } }
-    Shortcut { sequence: "Ctrl+T"; onActivated: { win.activeView = "journal"; backend.goToToday() } }
+    Shortcut { sequence: "Alt+Left"; onActivated: win.stepDay(-1) }
+    Shortcut { sequence: "Alt+Right"; onActivated: win.stepDay(1) }
+    Shortcut { sequence: "Ctrl+T"; onActivated: win.goToToday() }
+    Shortcut { sequence: "Ctrl+G"; onActivated: win.toggleSecondaryView("day") }
     Shortcut { sequence: "Ctrl+P"; onActivated: win.toggleSecondaryView("intercessions") }
     Shortcut { sequence: "Ctrl+K"; onActivated: win.toggleSecondaryView("confession") }
     Shortcut { sequence: "Ctrl+M"; onActivated: win.toggleSecondaryView("patterns") }
     Shortcut { sequence: "Ctrl+,"; onActivated: win.toggleSecondaryView("settings") }
     Shortcut {
         sequence: "Escape"
-        enabled: (win.activeView !== "journal" || win.drawerOpen)
+        // The sidebar's search closes first, by its own key.
+        enabled: (win.activeView !== "journal" || win.drawerOpen) && !sidebar.typing
                  && !iconLightbox.opened && !helpOverlay.opened && !unsavedDialog.opened
         onActivated: win.drawerOpen ? win.drawerOpen = false : win.openJournalView()
     }
@@ -205,6 +273,16 @@ ApplicationWindow {
     Shortcut { sequence: "F1"; onActivated: helpOverlay.opened ? helpOverlay.close() : helpOverlay.open() }
     Shortcut { sequence: "Ctrl+?"; onActivated: helpOverlay.opened ? helpOverlay.close() : helpOverlay.open() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: win.close() }
+
+    // The Day is read and not written on, so there the bare keys turn the page.
+    // The sidebar's search, while it is typed in, keeps them for itself.
+    readonly property bool reading: onTheDay && !iconLightbox.opened && !helpOverlay.opened && !unsavedDialog.opened
+    Shortcut { sequences: ["Space", "PgDown"]; enabled: win.reading; onActivated: win.scrollBy(mainFlick.height * 0.85) }
+    Shortcut { sequences: ["Shift+Space", "PgUp"]; enabled: win.reading; onActivated: win.scrollBy(-mainFlick.height * 0.85) }
+    Shortcut { sequence: "Down"; enabled: win.reading; onActivated: win.scrollBy(win.px(72)) }
+    Shortcut { sequence: "Up"; enabled: win.reading; onActivated: win.scrollBy(-win.px(72)) }
+    Shortcut { sequence: "Home"; enabled: win.reading; onActivated: win.scrollTo(0) }
+    Shortcut { sequence: "End"; enabled: win.reading; onActivated: win.scrollTo(mainFlick.contentHeight) }
 
     Item {
         anchors.fill: parent
@@ -227,7 +305,8 @@ ApplicationWindow {
                     x: win.narrow ? win.drawerSlide * win.sidebarWidth * (win.rightToLeft ? 1 : -1) : 0
                 }
                 winRoot: win
-                onDateSelected: win.openJournalView()
+                onDayPicked: function(iso) { win.openDate(iso) }
+                onDateSelected: function(iso) { win.openJournalOn(iso) }
                 onViewSelected: function(key) { win.showView(key) }
 
                 Rectangle {
@@ -275,7 +354,7 @@ ApplicationWindow {
                         id: longDate
                         font.family: win.serifFont
                         font.pixelSize: win.textQuestion
-                        text: win.formatLongDate(backend.currentDate)
+                        text: win.formatLongDate(win.shownDate)
                     }
 
                     ToolButton {
@@ -308,7 +387,7 @@ ApplicationWindow {
                         // In the middle of the page, or as near it as the buttons allow.
                         x: Math.max(header.roomStart, Math.min((parent.width - width) / 2, header.roomEnd - width))
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: win.activeView === "journal"
+                        visible: win.activeView === "journal" || win.onTheDay
                         spacing: win.px(4)
 
                         ToolButton {
@@ -319,7 +398,7 @@ ApplicationWindow {
                             Material.roundedScale: theme.radius
                             ToolTip.visible: hovered
                             ToolTip.text: qsTr("Previous day (Alt+Left)")
-                            onClicked: backend.previousDay()
+                            onClicked: win.stepDay(-1)
                             contentItem: Label {
                                 text: win.rightToLeft ? "›" : "‹"
                                 font.pixelSize: win.px(20)
@@ -334,7 +413,7 @@ ApplicationWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             text: longDate.advanceWidth + prevDay.width + nextDay.width + 2 * dayRow.spacing
                                   <= header.roomEnd - header.roomStart
-                                ? longDate.text : win.formatShortDate(backend.currentDate, true)
+                                ? longDate.text : win.formatShortDate(win.shownDate, true)
                             font: longDate.font
                             color: theme.foreground
                         }
@@ -344,12 +423,12 @@ ApplicationWindow {
                             objectName: "nextDayButton"
                             anchors.verticalCenter: parent.verticalCenter
                             focusPolicy: Qt.NoFocus
-                            enabled: backend.canGoNext
+                            enabled: win.onTheDay || backend.canGoNext
                             opacity: enabled ? 1.0 : 0.32
                             Material.roundedScale: theme.radius
                             ToolTip.visible: hovered && enabled
                             ToolTip.text: qsTr("Next day (Alt+Right)")
-                            onClicked: backend.nextDay()
+                            onClicked: win.stepDay(1)
                             contentItem: Label {
                                 text: win.rightToLeft ? "‹" : "›"
                                 font.pixelSize: win.px(20)
@@ -370,10 +449,11 @@ ApplicationWindow {
                         TextLink {
                             objectName: "todayButton"
                             anchors.verticalCenter: parent.verticalCenter
-                            visible: win.activeView === "journal" && !backend.isToday
+                            visible: win.onTheDay ? !backend.churchDay.isToday
+                                                  : win.activeView === "journal" && !backend.isToday
                             winRoot: win
                             text: qsTr("Today")
-                            onClicked: backend.goToToday()
+                            onClicked: win.goToToday()
                         }
 
                         ToolButton {
@@ -473,21 +553,21 @@ ApplicationWindow {
                 // Scrollable editorial sanctuary column.
                 Flickable {
                     id: mainFlick
+                    objectName: "mainFlick"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
                     contentWidth: width
-                    contentHeight: {
-                        if (win.activeView === "intercessions")
-                            return intercessionsView.implicitHeight + 56
-                        if (win.activeView === "confession")
-                            return confessionView.implicitHeight + 56
-                        if (win.activeView === "patterns")
-                            return patternsView.implicitHeight + 56
-                        if (win.activeView === "settings")
-                            return settingsView.implicitHeight + 56
-                        return mainColumn.implicitHeight + 56
-                    }
+                    // As tall as the view that is showing.
+                    readonly property var views: ({
+                        journal: mainColumn,
+                        day: dayView,
+                        intercessions: intercessionsView,
+                        confession: confessionView,
+                        patterns: patternsView,
+                        settings: settingsView
+                    })
+                    contentHeight: views[win.activeView].implicitHeight + 56
                     boundsBehavior: Flickable.StopAtBounds
 
                     ScrollBar.vertical: ScrollBar {
@@ -520,6 +600,7 @@ ApplicationWindow {
                             winRoot: win
                             compact: win.writing
                             onContemplateRequested: iconLightbox.open()
+                            onDayRequested: win.showView("day")
 
                             // Resizing above the visible part would move the
                             // text being read, so scroll by the same amount.
@@ -633,6 +714,23 @@ ApplicationWindow {
                         }
                     }
 
+                    // The Church's day. It is made when it is opened, so the text
+                    // of the readings isn't loaded before anyone reads it.
+                    Loader {
+                        id: dayView
+                        active: win.onTheDay
+                        visible: active
+                        width: Math.min(parent.width - 64, win.pageWidth)
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.top: parent.top
+                        anchors.topMargin: 28
+                        sourceComponent: DayView {
+                            objectName: "dayView"
+                            winRoot: win
+                            onWriteRequested: function(iso) { win.openJournalOn(iso) }
+                        }
+                    }
+
                     // Intercessions canvas.
                     IntercessionsView {
                         id: intercessionsView
@@ -716,13 +814,16 @@ ApplicationWindow {
                         }
 
                         Label {
+                            visible: wordCount.visible
                             text: "·"
                             font.pixelSize: win.textCaption
                             color: win.textMuted
                         }
 
                         Label {
+                            id: wordCount
                             objectName: "wordCountLabel"
+                            visible: win.activeView === "journal"
                             text: qsTr("%Ln words", "", backend.wordCount)
                             font.pixelSize: win.textCaption
                             color: win.textMuted
@@ -731,7 +832,7 @@ ApplicationWindow {
                         Item { Layout.fillWidth: true }
 
                         Label {
-                            text: qsTr("Ctrl+I Contemplate Icon  ·  F1 Shortcuts")
+                            text: win.onTheDay ? qsTr("Space Read On  ·  F1 Shortcuts") : qsTr("Ctrl+I Contemplate Icon  ·  F1 Shortcuts")
                             font.pixelSize: win.textCaption
                             color: win.textMuted
                         }

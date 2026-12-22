@@ -11,12 +11,16 @@ constexpr int firstYear = 2000;
 constexpr int lastYear = 2099;
 constexpr int monthsOfOneCalendar = (lastYear - firstYear + 1) * 12;
 
+bool isCovered(const QDate &date) {
+    return date.isValid() && date.year() >= firstYear && date.year() <= lastYear;
+}
+
 int monthIndex(bool old, int year, int month) {
     return (old ? monthsOfOneCalendar : 0) + (year - firstYear) * 12 + month - 1;
 }
 
-// The table's text, and each month's line in it. The lines are read as they
-// are asked for: a word for each day.
+// The table's text, the readings by their numbers, and each month's line. The
+// lines are read as they are asked for: a word for each day.
 struct Table {
     Table() {
         QFile file(QStringLiteral(":/data/church-year.txt"));
@@ -29,8 +33,15 @@ struct Table {
             rest = end < 0 ? QByteArrayView() : rest.sliced(end + 1);
             // "new 2026-12 F272,641 S273,642 …"
             const bool old = line.startsWith("old ");
-            if (old || line.startsWith("new "))
+            if (old || line.startsWith("new ")) {
                 months[monthIndex(old, line.sliced(4, 4).toInt(), line.sliced(9, 2).toInt())] = line.sliced(12);
+            } else if (!line.isEmpty() && line[0] >= '1' && line[0] <= '9') {
+                // "272 E 1Tim 5:11-21". They are numbered from 1 without a gap.
+                const qsizetype space = line.indexOf(' ');
+                const char kind = line[space + 1];
+                readings << Reading{kind == 'E' ? Reading::Epistle : kind == 'G' ? Reading::Gospel : Reading::OldTestament,
+                                    line.sliced(space + 3)};
+            }
         }
     }
 
@@ -43,6 +54,7 @@ struct Table {
     }
 
     QByteArray text;
+    QList<Reading> readings;
     std::array<QByteArrayView, 2 * monthsOfOneCalendar> months;
 };
 
@@ -101,6 +113,19 @@ Fast antiochian(Fast greek, const LiturgicalDay &day) {
     return greek;
 }
 
+// The two readings that Antioch has changed every time, in what it published
+// from 2018 to 2026. Each belongs to one day of the year. The other
+// differences each came once, or were given up again.
+Reading antiochian(Reading reading) {
+    if (reading.passage == "Rom 2:10-16")
+        // The second Sunday after Pentecost, on which it keeps all the saints
+        // of Antioch, where the disciples were first called Christians.
+        reading.passage = "Acts 11:19-30";
+    else if (reading.passage == "1Tim 4:4-8")
+        reading.passage = "1Tim 4:4-8, 16";
+    return reading;
+}
+
 // Weeks in which Wednesday and Friday are like any other day.
 bool isFreeWeek(const LiturgicalDay &day) {
     return day.season == Season::BrightWeek || day.season == Season::TrinityWeek
@@ -118,10 +143,24 @@ Archdiocese ChurchYear::archdioceseFromKey(const QString &key) {
 }
 
 std::optional<Fast> ChurchYear::fast(const LiturgicalDay &day, CalendarStyle style, Archdiocese archdiocese) {
-    if (!day.date.isValid() || day.date.year() < firstYear || day.date.year() > lastYear)
+    if (!isCovered(day.date))
         return std::nullopt;
     const Fast greek = fastFor(table().day(day.date, style).at(0));
     return archdiocese == Archdiocese::Greek ? greek : antiochian(greek, day);
+}
+
+QList<Reading> ChurchYear::readings(const LiturgicalDay &day, CalendarStyle style, Archdiocese archdiocese) {
+    QList<Reading> out;
+    if (!isCovered(day.date))
+        return out;
+    QByteArrayView numbers = table().day(day.date, style).sliced(1);
+    while (!numbers.isEmpty()) {
+        const qsizetype comma = numbers.indexOf(',');
+        const Reading reading = table().readings.at((comma < 0 ? numbers : numbers.first(comma)).toInt() - 1);
+        numbers = comma < 0 ? QByteArrayView() : numbers.sliced(comma + 1);
+        out << (archdiocese == Archdiocese::Antiochian ? antiochian(reading) : reading);
+    }
+    return out;
 }
 
 QString ChurchYear::label(const LiturgicalDay &day, Fast fast) {

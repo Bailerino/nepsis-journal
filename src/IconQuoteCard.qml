@@ -9,6 +9,7 @@ Item {
     required property var winRoot
     property bool compact: false
     signal contemplateRequested()
+    signal dayRequested()
 
     readonly property int iconWidth: compact ? winRoot.px(34) : winRoot.px(116)
     readonly property int iconHeight: compact ? winRoot.px(44) : winRoot.px(150)
@@ -76,24 +77,41 @@ Item {
         y: Math.max(0, (root.height - implicitHeight) / 2)
         spacing: root.winRoot.px(8)
 
-        Label {
-            objectName: "liturgicalSummaryLabel"
+        // What the Church keeps today and what it reads. Either opens the day.
+        ColumnLayout {
             Layout.fillWidth: true
-            visible: !root.compact && text.length > 0
-            text: {
-                void(translator.language)
-                return backend.liturgicalSummary
-            }
-            font.pixelSize: root.winRoot.textUi
-            color: root.winRoot.goldLeaf
-            wrapMode: Text.Wrap
+            visible: !root.compact
+            spacing: root.winRoot.px(3)
 
-            // What may be eaten today, and why.
-            HoverHandler { id: summaryHover }
-            ToolTip.visible: summaryHover.hovered && ToolTip.text.length > 0
-            ToolTip.text: {
-                void(translator.language)
-                return backend.fastNote
+            LinkWords {
+                objectName: "liturgicalSummaryLabel"
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: {
+                    void(translator.language)
+                    return backend.liturgicalSummary
+                }
+                font.pixelSize: root.winRoot.textUi
+                restingColor: root.winRoot.goldLeaf
+                // What may be eaten today, and why.
+                hint: {
+                    void(translator.language)
+                    return backend.fastNote
+                }
+                onOpened: root.dayRequested()
+            }
+            LinkWords {
+                objectName: "appointedReadingsLabel"
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: {
+                    void(translator.language)
+                    return backend.appointedReadings
+                }
+                font.pixelSize: root.winRoot.px(12)
+                restingColor: root.winRoot.textMuted
+                hint: qsTr("Read them in full (Ctrl+G)")
+                onOpened: root.dayRequested()
             }
         }
 

@@ -66,6 +66,7 @@ Popup {
                         { keys: "Ctrl+1 / 2 / 3", action: qsTr("Morning, Evening, or Reflection") },
                         { keys: "Alt+Left / Right", action: qsTr("Previous or next day") },
                         { keys: "Ctrl+T", action: qsTr("Return to today") },
+                        { keys: "Ctrl+G", action: qsTr("The Day: feast, fast, and readings") },
                         { keys: "Ctrl+I", action: qsTr("Contemplate daily icon") },
                         { keys: "Ctrl+R", action: qsTr("Show another Patristic saying") },
                         { keys: "Ctrl+F", action: qsTr("Search reflections") },

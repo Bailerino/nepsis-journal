@@ -8,5 +8,6 @@ Label {
     font.pixelSize: winRoot.textCaption
     font.weight: Font.DemiBold
     font.letterSpacing: 1.4
+    wrapMode: Text.Wrap
     color: winRoot.goldLeaf
 }

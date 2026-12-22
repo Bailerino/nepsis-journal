@@ -6,10 +6,12 @@ import QtQuick.Layouts
 Rectangle {
     id: root
     required property var winRoot
-    signal dateSelected(string dateIso)
+    signal dayPicked(string dateIso)   // in the month, for the page that is open
+    signal dateSelected(string dateIso) // an earlier day, to read what was written
     signal viewSelected(string key)
 
     property bool searchOpen: false
+    readonly property bool typing: searchField.activeFocus
 
     color: theme.background
 
@@ -18,10 +20,11 @@ Rectangle {
         searchField.forceActiveFocus()
     }
 
-    // Closing the search also clears it, so nothing out of sight keeps
-    // hiding days from the list.
+    // Closing the search also clears it and lets go of the keyboard, so
+    // nothing out of sight keeps hiding days from the list.
     function closeSearch() {
         searchField.text = ""
+        searchField.focus = false
         backend.setHistoryFilter("all")
         backend.setStateFilter("")
         searchOpen = false
@@ -82,6 +85,7 @@ Rectangle {
             Repeater {
                 model: [
                     { key: "journal", objName: "navJournal", label: qsTr("Journal"), keys: "Esc" },
+                    { key: "day", objName: "navDay", label: qsTr("The Day"), keys: "Ctrl+G" },
                     { key: "intercessions", objName: "navIntercessions", label: qsTr("Intercessions"), keys: "Ctrl+P" },
                     { key: "confession", objName: "navConfession", label: qsTr("Confession"), keys: "Ctrl+K" },
                     { key: "patterns", objName: "navPatterns", label: qsTr("Patterns"), keys: "Ctrl+M" },
@@ -149,7 +153,7 @@ Rectangle {
             winRoot: root.winRoot
             // A short window keeps the list of days instead.
             roomy: root.height >= root.winRoot.px(620) && !root.searchOpen
-            onDatePicked: function(iso) { root.dateSelected(iso) }
+            onDatePicked: function(iso) { root.dayPicked(iso) }
         }
 
         ColumnLayout {
@@ -333,10 +337,7 @@ Rectangle {
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                backend.selectDate(day.modelData.dateIso)
-                                root.dateSelected(day.modelData.dateIso)
-                            }
+                            onClicked: root.dateSelected(day.modelData.dateIso)
                         }
                     }
                 }

@@ -69,7 +69,7 @@ int main(int argc, char *argv[]) {
     QCommandLineOption dateOpt(QStringList{"d", "date"}, "Open journal on a specific date (YYYY-MM-DD).", "date");
     QCommandLineOption modeOpt(
         QStringList{"m", "mode"},
-        "Initial mode or view (morning, evening, reflection, intercessions, confession, patterns, settings).",
+        "Initial mode or view (morning, evening, reflection, day, intercessions, confession, patterns, settings).",
         "mode");
     parser.addOption(dateOpt);
     parser.addOption(modeOpt);
@@ -121,7 +121,8 @@ int main(int argc, char *argv[]) {
     } else if (modeArg == QStringLiteral("settings")
                || modeArg == QStringLiteral("rule")) {
         view = QStringLiteral("settings");
-    } else if (modeArg == QStringLiteral("confession")
+    } else if (modeArg == QStringLiteral("day")
+               || modeArg == QStringLiteral("confession")
                || modeArg == QStringLiteral("patterns")) {
         view = modeArg;
     }
@@ -141,7 +142,9 @@ int main(int argc, char *argv[]) {
         return 0;
 
     Backend backend(storageDir);
-    if (!initialDateIso.isEmpty())
+    if (view == QStringLiteral("day"))
+        backend.churchDay()->show(initialDateIso);
+    else if (!initialDateIso.isEmpty())
         backend.selectDate(initialDateIso);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &backend, &Backend::settle);
     quitOnSignals(&app);

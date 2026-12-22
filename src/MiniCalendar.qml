@@ -10,11 +10,22 @@ ColumnLayout {
     readonly property bool expanded: roomy && backend.miniCalendarExpanded
     // One width for the weekday letters and the days, so they line up.
     readonly property real cellWidth: Math.floor(width / 7)
+    // The day of the page that is open. The journal has none for the days to
+    // come, but the Church's year does.
+    readonly property bool lookingAhead: winRoot.activeView === "day"
+    readonly property string selectedIso: lookingAhead ? backend.churchDay.dateIso : backend.currentDateIso
     signal datePicked(string dateIso)
 
-    property int displayYear: backend.currentDate.getFullYear()
-    property int displayMonth: backend.currentDate.getMonth() + 1
+    property int displayYear
+    property int displayMonth
     property int refreshTick: 0
+
+    function showSelectedMonth() {
+        displayYear = Number(selectedIso.slice(0, 4))
+        displayMonth = Number(selectedIso.slice(5, 7))
+    }
+    onSelectedIsoChanged: showSelectedMonth()
+    Component.onCompleted: showSelectedMonth()
 
     function stepMonth(delta) {
         let m = displayMonth + delta
@@ -27,14 +38,6 @@ ColumnLayout {
 
     Connections {
         target: backend
-        function onEntryChanged() {
-            const d = backend.currentDate
-            if (d && d.getFullYear) {
-                root.displayYear = d.getFullYear()
-                root.displayMonth = d.getMonth() + 1
-            }
-            root.refreshTick += 1
-        }
         function onHistoryChanged() { root.refreshTick += 1 }
         function onLiturgicalChanged() { root.refreshTick += 1 }
         function onTodayChanged() { root.refreshTick += 1 }
@@ -132,6 +135,8 @@ ColumnLayout {
                 id: cell
                 required property var modelData
                 required property int index
+                readonly property bool selected: modelData.dateIso === root.selectedIso
+                readonly property bool reachable: !modelData.isFuture || root.lookingAhead
                 objectName: "day_" + index
                 width: root.cellWidth
                 height: root.winRoot.px(25)
@@ -140,12 +145,11 @@ ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: 1
                     radius: Math.min(4, theme.radius)
-                    color: cell.modelData.isSelected
+                    color: cell.selected
                         ? Qt.alpha(theme.accent, 0.22)
-                        : (cellHover.hovered && !cell.modelData.isFuture ? Qt.alpha(theme.foreground, 0.08)
-                                                                        : "transparent")
+                        : (cellHover.hovered && cell.reachable ? Qt.alpha(theme.foreground, 0.08) : "transparent")
                     border.width: 1
-                    border.color: cell.modelData.isSelected ? theme.accent
+                    border.color: cell.selected ? theme.accent
                         : (cell.modelData.isToday ? root.winRoot.borderStrong : "transparent")
                 }
 
@@ -156,7 +160,7 @@ ColumnLayout {
                     font.pixelSize: root.winRoot.px(12)
                     font.weight: cell.modelData.isGreatFeast ? Font.DemiBold : Font.Normal
                     color: cell.modelData.isGreatFeast ? root.winRoot.goldLeaf : theme.foreground
-                    opacity: cell.modelData.inMonth ? (cell.modelData.isFuture ? 0.55 : 1.0) : 0.35
+                    opacity: cell.modelData.inMonth ? (cell.reachable ? 1.0 : 0.55) : 0.35
                 }
 
                 // Something was written that day.
@@ -176,12 +180,9 @@ ColumnLayout {
                 ToolTip.text: cell.modelData.tooltip
                 MouseArea {
                     anchors.fill: parent
-                    enabled: !cell.modelData.isFuture
+                    enabled: cell.reachable
                     cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    onClicked: {
-                        backend.selectDate(cell.modelData.dateIso)
-                        root.datePicked(cell.modelData.dateIso)
-                    }
+                    onClicked: root.datePicked(cell.modelData.dateIso)
                 }
             }
         }
