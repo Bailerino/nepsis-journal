@@ -13,7 +13,7 @@
   - **Reflection**: Rotating Patristic reflection prompt and open writing space (supports Markdown subheadings safely).
 - **Intercessions** (`Ctrl+P`): A quiet, persistent prayer list for *The Living*, *Those in Need*, and *The Departed*, stored cleanly as plain Markdown in `~/.local/share/nepsis/intercessions.md`.
 - **Confession Preparation** (`Ctrl+K`): Gathers your Evening *Examination of Conscience* entries and recurring *States of the Heart* since your last marked confession, alongside a private scratchpad (`confession-prep.md`) and one-click summary copy—never deleting daily entries.
-- **Mini Month Calendar, Filters & "Looking Back" Patterns** (`Ctrl+M`): Collapsible monthly calendar in the sidebar, *Notes* and *State of the Heart* filters, and a calm reflection view showing state distributions, Morning → Evening settling shifts, and *"On This Day"* memories.
+- **Mini Month Calendar, Filters & "Looking Back" Patterns** (`Ctrl+M`): Collapsible monthly calendar in the sidebar with great feasts in gold, search with *Notes* and *State of the Heart* filters, and a calm reflection view showing state distributions, Morning → Evening settling shifts, and *"On This Day"* memories.
 - **Personal Rule & Settings** (`Ctrl+,`): Customize any of the Morning/Evening prompt questions, add personal sayings (`custom-quotes.md`) rotated alongside the Church Fathers, switch calendars, and optionally enable gentle Morning/Evening desktop reminders via `systemd --user` timers.
 - **Plain Markdown Storage & External Sync**: Entries are saved atomically (`QSaveFile`) to `~/.local/share/nepsis/entries/YYYY-MM-DD.md` (override with `NEPSIS_DATA_DIR`), preserve unknown YAML frontmatter, roll over cleanly at midnight, and watch for external sync edits (Syncthing/Git) without clobbering active typing.
 - **Native Omarchy Integration**: Follows your desktop theme (dark/light colors, accent, Hyprland corner rounding) and language live, with full right-to-left mirroring support.
@@ -31,7 +31,7 @@
 | `Ctrl+K` | Confession preparation |
 | `Ctrl+M` | Looking Back patterns |
 | `Ctrl+,` | Personal rule & settings |
-| `Ctrl+B` | Toggle the history sidebar |
+| `Ctrl+B` | Toggle the sidebar (a drawer in narrow windows) |
 | `Ctrl+F` | Search past reflections |
 | `Ctrl+S` | Save immediately |
 | `Esc` | Stop writing, or return to the daily journal from another view |

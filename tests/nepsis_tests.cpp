@@ -918,6 +918,45 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!help->property("visible").toBool());
 
+        // The weekday letters stand over their days.
+        for (int column : {0, 3, 6}) {
+            auto *weekday = item(window->contentItem(), QString("weekday_%1").arg(column));
+            auto *day = item(window->contentItem(), QString("day_%1").arg(column));
+            QVERIFY(weekday && day);
+            QCOMPARE(weekday->mapToScene(QPointF(weekday->width() / 2, 0)).x(),
+                     day->mapToScene(QPointF(day->width() / 2, 0)).x());
+        }
+
+        // Closing the search lets every day back into the list.
+        auto *search = item(window->contentItem(), "searchField");
+        QVERIFY(search);
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        QVERIFY(search->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Z);
+        backend.setStateFilter("heavy");
+        QCOMPARE(backend.entries().size(), 0);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QVERIFY(!search->isVisible());
+        QCOMPARE(backend.entries().size(), 1);
+
+        // In the narrowest window every view is still reachable, from a drawer.
+        auto *sidebar = item(window->contentItem(), "historySidebar");
+        QVERIFY(sidebar && sidebar->isVisible());
+        window->resize(window->minimumWidth(), 800);
+        QTRY_VERIFY(!sidebar->isVisible());
+        for (const QString name : {"Intercessions", "Confession", "Patterns", "Settings", "Journal"}) {
+            QTest::keyClick(window, Qt::Key_B, Qt::ControlModifier);
+            QVERIFY(sidebar->isVisible());
+            auto *nav = item(window->contentItem(), "nav" + name);
+            QVERIFY(nav);
+            QTest::mouseClick(window, Qt::LeftButton, {}, nav->mapToScene(QPointF(20, nav->height() / 2)).toPoint());
+            QCOMPARE(window->property("activeView").toString(), name.toLower());
+            QVERIFY(!sidebar->isVisible());
+        }
+        QTest::keyClick(window, Qt::Key_B, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QVERIFY(!sidebar->isVisible());
+
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
     }

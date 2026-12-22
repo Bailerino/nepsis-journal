@@ -66,16 +66,34 @@ ApplicationWindow {
     property int mode: typeof initialMode !== "undefined" ? initialMode : backend.defaultMode
     // "journal" | "intercessions" | "confession" | "patterns" | "settings"
     property string activeView: typeof initialView !== "undefined" ? initialView : "journal"
+    // Beside the page when there is room for both. In a narrow window it is a
+    // drawer over the page instead, closed until asked for.
+    readonly property int sidebarWidth: px(264)
+    readonly property bool narrow: width < sidebarWidth + px(600)
     property bool sidebarOpen: true
+    property bool drawerOpen: false
+    readonly property bool sidebarShown: narrow ? drawerOpen : sidebarOpen
+    onNarrowChanged: drawerOpen = false
 
-    function toggleSecondaryView(name) {
-        activeView = (activeView === name) ? "journal" : name
+    function toggleSidebar() {
+        if (narrow)
+            drawerOpen = !drawerOpen
+        else
+            sidebarOpen = !sidebarOpen
+    }
+
+    function showView(name) {
+        activeView = name
+        drawerOpen = false
         mainFlick.contentY = 0
     }
 
+    function toggleSecondaryView(name) {
+        showView(activeView === name ? "journal" : name)
+    }
+
     function openJournalView() {
-        activeView = "journal"
-        mainFlick.contentY = 0
+        showView("journal")
     }
 
     function ensureCursorVisible(editorItem, cursorRect) {
@@ -136,14 +154,17 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+,"; onActivated: win.toggleSecondaryView("settings") }
     Shortcut {
         sequence: "Escape"
-        enabled: win.activeView !== "journal" && !iconLightbox.opened && !helpOverlay.opened
-        onActivated: win.openJournalView()
+        enabled: (win.activeView !== "journal" || win.drawerOpen) && !iconLightbox.opened && !helpOverlay.opened
+        onActivated: win.drawerOpen ? win.drawerOpen = false : win.openJournalView()
     }
-    Shortcut { sequence: "Ctrl+B"; onActivated: win.sidebarOpen = !win.sidebarOpen }
+    Shortcut { sequence: "Ctrl+B"; onActivated: win.toggleSidebar() }
     Shortcut {
         sequence: "Ctrl+F"
         onActivated: {
-            win.sidebarOpen = true
+            if (win.narrow)
+                win.drawerOpen = true
+            else
+                win.sidebarOpen = true
             sidebar.focusSearch()
         }
     }
@@ -165,199 +186,125 @@ ApplicationWindow {
         LayoutMirroring.enabled: win.rightToLeft
         LayoutMirroring.childrenInherit: true
 
-        RowLayout {
+        Item {
             anchors.fill: parent
-            spacing: 0
 
             HistorySidebar {
                 id: sidebar
                 objectName: "historySidebar"
-                Layout.preferredWidth: 282
-                Layout.fillHeight: true
-                visible: win.sidebarOpen
+                z: 2
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: win.sidebarWidth
+                visible: win.sidebarShown
                 winRoot: win
                 onDateSelected: win.openJournalView()
+                onViewSelected: function(key) { win.showView(key) }
+
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: 1
+                    color: win.borderSubtle
+                }
             }
 
-            // Crisp vertical hairline between sidebar and sanctuary canvas.
+            // Dims the page under the drawer; a click there closes it.
             Rectangle {
-                Layout.preferredWidth: 1
-                Layout.fillHeight: true
-                visible: win.sidebarOpen
-                color: win.borderSubtle
+                z: 1
+                anchors.fill: parent
+                visible: win.narrow && win.drawerOpen
+                color: Qt.rgba(0, 0, 0, theme.light ? 0.30 : 0.60)
+                MouseArea {
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: win.drawerOpen = false
+                    onWheel: function(wheel) { wheel.accepted = true }
+                }
             }
 
             // Main reading and writing pane.
             ColumnLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
+                anchors.fill: parent
+                anchors.leftMargin: win.sidebarShown && !win.narrow ? win.sidebarWidth : 0
                 spacing: 0
 
-                // Top header bar: quiet date navigation & secondary sanctuary views.
-                Rectangle {
+                // The day being read, and the way to its neighbors.
+                Item {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 58
-                    color: "transparent"
+                    Layout.preferredHeight: win.px(56)
 
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 20
-                        anchors.rightMargin: 20
-                        spacing: 8
+                    ToolButton {
+                        id: sidebarButton
+                        objectName: "sidebarButton"
+                        anchors.left: parent.left
+                        anchors.leftMargin: win.px(12)
+                        anchors.verticalCenter: parent.verticalCenter
+                        focusPolicy: Qt.NoFocus
+                        Material.roundedScale: theme.radius
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Toggle sidebar (Ctrl+B)")
+                        onClicked: win.toggleSidebar()
+                        contentItem: Item {
+                            implicitWidth: win.px(16)
+                            implicitHeight: win.px(16)
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: win.px(4)
+                                Repeater {
+                                    model: 3
+                                    Rectangle { width: win.px(15); height: 1; color: win.textSecondary }
+                                }
+                            }
+                        }
+                    }
+
+                    Row {
+                        anchors.centerIn: parent
+                        visible: win.activeView === "journal"
+                        spacing: win.px(4)
 
                         ToolButton {
-                            id: sidebarButton
-                            objectName: "sidebarButton"
+                            objectName: "prevDayButton"
+                            anchors.verticalCenter: parent.verticalCenter
                             focusPolicy: Qt.NoFocus
                             Material.roundedScale: theme.radius
                             ToolTip.visible: hovered
-                            ToolTip.text: qsTr("Toggle sidebar (Ctrl+B)")
-                            onClicked: win.sidebarOpen = !win.sidebarOpen
+                            ToolTip.text: qsTr("Previous day (Alt+Left)")
+                            onClicked: backend.previousDay()
                             contentItem: Label {
-                                text: win.sidebarOpen ? "◧" : "☰"
-                                font.pixelSize: 16
+                                text: win.rightToLeft ? "›" : "‹"
+                                font.pixelSize: win.px(20)
                                 color: win.textSecondary
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                             }
                         }
 
-                        Item { Layout.fillWidth: true }
-
-                        // Date stepper centered cleanly.
-                        RowLayout {
-                            spacing: 6
-
-                            ToolButton {
-                                objectName: "prevDayButton"
-                                focusPolicy: Qt.NoFocus
-                                Material.roundedScale: theme.radius
-                                ToolTip.visible: hovered
-                                ToolTip.text: qsTr("Previous day (Alt+Left)")
-                                onClicked: {
-                                    win.activeView = "journal"
-                                    backend.previousDay()
-                                }
-                                contentItem: Label {
-                                    text: win.rightToLeft ? "›" : "‹"
-                                    font.pixelSize: 20
-                                    color: win.textSecondary
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                }
-                            }
-
-                            Label {
-                                objectName: "dateHeading"
-                                text: win.formatLongDate(backend.currentDate)
-                                font.family: win.serifFont
-                                font.pixelSize: 20
-                                font.weight: Font.Medium
-                                color: theme.foreground
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: win.activeView !== "journal" ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                    onClicked: if (win.activeView !== "journal") win.openJournalView()
-                                }
-                            }
-
-                            Rectangle {
-                                visible: backend.isToday
-                                radius: Math.min(4, theme.radius)
-                                color: win.goldSoft
-                                border.color: Qt.alpha(win.goldLeaf, 0.35)
-                                border.width: 1
-                                implicitWidth: todayBadgeText.implicitWidth + 14
-                                implicitHeight: 22
-
-                                Label {
-                                    id: todayBadgeText
-                                    anchors.centerIn: parent
-                                    text: qsTr("Today")
-                                    font.pixelSize: 11
-                                    font.weight: Font.DemiBold
-                                    color: win.goldLeaf
-                                }
-                            }
-
-                            ToolButton {
-                                objectName: "nextDayButton"
-                                focusPolicy: Qt.NoFocus
-                                enabled: backend.canGoNext
-                                opacity: enabled ? 1.0 : 0.32
-                                Material.roundedScale: theme.radius
-                                ToolTip.visible: hovered && enabled
-                                ToolTip.text: qsTr("Next day (Alt+Right)")
-                                onClicked: {
-                                    win.activeView = "journal"
-                                    backend.nextDay()
-                                }
-                                contentItem: Label {
-                                    text: win.rightToLeft ? "‹" : "›"
-                                    font.pixelSize: 20
-                                    color: win.textSecondary
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                }
-                            }
-                        }
-
-                        Item { Layout.fillWidth: true }
-
-                        // Quiet secondary view pills: Intercessions, Confession, Patterns, Rule.
-                        Repeater {
-                            model: [
-                                { key: "intercessions", objName: "navIntercessions", label: qsTr("Intercessions"), tip: qsTr("Intercessions (Ctrl+P)") },
-                                { key: "confession", objName: "navConfession", label: qsTr("Confession"), tip: qsTr("Confession preparation (Ctrl+K)") },
-                                { key: "patterns", objName: "navPatterns", label: qsTr("Patterns"), tip: qsTr("Looking Back patterns (Ctrl+M)") },
-                                { key: "settings", objName: "navSettings", label: qsTr("Rule"), tip: qsTr("Personal rule & settings (Ctrl+,)") }
-                            ]
-
-                            delegate: Rectangle {
-                                required property var modelData
-                                readonly property bool active: win.activeView === modelData.key
-                                objectName: modelData.objName
-                                implicitWidth: navLbl.implicitWidth + 18
-                                implicitHeight: 28
-                                radius: Math.min(4, theme.radius)
-                                color: active
-                                    ? win.goldSoft
-                                    : (navHover.hovered ? Qt.alpha(theme.foreground, 0.06) : "transparent")
-                                border.color: active ? Qt.alpha(win.goldLeaf, 0.55) : "transparent"
-                                border.width: 1
-
-                                Label {
-                                    id: navLbl
-                                    anchors.centerIn: parent
-                                    text: modelData.label
-                                    font.pixelSize: 12
-                                    font.weight: active ? Font.DemiBold : Font.Medium
-                                    color: active ? win.goldLeaf : win.textSecondary
-                                }
-
-                                HoverHandler { id: navHover }
-                                ToolTip.visible: navHover.hovered
-                                ToolTip.text: modelData.tip
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: win.toggleSecondaryView(modelData.key)
-                                }
-                            }
+                        Label {
+                            objectName: "dateHeading"
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: win.formatLongDate(backend.currentDate)
+                            font.family: win.serifFont
+                            font.pixelSize: win.textQuestion
+                            color: theme.foreground
                         }
 
                         ToolButton {
-                            objectName: "helpButton"
+                            objectName: "nextDayButton"
+                            anchors.verticalCenter: parent.verticalCenter
                             focusPolicy: Qt.NoFocus
+                            enabled: backend.canGoNext
+                            opacity: enabled ? 1.0 : 0.32
                             Material.roundedScale: theme.radius
-                            ToolTip.visible: hovered
-                            ToolTip.text: qsTr("Keyboard shortcuts (F1)")
-                            onClicked: helpOverlay.open()
+                            ToolTip.visible: hovered && enabled
+                            ToolTip.text: qsTr("Next day (Alt+Right)")
+                            onClicked: backend.nextDay()
                             contentItem: Label {
-                                text: "?"
-                                font.pixelSize: 15
-                                font.weight: Font.DemiBold
+                                text: win.rightToLeft ? "‹" : "›"
+                                font.pixelSize: win.px(20)
                                 color: win.textSecondary
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
@@ -365,12 +312,37 @@ ApplicationWindow {
                         }
                     }
 
-                    Rectangle {
-                        anchors.left: parent.left
+                    Row {
                         anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        height: 1
-                        color: win.borderSubtle
+                        anchors.rightMargin: win.px(12)
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: win.px(8)
+
+                        TextLink {
+                            objectName: "todayButton"
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: win.activeView === "journal" && !backend.isToday
+                            winRoot: win
+                            text: qsTr("Today")
+                            onClicked: backend.goToToday()
+                        }
+
+                        ToolButton {
+                            objectName: "helpButton"
+                            anchors.verticalCenter: parent.verticalCenter
+                            focusPolicy: Qt.NoFocus
+                            Material.roundedScale: theme.radius
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Keyboard shortcuts (F1)")
+                            onClicked: helpOverlay.open()
+                            contentItem: Label {
+                                text: "?"
+                                font.pixelSize: win.px(14)
+                                color: win.textSecondary
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                        }
                     }
                 }
 
@@ -644,16 +616,8 @@ ApplicationWindow {
                 // Quiet status footer.
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 36
+                    Layout.preferredHeight: win.px(34)
                     color: "transparent"
-
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        height: 1
-                        color: win.borderSubtle
-                    }
 
                     RowLayout {
                         anchors.fill: parent
@@ -672,7 +636,7 @@ ApplicationWindow {
                                     return qsTr("Save failed")
                                 return qsTr("Ready")
                             }
-                            font.pixelSize: 12
+                            font.pixelSize: win.textCaption
                             color: backend.saveStatus === "error"
                                 ? (theme.colors.red || "#d05050")
                                 : win.textMuted
@@ -680,14 +644,14 @@ ApplicationWindow {
 
                         Label {
                             text: "·"
-                            font.pixelSize: 12
+                            font.pixelSize: win.textCaption
                             color: win.textMuted
                         }
 
                         Label {
                             objectName: "wordCountLabel"
                             text: qsTr("%Ln words", "", backend.wordCount)
-                            font.pixelSize: 12
+                            font.pixelSize: win.textCaption
                             color: win.textMuted
                         }
 
@@ -695,7 +659,7 @@ ApplicationWindow {
 
                         Label {
                             text: qsTr("Ctrl+I Contemplate Icon  ·  F1 Shortcuts")
-                            font.pixelSize: 11
+                            font.pixelSize: win.textCaption
                             color: win.textMuted
                         }
                     }
