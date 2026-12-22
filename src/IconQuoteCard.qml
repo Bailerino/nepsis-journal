@@ -62,7 +62,10 @@ Item {
             onClicked: root.contemplateRequested()
         }
         ToolTip.visible: iconHover.hovered
-        ToolTip.text: qsTr("Contemplate %1 (Ctrl+I)").arg(backend.iconTitle)
+        ToolTip.text: {
+            void(translator.language)
+            return qsTr("Contemplate %1 (Ctrl+I)").arg(backend.iconTitle)
+        }
     }
 
     ColumnLayout {
@@ -99,7 +102,8 @@ Item {
             Layout.fillWidth: true
             text: qsTr("“%1”").arg(backend.quoteText)
             font.family: root.winRoot.serifFont
-            font.pixelSize: root.compact || saying.width < root.winRoot.px(360)
+            // A long one is set smaller too, or it would push the page away.
+            font.pixelSize: root.compact || saying.width < root.winRoot.px(360) || backend.quoteText.length > 240
                 ? root.winRoot.textWriting : root.winRoot.textHeading
             font.italic: root.compact
             lineHeight: root.compact ? 1.0 : 1.12
@@ -108,17 +112,14 @@ Item {
             color: root.compact ? root.winRoot.textMuted : theme.foreground
         }
 
-        // The link drops below the attribution when there is no room beside it.
-        GridLayout {
+        ColumnLayout {
             Layout.fillWidth: true
             visible: !root.compact
-            columns: saying.width < root.winRoot.px(360) ? 1 : 2
-            columnSpacing: root.winRoot.px(16)
-            rowSpacing: root.winRoot.px(8)
+            spacing: root.winRoot.px(2)
 
-            ColumnLayout {
+            RowLayout {
                 Layout.fillWidth: true
-                spacing: 0
+                spacing: root.winRoot.px(16)
 
                 Label {
                     objectName: "quoteAuthorLabel"
@@ -128,24 +129,25 @@ Item {
                     color: root.winRoot.textSecondary
                     elide: Text.ElideRight
                 }
-
-                Label {
-                    Layout.fillWidth: true
-                    text: backend.quoteSource
-                    font.family: root.winRoot.serifFont
-                    font.pixelSize: root.winRoot.px(15)
-                    font.italic: true
-                    color: root.winRoot.textMuted
-                    elide: Text.ElideRight
+                TextLink {
+                    objectName: "cycleQuoteLink"
+                    winRoot: root.winRoot
+                    text: qsTr("Another saying")
+                    onClicked: backend.cycleQuote()
                 }
             }
 
-            TextLink {
-                objectName: "cycleQuoteLink"
-                Layout.alignment: Qt.AlignBottom
-                winRoot: root.winRoot
-                text: qsTr("Another saying")
-                onClicked: backend.cycleQuote()
+            // Where it is written, with the page itself a click away.
+            PageLink {
+                objectName: "quoteSourceLabel"
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: backend.quoteSource
+                link: backend.quoteLink
+                font.family: root.winRoot.serifFont
+                font.pixelSize: root.winRoot.px(15)
+                font.italic: true
+                restingColor: root.winRoot.textMuted
             }
         }
     }

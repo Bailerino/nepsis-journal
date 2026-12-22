@@ -1,0 +1,242 @@
+{
+  "paradise": {
+    "title": "The Paradise of the Holy Fathers, vol. II",
+    "translation": "tr. E. A. Wallis Budge",
+    "published": "London: Chatto & Windus",
+    "year": 1907,
+    "link": "https://archive.org/details/paradiseorgarden02anan",
+    "copies": ["paradiseorgarden02ann"]
+  },
+  "antony": {
+    "title": "Life of Antony",
+    "author": "St. Athanasius the Great",
+    "translation": "tr. H. Ellershaw",
+    "series": "Nicene and Post-Nicene Fathers, 2nd series, vol. IV",
+    "published": "New York: The Christian Literature Company",
+    "year": 1892,
+    "link": "https://www.ccel.org/ccel/schaff/npnf204.html"
+  },
+  "incarnation": {
+    "title": "On the Incarnation of the Word",
+    "author": "St. Athanasius the Great",
+    "translation": "tr. Archibald Robertson",
+    "series": "Nicene and Post-Nicene Fathers, 2nd series, vol. IV",
+    "published": "New York: The Christian Literature Company",
+    "year": 1892,
+    "link": "https://www.ccel.org/ccel/schaff/npnf204.html"
+  },
+  "basil-letters": {
+    "title": "Letters",
+    "author": "St. Basil the Great",
+    "translation": "tr. Blomfield Jackson",
+    "series": "Nicene and Post-Nicene Fathers, 2nd series, vol. VIII",
+    "published": "New York: The Christian Literature Company",
+    "year": 1895,
+    "link": "https://www.ccel.org/ccel/schaff/npnf208.html"
+  },
+  "basil-homily": {
+    "title": "Homily on the Martyr Julitta",
+    "author": "St. Basil the Great",
+    "translation": "tr. Blomfield Jackson",
+    "series": "Nicene and Post-Nicene Fathers, 2nd series, vol. VIII",
+    "published": "New York: The Christian Literature Company",
+    "year": 1895,
+    "link": "https://www.ccel.org/ccel/schaff/npnf208.html"
+  },
+  "basil-hexaemeron": {
+    "title": "Hexaemeron",
+    "author": "St. Basil the Great",
+    "translation": "tr. Blomfield Jackson",
+    "series": "Nicene and Post-Nicene Fathers, 2nd series, vol. VIII",
+    "published": "New York: The Christian Literature Company",
+    "year": 1895,
+    "link": "https://www.ccel.org/ccel/schaff/npnf208.html"
+  },
+  "basil-spirit": {
+    "title": "On the Holy Spirit",
+    "author": "St. Basil the Great",
+    "translation": "tr. Blomfield Jackson",
+    "series": "Nicene and Post-Nicene Fathers, 2nd series, vol. VIII",
+    "published": "New York: The Christian Literature Company",
+    "year": 1895,
+    "link": "https://www.ccel.org/ccel/schaff/npnf208.html"
+  },
+  "gregory": {
+    "title": "Select Orations",
+    "author": "St. Gregory the Theologian",
+    "translation": "tr. C. G. Browne and J. E. Swallow",
+    "series": "Nicene and Post-Nicene Fathers, 2nd series, vol. VII",
+    "published": "New York: The Christian Literature Company",
+    "year": 1894,
+    "link": "https://www.ccel.org/ccel/schaff/npnf207.html"
+  },
+  "cyril": {
+    "title": "Catechetical Lectures",
+    "author": "St. Cyril of Jerusalem",
+    "translation": "tr. Edwin Hamilton Gifford",
+    "series": "Nicene and Post-Nicene Fathers, 2nd series, vol. VII",
+    "published": "New York: The Christian Literature Company",
+    "year": 1894,
+    "link": "https://www.ccel.org/ccel/schaff/npnf207.html"
+  },
+  "statues": {
+    "title": "Homilies on the Statues",
+    "author": "St. John Chrysostom",
+    "translation": "Oxford translation, rev. W. R. W. Stephens",
+    "series": "Nicene and Post-Nicene Fathers, 1st series, vol. IX",
+    "published": "New York: The Christian Literature Company",
+    "year": 1889,
+    "link": "https://www.ccel.org/ccel/schaff/npnf109.html"
+  },
+  "olympias": {
+    "title": "Letters to Olympias",
+    "author": "St. John Chrysostom",
+    "translation": "tr. W. R. W. Stephens",
+    "series": "Nicene and Post-Nicene Fathers, 1st series, vol. IX",
+    "published": "New York: The Christian Literature Company",
+    "year": 1889,
+    "link": "https://www.ccel.org/ccel/schaff/npnf109.html"
+  },
+  "life-of-chrysostom": {
+    "title": "The Life and Work of St. John Chrysostom",
+    "translation": "by Philip Schaff",
+    "series": "Nicene and Post-Nicene Fathers, 1st series, vol. IX",
+    "published": "New York: The Christian Literature Company",
+    "year": 1889,
+    "link": "https://www.ccel.org/ccel/schaff/npnf109.html"
+  },
+  "matthew": {
+    "title": "Homilies on St. Matthew",
+    "author": "St. John Chrysostom",
+    "translation": "tr. George Prevost, rev. M. B. Riddle",
+    "series": "Nicene and Post-Nicene Fathers, 1st series, vol. X",
+    "published": "New York: The Christian Literature Company",
+    "year": 1888,
+    "link": "https://www.ccel.org/ccel/schaff/npnf110.html"
+  },
+  "acts": {
+    "title": "Homilies on the Acts of the Apostles",
+    "author": "St. John Chrysostom",
+    "translation": "tr. J. Walker, J. Sheppard and H. Browne, rev. George B. Stevens",
+    "series": "Nicene and Post-Nicene Fathers, 1st series, vol. XI",
+    "published": "New York: The Christian Literature Company",
+    "year": 1889,
+    "link": "https://www.ccel.org/ccel/schaff/npnf111.html"
+  },
+  "romans": {
+    "title": "Homilies on Romans",
+    "author": "St. John Chrysostom",
+    "translation": "tr. J. B. Morris and W. H. Simcox, rev. George B. Stevens",
+    "series": "Nicene and Post-Nicene Fathers, 1st series, vol. XI",
+    "published": "New York: The Christian Literature Company",
+    "year": 1889,
+    "link": "https://www.ccel.org/ccel/schaff/npnf111.html"
+  },
+  "hebrews": {
+    "title": "Homilies on Hebrews",
+    "author": "St. John Chrysostom",
+    "translation": "tr. T. Keble, rev. Frederic Gardiner",
+    "series": "Nicene and Post-Nicene Fathers, 1st series, vol. XIV",
+    "published": "New York: The Christian Literature Company",
+    "year": 1889,
+    "link": "https://www.ccel.org/ccel/schaff/npnf114.html"
+  },
+  "conferences": {
+    "title": "Conferences",
+    "author": "St. John Cassian",
+    "translation": "tr. Edgar C. S. Gibson",
+    "series": "Nicene and Post-Nicene Fathers, 2nd series, vol. XI",
+    "published": "New York: The Christian Literature Company",
+    "year": 1894,
+    "link": "https://www.ccel.org/ccel/schaff/npnf211.html"
+  },
+  "institutes": {
+    "title": "Institutes",
+    "author": "St. John Cassian",
+    "translation": "tr. Edgar C. S. Gibson",
+    "series": "Nicene and Post-Nicene Fathers, 2nd series, vol. XI",
+    "published": "New York: The Christian Literature Company",
+    "year": 1894,
+    "link": "https://www.ccel.org/ccel/schaff/npnf211.html"
+  },
+  "leo": {
+    "title": "Sermons",
+    "author": "St. Leo the Great",
+    "translation": "tr. Charles Lett Feltoe",
+    "series": "Nicene and Post-Nicene Fathers, 2nd series, vol. XII",
+    "published": "New York: The Christian Literature Company",
+    "year": 1895,
+    "link": "https://www.ccel.org/ccel/schaff/npnf212.html"
+  },
+  "ephrem": {
+    "title": "Hymns on the Nativity",
+    "author": "St. Ephrem the Syrian",
+    "translation": "tr. J. B. Morris, rev. John Gwynn",
+    "series": "Nicene and Post-Nicene Fathers, 2nd series, vol. XIII",
+    "published": "New York: The Christian Literature Company",
+    "year": 1898,
+    "link": "https://www.ccel.org/ccel/schaff/npnf213.html"
+  },
+  "damascene": {
+    "title": "Exposition of the Orthodox Faith",
+    "author": "St. John of Damascus",
+    "translation": "tr. S. D. F. Salmond",
+    "series": "Nicene and Post-Nicene Fathers, 2nd series, vol. IX",
+    "published": "New York: The Christian Literature Company",
+    "year": 1899,
+    "link": "https://www.ccel.org/ccel/schaff/npnf209.html"
+  },
+  "images": {
+    "title": "On Holy Images",
+    "author": "St. John of Damascus",
+    "translation": "tr. Mary H. Allies",
+    "published": "London: Thomas Baker",
+    "year": 1898,
+    "link": "https://archive.org/details/stjohndamasceneo00alliuoft",
+    "copies": ["stjohndamasceneo00john"]
+  },
+  "ignatius": {
+    "title": "Epistle to the Ephesians",
+    "author": "St. Ignatius of Antioch",
+    "translation": "tr. Alexander Roberts and James Donaldson",
+    "series": "Ante-Nicene Fathers, vol. I",
+    "published": "Buffalo: The Christian Literature Publishing Company",
+    "year": 1885,
+    "link": "https://www.ccel.org/ccel/schaff/anf01.html"
+  },
+  "service-book": {
+    "title": "Service Book of the Holy Orthodox-Catholic Apostolic Church",
+    "translation": "tr. Isabel Florence Hapgood",
+    "published": "Boston: Houghton, Mifflin and Company",
+    "year": 1906,
+    "link": "https://archive.org/details/cu31924029363128",
+    "copies": ["gtu_A32400004109975B"]
+  },
+  "isaac": {
+    "title": "Mystic Treatises",
+    "author": "St. Isaac the Syrian",
+    "translation": "tr. A. J. Wensinck",
+    "published": "Amsterdam: Koninklijke Akademie van Wetenschappen",
+    "year": 1923,
+    "link": "https://archive.org/details/isaac_of_nineveh_mystical_treatises",
+    "copies": ["mystic-treatises"]
+  },
+  "macarius": {
+    "title": "Fifty Spiritual Homilies",
+    "author": "St. Macarius the Great",
+    "translation": "tr. A. J. Mason",
+    "published": "London: Society for Promoting Christian Knowledge",
+    "year": 1921,
+    "link": "https://archive.org/details/fiftyspiritualho00pseuuoft",
+    "copies": ["fiftyspiritualho00maca"]
+  },
+  "kronstadt": {
+    "title": "My Life in Christ",
+    "author": "St. John of Kronstadt",
+    "translation": "tr. E. E. Goulaeff",
+    "published": "London: Cassell and Company",
+    "year": 1897,
+    "link": "https://archive.org/details/MyLifeInChrist",
+    "copies": ["bwb_T5-CUS-134"]
+  }
+}

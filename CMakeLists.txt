@@ -9,7 +9,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 DBus Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 DBus QuickTest Test)
 
 # Everything but main.cpp, shared by the app and the tests, so each source
 # compiles once and a new file in src/ needs no line here.
@@ -27,7 +27,7 @@ target_link_libraries(nepsis PRIVATE nepsis_core)
 # The tests load the real Main.qml, so they carry the resources too.
 enable_testing()
 add_executable(nepsis_tests tests/nepsis_tests.cpp src/resources.qrc)
-target_link_libraries(nepsis_tests PRIVATE nepsis_core Qt6::Test)
+target_link_libraries(nepsis_tests PRIVATE nepsis_core Qt6::QuickTest Qt6::Test)
 add_test(NAME nepsis_tests COMMAND nepsis_tests)
 set_tests_properties(nepsis_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 

@@ -75,13 +75,7 @@ QString normalizeSectionBody(QString text) {
 JournalEntry emptyEntryForDate(const QDate &date, CalendarStyle style = CalendarStyle::RevisedJulian) {
     JournalEntry entry;
     entry.date = date;
-    const LiturgicalDay liturgical = Liturgical::dayInfo(date, style);
-    const PatristicQuote quote = Patristics::quoteForDate(date, liturgical);
-    entry.quoteId = quote.id;
-    entry.quoteText = quote.text;
-    entry.quoteAuthor = quote.author;
-    entry.quoteSource = quote.source;
-    entry.iconKey = quote.iconKey;
+    entry.setQuote(Sayings::forDay(date, style));
     entry.reflectionPrompt = Patristics::promptForDate(date);
     return entry;
 }
@@ -128,6 +122,14 @@ void append(QString &text, const QString &more) {
 }
 
 } // namespace
+
+void JournalEntry::setQuote(const PatristicQuote &quote) {
+    quoteId = quote.id;
+    quoteText = quote.text;
+    quoteAuthor = quote.author;
+    quoteSource = quote.source;
+    iconKey = quote.iconKey;
+}
 
 bool JournalEntry::hasMorning() const {
     return !morningStates.isEmpty()

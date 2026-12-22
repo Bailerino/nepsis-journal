@@ -9,6 +9,7 @@
 #include "patristics.h"
 #include "pomyanik.h"
 #include "reminders.h"
+#include "sayings.h"
 #include "settingsfile.h"
 #include "textfile.h"
 
@@ -36,7 +37,12 @@ class Backend : public QObject {
     Q_PROPERTY(QString quoteText READ quoteText NOTIFY entryChanged)
     Q_PROPERTY(QString quoteAuthor READ quoteAuthor NOTIFY entryChanged)
     Q_PROPERTY(QString quoteSource READ quoteSource NOTIFY entryChanged)
+    // The page the saying stands on. Empty for one the user added, or one
+    // saved with its day by an older version.
+    Q_PROPERTY(QString quoteLink READ quoteLink NOTIFY entryChanged)
 
+    // The icon's words are in the desktop's language: read
+    // translator.language beside them.
     Q_PROPERTY(QString iconKey READ iconKey NOTIFY entryChanged)
     Q_PROPERTY(QString iconPath READ iconPath NOTIFY entryChanged)
     Q_PROPERTY(QString iconTitle READ iconTitle NOTIFY entryChanged)
@@ -108,6 +114,10 @@ class Backend : public QObject {
     Q_PROPERTY(QString eveningReminderTime READ eveningReminderTime NOTIFY remindersChanged)
     Q_PROPERTY(QString reminderError READ reminderError NOTIFY remindersChanged)
 
+    // Where the sayings and the icons come from.
+    Q_PROPERTY(QVariantList quotedBooks READ quotedBooks CONSTANT)
+    Q_PROPERTY(QVariantList iconSources READ iconSources CONSTANT)
+
     // Confession Preparation
     Q_PROPERTY(QString lastConfessionDate READ lastConfessionDate NOTIFY confessionChanged)
     Q_PROPERTY(QString confessionRange READ confessionRange WRITE setConfessionRange NOTIFY confessionChanged)
@@ -136,6 +146,7 @@ public:
     QString quoteText() const { return m_entry.quoteText; }
     QString quoteAuthor() const { return m_entry.quoteAuthor; }
     QString quoteSource() const { return m_entry.quoteSource; }
+    QString quoteLink() const { return Sayings::linkFor(m_entry.quoteId, m_entry.quoteText); }
 
     QString iconKey() const { return m_entry.iconKey; }
     QString iconPath() const;
@@ -156,7 +167,7 @@ public:
     QString eveningThanksgiving() const { return m_entry.eveningThanksgiving; }
     QString eveningExamination() const { return m_entry.eveningExamination; }
     QString eveningEntrusting() const { return m_entry.eveningEntrusting; }
-    QString reflectionPrompt() const { return Patristics::promptInWords(m_entry.reflectionPrompt); }
+    QString reflectionPrompt() const { return Patristics::inWords(m_entry.reflectionPrompt); }
     QString reflectionBody() const { return m_entry.reflectionBody; }
 
     bool hasMorning() const { return m_entry.hasMorning(); }
@@ -197,6 +208,9 @@ public:
     bool eveningReminderEnabled() const { return m_eveningReminderEnabled; }
     QString eveningReminderTime() const { return m_eveningReminderTime; }
     QString reminderError() const { return m_reminders.errorMessage(); }
+
+    QVariantList quotedBooks() const;
+    QVariantList iconSources() const;
 
     QString lastConfessionDate() const { return m_lastConfessionDate.isValid() ? m_lastConfessionDate.toString(Qt::ISODate) : QString(); }
     QString confessionRange() const { return m_confessionRange; }

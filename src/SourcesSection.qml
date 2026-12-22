@@ -1,0 +1,141 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+// Where everything the app didn't write comes from: the books, the calendars,
+// the icons and the typeface. Folded until asked for.
+ColumnLayout {
+    id: root
+    required property var winRoot
+    property bool unfolded: false
+
+    spacing: winRoot.px(12)
+
+    // One source: its name, which opens its page, and what there is to know.
+    component Source: ColumnLayout {
+        id: source
+        property alias name: title.text
+        property alias link: title.link
+        property alias details: details.text
+
+        Layout.fillWidth: true
+        spacing: root.winRoot.px(2)
+
+        PageLink {
+            id: title
+            objectName: "source_" + text
+            Layout.fillWidth: true
+            font.family: root.winRoot.serifFont
+            font.pixelSize: root.winRoot.px(16)
+        }
+        Label {
+            id: details
+            Layout.fillWidth: true
+            visible: text.length > 0
+            font.pixelSize: root.winRoot.px(12)
+            wrapMode: Text.Wrap
+            color: root.winRoot.textMuted
+        }
+    }
+
+    component Group: Label {
+        Layout.fillWidth: true
+        Layout.topMargin: root.winRoot.px(10)
+        font.pixelSize: root.winRoot.textUi
+        wrapMode: Text.Wrap
+        color: root.winRoot.textSecondary
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+
+        Eyebrow {
+            winRoot: root.winRoot
+            text: qsTr("SOURCES")
+        }
+        Item { Layout.fillWidth: true }
+        TextLink {
+            objectName: "sourcesToggle"
+            winRoot: root.winRoot
+            text: root.unfolded ? qsTr("Hide") : qsTr("Show")
+            onClicked: root.unfolded = !root.unfolded
+        }
+    }
+
+    Label {
+        Layout.fillWidth: true
+        text: qsTr("Every saying stands word for word in the old printed book it names. On the journal page, click that name to see the page itself.")
+        font.pixelSize: root.winRoot.textUi
+        wrapMode: Text.Wrap
+        color: root.winRoot.textMuted
+    }
+
+    Loader {
+        Layout.fillWidth: true
+        active: root.unfolded
+        visible: active
+        sourceComponent: ColumnLayout {
+            objectName: "sourcesList"
+            spacing: root.winRoot.px(12)
+
+            Group { text: qsTr("The sayings are quoted from these books, all in the public domain:") }
+            Repeater {
+                model: backend.quotedBooks
+                delegate: Source {
+                    required property var modelData
+                    name: modelData.author.length > 0
+                        ? qsTr("%1 · %2").arg(modelData.author).arg(modelData.title) : modelData.title
+                    link: modelData.link
+                    // The series says enough to find a volume by.
+                    details: qsTr("%1 · %2, %3").arg(modelData.translation)
+                        .arg(modelData.series || modelData.published).arg(modelData.year)
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("The Fifty Spiritual Homilies and the homily read at Pascha are given under the names they have been handed down with, St. Macarius the Great and St. John Chrysostom.")
+                font.pixelSize: root.winRoot.px(12)
+                wrapMode: Text.Wrap
+                color: root.winRoot.textMuted
+            }
+
+            Group { text: qsTr("The fasts of the year:") }
+            Source {
+                name: qsTr("orthocal, by Brian Glass")
+                link: "https://github.com/brianglass/orthocal-python"
+                details: qsTr("The reckoning behind the fasts of 2000 to 2099 · MIT License")
+            }
+            Source {
+                name: qsTr("Antiochian Orthodox Christian Archdiocese of North America")
+                link: "https://www.antiochian.org/liturgicday"
+                details: qsTr("Its calendars of 2023 to 2026, which the fasts are checked against")
+            }
+            Source {
+                name: qsTr("Greek Orthodox Archdiocese of America")
+                link: "https://www.goarch.org/chapel/calendar"
+                details: qsTr("Its calendars of 2025 to 2035, which the fasts are checked against")
+            }
+
+            Group { text: qsTr("The icons, from photographs in the public domain:") }
+            Repeater {
+                model: {
+                    void(translator.language)
+                    return backend.iconSources
+                }
+                delegate: Source {
+                    required property var modelData
+                    name: modelData.title
+                    link: modelData.link
+                    details: modelData.provenance
+                }
+            }
+
+            Group { text: qsTr("The typeface:") }
+            Source {
+                name: "EB Garamond"
+                link: "https://github.com/octaviopardo/EBGaramond12"
+                details: qsTr("By Georg Duffner and Octavio Pardo · SIL Open Font License 1.1")
+            }
+        }
+    }
+}

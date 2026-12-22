@@ -1,6 +1,8 @@
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalServer>
@@ -13,6 +15,7 @@
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QtQuickTest/quicktest.h>
 #include <QtTest>
 
 #include "backend.h"
@@ -24,6 +27,7 @@
 #include "patristics.h"
 #include "pomyanik.h"
 #include "reminders.h"
+#include "sayings.h"
 #include "singleinstance.h"
 #include "theme.h"
 #include "translator.h"
@@ -109,7 +113,10 @@ struct TestWindow {
             window->grabWindow().save(folder + '/' + name + ".png");
         }
     }
+    // Lands where the item stands once the layout has settled, as a hand's click
+    // would: what has just been opened still moves for a frame.
     void click(QQuickItem *on) {
+        QVERIFY(QQuickTest::qWaitForPolish(window));
         QTest::mouseClick(window, Qt::LeftButton, {}, on->mapToScene(QPointF(on->width() / 2, on->height() / 2)).toPoint());
     }
 
@@ -243,31 +250,258 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
 
 } // namespace
 
+// Stands in for the browser and remembers what it was asked to open.
+class Browser : public QObject {
+    Q_OBJECT
+
+public:
+    Browser() { QDesktopServices::setUrlHandler(QStringLiteral("https"), this, "open"); }
+    ~Browser() override { QDesktopServices::unsetUrlHandler(QStringLiteral("https")); }
+    Q_INVOKABLE void open(const QUrl &page) { pages << page; }
+
+    QList<QUrl> pages;
+};
+
 class NepsisTests : public QObject {
     Q_OBJECT
 
 private slots:
     void initTestCase() { QQuickStyle::setStyle("Material"); }
 
-    void patristicsIconsAndQuotesLoadCleanly() {
+    void iconsLoadAndNameTheirSource() {
         QVERIFY(Patristics::sacredIcons().size() >= 8);
-        QVERIFY(Patristics::quotes().size() >= 36);
-        QVERIFY(Patristics::reflectionPrompts().size() >= 24);
-
         for (const SacredIcon &icon : Patristics::sacredIcons()) {
-            QString qrcPath = icon.resourcePath;
-            qrcPath.replace(QStringLiteral("qrc:/"), QStringLiteral(":/"));
-            QImage image(qrcPath);
-            QVERIFY2(!image.isNull(), qPrintable("Failed to load icon: " + qrcPath));
+            QString path = icon.resourcePath;
+            const QImage image(path.replace(QStringLiteral("qrc:/"), QStringLiteral(":/")));
+            QVERIFY2(!image.isNull(), qPrintable("Failed to load icon: " + path));
             QVERIFY(image.width() >= 200);
             QVERIFY(image.height() >= 200);
+            QVERIFY(qstrlen(icon.title) > 0 && qstrlen(icon.provenance) > 0);
+            QVERIFY2(icon.link.startsWith("https://commons.wikimedia.org/wiki/File:"), qPrintable(icon.key));
         }
+    }
 
-        const QDate day(2026, 12, 21);
-        const PatristicQuote first = Patristics::quoteForDate(day);
-        QCOMPARE(first.id, Patristics::quoteForDate(day).id);
-        const PatristicQuote second = Patristics::nextQuote(first.id);
-        QVERIFY(second.id != first.id);
+    // The words themselves are compared with their books by tools/check-texts.py,
+    // which needs the internet. This is what can be told without it.
+    void everySayingHasItsFullReference() {
+        const auto object = [](const QString &path) { return QJsonDocument::fromJson(read(path)).object(); };
+        const QJsonObject books = object(":/data/books.json");
+        const QJsonObject data = object(":/data/sayings.json");
+        const QJsonObject authors = data["authors"].toObject();
+        const QJsonArray sayings = data["sayings"].toArray();
+        QVERIFY(sayings.size() >= 120);
+
+        static const QRegularExpression days("^(any|lent|fast|\\d\\d-\\d\\d(\\.\\.\\d\\d-\\d\\d)?"
+                                             "|pascha([+-]\\d+)?(\\.\\.pascha[+-]\\d+)?)$");
+        QSet<QString> icons;
+        for (const SacredIcon &icon : Patristics::sacredIcons())
+            icons << icon.key;
+
+        QStringList faults;
+        const auto check = [&faults](bool fine, const QString &what) {
+            if (!fine)
+                faults << what;
+        };
+        const auto checkDays = [&](const QJsonValue &names, const QString &of) {
+            for (const QJsonValue &name : names.toArray())
+                check(days.match(name.toString()).hasMatch(), of + ": days " + name.toString());
+        };
+        QSet<int> ids;
+        QSet<QString> quoted, heard;
+        for (const QJsonValue &saying : sayings) {
+            const int id = saying["id"].toInt();
+            const QString of = QString::number(id);
+            // Below 100 are the app's first sayings and from 1000 on the
+            // user's own. Both stand in files already written.
+            check(id >= 100 && id < CustomQuoteStore::BaseQuoteId && !ids.contains(id), of + ": id");
+            const QString text = saying["text"].toString();
+            check(!text.isEmpty() && text == text.simplified() && !text.contains('"'), of + ": text");
+            check(authors.contains(saying["author"].toString()), of + ": author");
+            check(books.contains(saying["book"].toString()), of + ": book");
+            check(!saying["place"].toString().isEmpty(), of + ": place");
+            check(icons.contains(saying["icon"].toString()), of + ": icon");
+            const QString link = saying["link"].toString();
+            check(link.startsWith("https://archive.org/") || link.startsWith("https://www.ccel.org/"), of + ": link");
+            checkDays(saying["days"], of);
+            ids << id;
+            quoted << saying["book"].toString();
+            heard << saying["author"].toString();
+        }
+        for (const QString &key : books.keys()) {
+            const QJsonObject book = books[key].toObject();
+            for (const char *field : {"title", "translation", "published", "link"})
+                check(!book[QLatin1String(field)].toString().isEmpty(), key + ": " + field);
+            // What was printed before 1931 is free for all to use.
+            check(book["year"].toInt() > 1800 && book["year"].toInt() < 1931, key + ": year");
+            check(quoted.contains(key), key + ": quoted nowhere");
+        }
+        for (const QString &key : authors.keys()) {
+            check(!authors[key]["name"].toString().isEmpty(), key + ": name");
+            checkDays(authors[key]["days"], key);
+            check(heard.contains(key), key + ": says nothing");
+        }
+        QVERIFY2(faults.isEmpty(), qPrintable(faults.join("; ")));
+
+        // And all of it reaches the page.
+        QCOMPARE(Sayings::all().size(), sayings.size());
+        QCOMPARE(Sayings::books().size(), books.size());
+        QCOMPARE(Sayings::all().first().author, QStringLiteral("Abba Poemen"));
+        QCOMPARE(Sayings::all().first().source,
+                 QStringLiteral("The Paradise of the Holy Fathers, vol. II, p. 69, tr. E. A. Wallis Budge (1907)"));
+    }
+
+    void everyDayOpensWithASayingThatFits() {
+        const auto ids = [](const QVector<PatristicQuote> &quotes) {
+            QSet<int> found;
+            for (const PatristicQuote &quote : quotes)
+                found << quote.id;
+            return found;
+        };
+        struct Year {
+            int year;
+            CalendarStyle style;
+            QMap<int, int> daysOf; // on how many of its days a saying can come
+        };
+        const QMap<int, int> alike = {
+            {100, 365}, // for any day
+            {109, 365}, // for the ladder's days, and any other
+            {183, 1},   // "Christ is born, glorify ye Him."
+            {156, 7},   // from the Nativity to the year's end
+            {192, 1},   // of Thomas, on his Sunday
+            {180, 7},   // for Bright Week
+            {225, 9},   // from the Ascension to its leave-taking
+            {206, 48},  // for Great Lent, with Holy Week
+        };
+        QVector<Year> years = {{2026, CalendarStyle::RevisedJulian, alike}, {2027, CalendarStyle::RevisedJulian, alike},
+                               {2026, CalendarStyle::OldCalendar, alike},   {2027, CalendarStyle::OldCalendar, alike}};
+        // Of fasting, for all four fasts: the Apostles' differs in length.
+        years[0].daysOf[198] = 48 + 21 + 14 + 40;
+        years[1].daysOf[198] = 48 + 1 + 14 + 40;
+        years[2].daysOf[198] = 48 + 34 + 14 + 40;
+        years[3].daysOf[198] = 48 + 14 + 14 + 40;
+
+        QSet<int> met;
+        for (const Year &expected : std::as_const(years)) {
+            QMap<int, int> daysOf;
+            for (QDate date(expected.year, 1, 1); date.year() == expected.year; date = date.addDays(1)) {
+                const LiturgicalDay day = Liturgical::dayInfo(date, expected.style);
+                const PatristicQuote opening = Sayings::forDay(date, expected.style);
+                const QVector<PatristicQuote> round = Sayings::roundFor(date, expected.style);
+                const QByteArray on = date.toString(Qt::ISODate).toLatin1();
+                QVERIFY2(!opening.text.isEmpty() && !opening.source.isEmpty(), on);
+                QVERIFY2(!round.isEmpty() && round.first().id == opening.id, on);
+                const QSet<int> found = ids(round);
+                QVERIFY2(found.size() == round.size(), on); // each comes once
+                for (int id : found)
+                    ++daysOf[id];
+                met << opening.id;
+                // A feast keeps its icon, whatever is read beneath it.
+                for (const PatristicQuote &quote : round)
+                    QVERIFY2(day.suggestedIconKey.isEmpty() || quote.iconKey == day.suggestedIconKey, on);
+            }
+            for (auto it = expected.daysOf.cbegin(); it != expected.daysOf.cend(); ++it) {
+                QVERIFY2(daysOf.value(it.key()) == it.value(),
+                         qPrintable(QStringLiteral("%1 on %2 days of %3").arg(it.key()).arg(daysOf.value(it.key())).arg(expected.year)));
+            }
+        }
+        // Two years in two calendars are enough for all of them to have their turn.
+        QStringList unmet;
+        for (const PatristicQuote &quote : Sayings::all()) {
+            if (!met.contains(quote.id))
+                unmet << QString::number(quote.id);
+        }
+        QVERIFY2(unmet.isEmpty(), qPrintable(unmet.join(' ')));
+    }
+
+    void feastsAndSaintsHaveTheirOwnSayings() {
+        const auto opening = [](const QDate &date, CalendarStyle style = CalendarStyle::RevisedJulian) {
+            return Sayings::forDay(date, style);
+        };
+        const QVector<QPair<QDate, QSet<int>>> feasts = {
+            {{2026, 2, 22}, {115, 120, 126, 161, 208}},           // Forgiveness Sunday
+            {{2026, 3, 1}, {234, 235, 259}},                      // of the icons, on the Sunday of Orthodoxy
+            {{2026, 3, 8}, {111, 253}},                           // St. Gregory Palamas
+            {{2026, 3, 22}, {109, 240}},                          // the ladder, for St. John Climacus
+            {{2026, 4, 9}, {157}},                                // Great Thursday
+            {{2026, 4, 10}, {188, 189}},                          // Great Friday
+            {{2026, 4, 11}, {190}},                               // Great Saturday
+            {{2026, 4, 12}, {179, 237, 238}},                     // Pascha
+            {{2026, 4, 15}, {180, 187, 237, 238}},                // Bright Week
+            {{2026, 4, 19}, {192}},                               // Thomas Sunday
+            {{2026, 5, 21}, {225}},                               // the Ascension
+            {{2026, 5, 31}, {186}},                               // Pentecost
+            {{2026, 8, 6}, {224}},                                // the Transfiguration
+            {{2027, 1, 6}, {185}},                                // Theophany
+            {{2026, 12, 28}, {156, 169, 181, 184, 227}},          // the days after the Nativity
+            {{2026, 12, 25}, {183, 222}},                         // the Nativity
+        };
+        for (const auto &[date, ids] : feasts) {
+            const int id = opening(date).id;
+            QVERIFY2(ids.contains(id), qPrintable(date.toString(Qt::ISODate) + ": " + QString::number(id)));
+        }
+        const QSet<int> &nativity = feasts.last().second;
+        QVERIFY(nativity.contains(opening({2027, 1, 7}, CalendarStyle::OldCalendar).id));
+        QVERIFY(!nativity.contains(opening({2026, 12, 25}, CalendarStyle::OldCalendar).id));
+
+        QCOMPARE(opening({2027, 1, 17}).author, QStringLiteral("St. Anthony the Great"));
+        QCOMPARE(opening({2026, 11, 13}).author, QStringLiteral("St. John Chrysostom"));
+        QCOMPARE(opening({2026, 11, 26}, CalendarStyle::OldCalendar).author, QStringLiteral("St. John Chrysostom"));
+        QCOMPARE(opening({2027, 1, 1}).author, QStringLiteral("St. Basil the Great"));
+        QCOMPARE(opening({2027, 1, 1}).iconKey, QStringLiteral("basil"));
+
+        // A feast that has more than one hears each in its turn.
+        QSet<int> heard;
+        for (int year = 2026; year < 2029; ++year)
+            heard << opening(Liturgical::orthodoxPascha(year)).id;
+        QCOMPARE(heard, QSet<int>({179, 237, 238}));
+        QVERIFY(opening({2026, 12, 25}).id != opening({2027, 12, 25}).id);
+
+        // Asked for another, the Nativity is heard out before anything else:
+        // what is for the day itself, then what is for the days after it too.
+        PatristicQuote theirs;
+        theirs.text = QStringLiteral("Refuse to hurry.");
+        const QVector<PatristicQuote> round =
+            Sayings::roundFor({2026, 12, 25}, CalendarStyle::RevisedJulian, {theirs, theirs});
+        const auto between = [&round](int from, int to) {
+            QSet<int> ids;
+            for (int i = from; i < to; ++i)
+                ids << round.at(i).id;
+            return ids;
+        };
+        QCOMPARE(between(0, 2), nativity);
+        QCOMPARE(between(2, 7), QSet<int>({156, 169, 181, 184, 227}));
+
+        // So are the saint's own on their day, in Lent as well.
+        bool hisAreOver = false;
+        for (const PatristicQuote &quote : Sayings::roundFor({2026, 3, 18})) {
+            const bool his = quote.author == QLatin1String("St. Cyril of Jerusalem");
+            QVERIFY2(!his || !hisAreOver, qPrintable(quote.text));
+            hisAreOver = !his;
+        }
+        QVERIFY(hisAreOver);
+    }
+
+    void noSayingComesBackTooSoon() {
+        // Those for the days that follow a feast, which are fewer than the days.
+        QSet<int> ofFeasts;
+        const QJsonObject data = QJsonDocument::fromJson(read(":/data/sayings.json")).object();
+        for (const QJsonValue &saying : data["sayings"].toArray()) {
+            for (const QJsonValue &days : saying["days"].toArray()) {
+                if (days.toString().contains(".."))
+                    ofFeasts << saying["id"].toInt();
+            }
+        }
+        QStringList tooSoon;
+        for (CalendarStyle style : {CalendarStyle::RevisedJulian, CalendarStyle::OldCalendar}) {
+            QHash<int, QDate> last;
+            for (QDate date(2026, 1, 1); date.year() < 2041; date = date.addDays(1)) {
+                const int id = Sayings::forDay(date, style).id;
+                if (last.contains(id) && last[id].daysTo(date) < (ofFeasts.contains(id) ? 4 : 14))
+                    tooSoon << QStringLiteral("%1 on %2 and %3").arg(id).arg(last[id].toString(Qt::ISODate), date.toString(Qt::ISODate));
+                last[id] = date;
+            }
+        }
+        QVERIFY2(tooSoon.isEmpty(), qPrintable(tooSoon.join("; ")));
     }
 
     void markdownRoundTripAndAtomicSave() {
@@ -945,6 +1179,7 @@ private slots:
             {{2026, 2, 23}, {}, "Great Lent · Week 1", ""},
             {{2026, 3, 22}, {"Sunday of St. John Climacus"}, "Great Lent · Week 4", "ladder"},
             {{2026, 3, 25}, {"Annunciation of the Theotokos"}, "Great Lent · Week 5", "vladimirskaya"},
+            {{2026, 3, 29}, {"Sunday of St. Mary of Egypt"}, "Great Lent · Week 5", ""},
             {{2026, 4, 4}, {"Lazarus Saturday"}, "Great Lent", ""},
             {{2026, 4, 6}, {"Great & Holy Monday"}, "Holy Week", "pantocrator"},
             {{2026, 4, 12}, {"Holy Pascha"}, "Bright Week", "pantocrator"},
@@ -988,9 +1223,6 @@ private slots:
         };
         check(newCalendar, CalendarStyle::RevisedJulian);
         check(oldCalendar, CalendarStyle::OldCalendar);
-
-        const LiturgicalDay climacus = Liturgical::dayInfo(QDate(2026, 3, 22));
-        QCOMPARE(Patristics::quoteForDate(climacus.date, climacus).iconKey, QStringLiteral("ladder"));
     }
 
     void fastsMatchThePublishedCalendars() {
@@ -1152,31 +1384,83 @@ private slots:
         QVERIFY(!reloaded.hasCustomPrompts());
     }
 
-    void customQuotesRoundTripAndCycleWithPatristics() {
+    void anotherSayingGoesRoundThemAllWithTheUsersOwn() {
         QTemporaryDir dir;
-        const QDate today(2026, 12, 21);
-        Backend backend(dir.path(), today);
-        backend.addCustomQuote(QStringLiteral("Refuse to hurry past a quiet moment."),
-                               QStringLiteral("Fr. Nicholas"),
-                               QStringLiteral("Parish Homily"));
-        QCOMPARE(backend.customQuotes().size(), 1);
-        QVERIFY(QFileInfo::exists(dir.path() + "/custom-quotes.md"));
-
-        Backend reloaded(dir.path(), today);
-        QCOMPARE(reloaded.customQuotes().size(), 1);
-
-        bool reachedCustom = false;
-        for (int i = 0; i < Patristics::quotes().size() + 2; ++i) {
-            reloaded.cycleQuote();
-            if (reloaded.quoteText() == QStringLiteral("Refuse to hurry past a quiet moment.")) {
-                reachedCustom = true;
-                break;
-            }
+        const QDate today(2026, 7, 21);
+        const QStringList own = {QStringLiteral("Refuse to hurry past a quiet moment."),
+                                 QStringLiteral("Be kind to the one in front of you.")};
+        {
+            Backend backend(dir.path(), today);
+            backend.addCustomQuote(own.first(), QStringLiteral("Fr. Nicholas"), QStringLiteral("Parish Homily"));
+            backend.addCustomQuote(own.last(), QStringLiteral("Fr. Nicholas"));
+            QCOMPARE(backend.customQuotes().size(), 2);
+            QVERIFY(QFileInfo::exists(dir.path() + "/custom-quotes.md"));
         }
-        QVERIFY(reachedCustom);
 
-        reloaded.removeCustomQuote(0);
-        QCOMPARE(reloaded.customQuotes().size(), 0);
+        Backend backend(dir.path(), today);
+        QCOMPARE(backend.customQuotes().size(), 2);
+        const QString opening = backend.quoteText();
+        QVERIFY(!backend.quoteLink().isEmpty());
+        QStringList shown;
+        do {
+            shown << backend.quoteText();
+            if (own.contains(backend.quoteText())) {
+                QCOMPARE(backend.quoteAuthor(), QStringLiteral("Fr. Nicholas"));
+                QVERIFY(backend.quoteLink().isEmpty());
+            }
+            backend.cycleQuote();
+        } while (backend.quoteText() != opening && shown.size() < 1000);
+        // Every one that fits the day, once each, and theirs early enough to be met.
+        QCOMPARE(QSet<QString>(shown.cbegin(), shown.cend()).size(), shown.size());
+        QCOMPARE(shown.size(), Sayings::roundFor(today).size() + own.size());
+        for (const QString &text : own)
+            QVERIFY2(shown.indexOf(text) > 0 && shown.indexOf(text) <= 5, qPrintable(text));
+
+        // However many they have gathered, all are heard.
+        const QVector<PatristicQuote> many(300, Sayings::all().first());
+        QCOMPARE(Sayings::roundFor(today, CalendarStyle::RevisedJulian, many).size(),
+                 Sayings::roundFor(today).size() + many.size());
+
+        backend.removeCustomQuote(0);
+        QCOMPARE(backend.customQuotes().size(), 1);
+    }
+
+    void aDayKeepsTheSayingItWasWrittenWith() {
+        QTemporaryDir dir;
+        const QDate today(2026, 7, 21), written(2026, 7, 20);
+        const QByteArray saying = "quote_id: 0\n"
+                                  "icon: \"vladimirskaya\"\n"
+                                  "quote_text: \"Acquire a peaceful spirit, and around you thousands will be saved.\"\n"
+                                  "quote_author: \"St. Seraphim of Sarov\"\n"
+                                  "quote_source: \"Spiritual Instructions\"\n";
+        const QString path = dir.path() + "/2026-07-20.md";
+        QVERIFY(write(path, "---\ndate: 2026-07-20\n" + saying + "---\n\n## Morning\n\n### Gratitude\nQuiet light.\n"));
+
+        Backend backend(dir.path(), today);
+        backend.selectDate(QStringLiteral("2026-07-20"));
+        QCOMPARE(backend.quoteAuthor(), QStringLiteral("St. Seraphim of Sarov"));
+        QCOMPARE(backend.quoteSource(), QStringLiteral("Spiritual Instructions"));
+        QVERIFY(backend.quoteLink().isEmpty());
+        backend.setEveningThanksgiving(QStringLiteral("A walk."));
+        QVERIFY(backend.saveNow());
+        const QStringList gone = linesGone(saying, read(path));
+        QVERIFY2(gone.isEmpty(), qPrintable(gone.join('\n') + "\n\nin\n\n" + read(path)));
+
+        // Asked for another, it takes the one the day would open with now.
+        backend.cycleQuote();
+        const PatristicQuote now = Sayings::forDay(written);
+        QCOMPARE(backend.quoteText(), now.text);
+        QCOMPARE(backend.quoteLink(), now.link);
+        QVERIFY(backend.saveNow());
+        const JournalEntry saved = JournalStore(dir.path()).load(written);
+        QCOMPARE(saved.quoteId, now.id);
+        QCOMPARE(saved.quoteText, now.text);
+        QCOMPARE(saved.quoteSource, now.source);
+        QCOMPARE(saved.eveningThanksgiving, QStringLiteral("A walk."));
+
+        // Words changed by hand no longer stand on the page, so none is offered.
+        QCOMPARE(Sayings::linkFor(now.id, now.text), now.link);
+        QVERIFY(Sayings::linkFor(now.id, now.text + QStringLiteral(" Amen.")).isEmpty());
     }
 
     void remindersWriteAndRemoveSystemdUnits() {
@@ -1646,6 +1930,54 @@ private slots:
         app.picture("put-back");
         QMetaObject::invokeMethod(confirm, "clicked");
         QTRY_COMPARE(app.backend.morningGratitude(), QStringLiteral("Before."));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    void sourcesOpenTheirPages() {
+        Browser browser;
+        QTemporaryDir dir;
+        TestWindow app(dir.path(), QDate(2026, 7, 21));
+        QVERIFY(app.isReady());
+
+        // The line under a saying opens the page it stands on.
+        auto *reference = app.find("quoteSourceLabel");
+        QVERIFY(reference && reference->isVisible());
+        QCOMPARE(reference->property("text").toString(), app.backend.quoteSource());
+        app.click(item(reference, "words"));
+        QCOMPARE(browser.pages, QList<QUrl>{QUrl(app.backend.quoteLink())});
+        browser.pages.clear();
+        // One of the user's own names its source, and has no page to open.
+        app.backend.addCustomQuote(QStringLiteral("Refuse to hurry."), QStringLiteral("Fr. Nicholas"), QStringLiteral("Homily"));
+        for (int i = 0; i < 5 && app.backend.quoteAuthor() != "Fr. Nicholas"; ++i)
+            app.press(Qt::Key_R, Qt::ControlModifier);
+        QCOMPARE(reference->property("text").toString(), QStringLiteral("Homily"));
+        app.click(item(reference, "words"));
+        QVERIFY(browser.pages.isEmpty());
+
+        // The settings list every source, tall enough here to see them all.
+        app.window->resize(1140, 5600);
+        app.press(Qt::Key_Comma, Qt::ControlModifier);
+        QVERIFY(!app.find("sourcesList"));
+        auto *toggle = app.find("sourcesToggle");
+        QVERIFY(toggle);
+        QTRY_COMPARE(app.window->contentItem()->height(), 5600.0);
+        app.click(toggle);
+        QTRY_VERIFY(app.find("sourcesList"));
+        app.picture("sources");
+        for (const QVariantList &sources : {app.backend.quotedBooks(), app.backend.iconSources()}) {
+            for (const QVariant &source : sources) {
+                const QVariantMap known = source.toMap();
+                const QString author = known.value("author").toString();
+                const QString name = (author.isEmpty() ? QString() : author + " · ") + known.value("title").toString();
+                auto *row = app.find("source_" + name);
+                QVERIFY2(row, qPrintable(name));
+                app.click(item(row, "words"));
+                QVERIFY2(browser.pages == QList<QUrl>{QUrl(known.value("link").toString())}, qPrintable(name));
+                browser.pages.clear();
+            }
+        }
+        app.click(toggle);
+        QTRY_VERIFY(!app.find("sourcesList"));
         QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
     }
 

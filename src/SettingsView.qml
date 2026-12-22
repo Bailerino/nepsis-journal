@@ -419,4 +419,13 @@ ColumnLayout {
         Layout.fillWidth: true
         winRoot: root.winRoot
     }
+
+    Hairline { winRoot: root.winRoot }
+
+    // 7. Whose words, dates and pictures these are.
+    SourcesSection {
+        objectName: "sourcesSection"
+        Layout.fillWidth: true
+        winRoot: root.winRoot
+    }
 }

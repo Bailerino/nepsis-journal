@@ -1,6 +1,6 @@
 #pragma once
 
-#include "patristics.h"
+#include "sayings.h"
 
 #include <QString>
 #include <QVector>

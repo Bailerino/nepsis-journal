@@ -1,6 +1,7 @@
 #pragma once
 
 #include "liturgical.h"
+#include "sayings.h"
 #include "textfile.h"
 
 #include <QDate>
@@ -12,6 +13,8 @@
 struct JournalEntry {
     QDate date;
 
+    // The day's saying, kept in its file whole: what was read that day stays
+    // with it when the app's own sayings change.
     int quoteId = 0;
     QString quoteText;
     QString quoteAuthor;
@@ -43,6 +46,8 @@ struct JournalEntry {
     // Why the day's file couldn't be read. Such an entry only stands in for the
     // file, and is never saved over it.
     QString fileProblem;
+
+    void setQuote(const PatristicQuote &quote);
 
     bool hasMorning() const;
     bool hasEvening() const;

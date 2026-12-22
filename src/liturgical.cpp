@@ -65,7 +65,7 @@ const PaschalFeast paschalFeasts[] = {
     {-35, QT_TR_NOOP("Sunday of St. Gregory Palamas"), "palamas", false, false},
     {-28, QT_TR_NOOP("Sunday of the Holy Cross"), "pantocrator", false, false},
     {-21, QT_TR_NOOP("Sunday of St. John Climacus"), "ladder", false, false},
-    {-14, QT_TR_NOOP("Sunday of St. Mary of Egypt"), "climacus", false, false},
+    {-14, QT_TR_NOOP("Sunday of St. Mary of Egypt"), "", false, false},
     {-8, QT_TR_NOOP("Lazarus Saturday"), "", false, true},
     {-7, QT_TR_NOOP("Palm Sunday"), "pantocrator", true, true},
     {-6, QT_TR_NOOP("Great & Holy Monday"), "pantocrator", false, true},

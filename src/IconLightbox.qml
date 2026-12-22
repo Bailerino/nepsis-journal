@@ -89,7 +89,10 @@ Popup {
                     Label {
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
-                        text: backend.iconTitle
+                        text: {
+                            void(translator.language)
+                            return backend.iconTitle
+                        }
                         font.family: root.winRoot.serifFont
                         font.pixelSize: root.winRoot.textHeading
                         wrapMode: Text.Wrap
@@ -98,7 +101,10 @@ Popup {
                     Label {
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
-                        text: backend.iconProvenance
+                        text: {
+                            void(translator.language)
+                            return backend.iconProvenance
+                        }
                         font.pixelSize: root.winRoot.px(12)
                         wrapMode: Text.Wrap
                         color: root.winRoot.textMuted

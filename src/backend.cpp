@@ -114,11 +114,39 @@ QString Backend::iconPath() const {
 }
 
 QString Backend::iconTitle() const {
-    return Patristics::iconByKey(m_entry.iconKey).title;
+    return Patristics::inWords(Patristics::iconByKey(m_entry.iconKey).title);
 }
 
 QString Backend::iconProvenance() const {
-    return Patristics::iconByKey(m_entry.iconKey).provenance;
+    return Patristics::inWords(Patristics::iconByKey(m_entry.iconKey).provenance);
+}
+
+QVariantList Backend::quotedBooks() const {
+    QVariantList list;
+    for (const QuotedBook &book : Sayings::books()) {
+        list.append(QVariantMap{
+            {QStringLiteral("title"), book.title},
+            {QStringLiteral("author"), book.author},
+            {QStringLiteral("translation"), book.translation},
+            {QStringLiteral("series"), book.series},
+            {QStringLiteral("published"), book.published},
+            {QStringLiteral("year"), book.year},
+            {QStringLiteral("link"), book.link},
+        });
+    }
+    return list;
+}
+
+QVariantList Backend::iconSources() const {
+    QVariantList list;
+    for (const SacredIcon &icon : Patristics::sacredIcons()) {
+        list.append(QVariantMap{
+            {QStringLiteral("title"), Patristics::inWords(icon.title)},
+            {QStringLiteral("provenance"), Patristics::inWords(icon.provenance)},
+            {QStringLiteral("link"), icon.link},
+        });
+    }
+    return list;
 }
 
 QVariantList Backend::entries() const {
@@ -469,25 +497,16 @@ void Backend::setShowStreaks(bool show) {
 }
 
 void Backend::cycleQuote() {
-    QVector<PatristicQuote> pool = Patristics::quotes();
-    for (const auto &q : m_customQuotes)
-        pool.append(q);
-    if (pool.isEmpty())
+    const QVector<PatristicQuote> round = Sayings::roundFor(m_entry.date, m_calendarStyle, m_customQuotes);
+    if (round.isEmpty())
         return;
-
-    int currentIdx = -1;
-    for (int i = 0; i < pool.size(); ++i) {
-        if (pool[i].id == m_entry.quoteId && pool[i].text == m_entry.quoteText) {
-            currentIdx = i;
-            break;
-        }
-    }
-    const PatristicQuote &next = pool[(currentIdx + 1) % pool.size()];
-    m_entry.quoteId = next.id;
-    m_entry.quoteText = next.text;
-    m_entry.quoteAuthor = next.author;
-    m_entry.quoteSource = next.source;
-    m_entry.iconKey = next.iconKey;
+    const auto shown = std::find_if(round.cbegin(), round.cend(), [this](const PatristicQuote &quote) {
+        return quote.id == m_entry.quoteId && quote.text == m_entry.quoteText;
+    });
+    // A saying the app no longer has isn't in the round, which then starts at
+    // its beginning.
+    const bool more = shown != round.cend() && std::next(shown) != round.cend();
+    m_entry.setQuote(more ? *std::next(shown) : round.first());
     emit entryChanged();
     if (m_entry.hasContent())
         scheduleSave();
