@@ -197,6 +197,8 @@ ColumnLayout {
                             anchors.margins: 2
                             source: memory.modelData.iconPath
                             fillMode: Image.PreserveAspectCrop
+                            // A tall icon loses its foot, never the face.
+                            verticalAlignment: Image.AlignTop
                             mipmap: true
                             smooth: true
                         }

@@ -66,7 +66,7 @@ Headings and journal text are set in [EB Garamond](https://github.com/octaviopar
 
 ## Historical Iconography Sources
 
-All icons bundled in Nepsis are authentic public-domain photographs/scans of historical Orthodox icons and Byzantine mosaics from Wikimedia Commons:
+All icons bundled in Nepsis are authentic public-domain photographs/scans of historical Orthodox icons, mosaics, and frescoes from Wikimedia Commons:
 
 - *Christ Pantocrator* — 6th c. encaustic icon, St. Catherine's Monastery, Mount Sinai
 - *The Holy Trinity* — St. Andrei Rublev, c. 1410, Tretyakov Gallery
@@ -74,5 +74,5 @@ All icons bundled in Nepsis are authentic public-domain photographs/scans of his
 - *The Ladder of Divine Ascent* — 12th c. icon, St. Catherine's Monastery, Mount Sinai
 - *St. John Chrysostom* — 9th–10th c. Byzantine mosaic, Hagia Sophia, Constantinople
 - *St. Basil the Great* — 11th c. Byzantine mosaic, Saint Sophia Cathedral, Kyiv
-- *St. John Climacus* — 13th c. Novgorod icon, State Russian Museum
-- *St. Gregory Palamas* — Traditional Byzantine icon
+- *St. John Climacus* — 13th c. Novgorod icon, with St. George and St. Blaise, State Russian Museum
+- *St. Gregory Palamas* — 14th c. fresco, Chapel of the Holy Anargyroi, Vatopedi Monastery, Mount Athos

@@ -45,6 +45,8 @@ Item {
                 height: parent.height * 1.08
                 source: backend.iconPath
                 fillMode: Image.PreserveAspectCrop
+                // A tall icon loses its foot, never the face.
+                verticalAlignment: Image.AlignTop
                 asynchronous: false
                 mipmap: true
                 smooth: true
