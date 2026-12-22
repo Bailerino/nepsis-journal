@@ -19,10 +19,27 @@ ApplicationWindow {
     Material.foreground: theme.foreground
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
-    readonly property string serifFont: "Noto Serif"
+    // EB Garamond, bundled so the page looks the same on every machine.
+    FontLoader { id: serifLoader; source: "qrc:/fonts/EBGaramond.ttf" }
+    FontLoader { source: "qrc:/fonts/EBGaramond-Italic.ttf" }
+    readonly property string serifFont: serifLoader.name
 
-    // Subtle tonal hierarchy derived from the live Omarchy palette, paired with
-    // restrained Byzantine gold-leaf hairlines for iconographic framing.
+    // Sizes are written for Omarchy's default 12 px text and scale with it.
+    function px(size) { return Math.round(size * theme.textSize / 12) }
+    // Garamond runs small for its size, so serif steps sit above sans ones.
+    readonly property int textCaption: px(11)
+    readonly property int textUi: px(13)
+    readonly property int textWriting: px(18)
+    readonly property int textQuestion: px(20)
+    readonly property int textHeading: px(22)
+    readonly property int pageWidth: px(680)
+
+    // True from the first keystroke until the editor loses focus, so the
+    // saying steps back while the user writes.
+    property bool writing: false
+
+    // Gold marks what is sacred (icons, feasts, rubrics); the theme's accent
+    // marks what the user acts on. Nothing takes both.
     readonly property color goldLeaf: theme.light ? "#8C6820" : "#D4AF5A"
     readonly property color goldSoft: theme.light ? Qt.rgba(0.55, 0.41, 0.12, 0.14) : Qt.rgba(0.83, 0.69, 0.35, 0.16)
     readonly property color surfaceCard: theme.light
@@ -42,8 +59,8 @@ ApplicationWindow {
     readonly property color borderStrong: theme.light
         ? Qt.rgba(0, 0, 0, 0.16)
         : Qt.rgba(1, 1, 1, 0.18)
-    readonly property color textSecondary: Qt.alpha(theme.foreground, 0.70)
-    readonly property color textMuted: Qt.alpha(theme.foreground, 0.48)
+    readonly property color textSecondary: theme.secondaryText
+    readonly property color textMuted: theme.mutedText
 
     // 0 = Morning, 1 = Evening, 2 = Reflection
     property int mode: typeof initialMode !== "undefined" ? initialMode : backend.defaultMode
@@ -234,7 +251,7 @@ ApplicationWindow {
                                 objectName: "dateHeading"
                                 text: win.formatLongDate(backend.currentDate)
                                 font.family: win.serifFont
-                                font.pixelSize: 17
+                                font.pixelSize: 20
                                 font.weight: Font.Medium
                                 color: theme.foreground
 
@@ -438,38 +455,61 @@ ApplicationWindow {
                         policy: ScrollBar.AsNeeded
                     }
 
-                    // Primary Daily Journal canvas.
+                    // A click on the bare page puts the pen down.
+                    MouseArea {
+                        width: mainFlick.width
+                        height: Math.max(mainFlick.height, mainFlick.contentHeight)
+                        enabled: win.activeView === "journal"
+                        onClicked: mainFlick.forceActiveFocus()
+                    }
+
+                    // The day's page.
                     ColumnLayout {
                         id: mainColumn
                         visible: win.activeView === "journal"
-                        width: Math.min(parent.width - 48, 700)
+                        width: Math.min(parent.width - 64, win.pageWidth)
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.top: parent.top
                         anchors.topMargin: 28
-                        spacing: 24
+                        spacing: win.px(24)
 
-                        // Daily real Orthodox icon + Patristic saying card.
+                        // The daily icon and saying.
                         IconQuoteCard {
                             id: quoteCard
                             objectName: "quoteCard"
                             Layout.fillWidth: true
                             winRoot: win
+                            compact: win.writing
                             onContemplateRequested: iconLightbox.open()
+
+                            // Resizing above the visible part would move the
+                            // text being read, so scroll by the same amount.
+                            property real lastHeight: 0
+                            onHeightChanged: {
+                                const delta = height - lastHeight
+                                lastHeight = height
+                                if (mainFlick.contentY > height)
+                                    mainFlick.contentY = Math.max(0, mainFlick.contentY + delta)
+                            }
                         }
 
-                        // Segmented mode bar: Morning / Evening / Reflection.
-                        Rectangle {
+                        // Morning / Evening / Reflection, as headings on the page.
+                        Item {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 44
-                            color: win.surfaceCard
-                            border.color: win.borderSubtle
-                            border.width: 1
-                            radius: theme.radius
+                            implicitHeight: tabRow.implicitHeight
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.margins: 4
-                                spacing: 4
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: 1
+                                color: win.borderSubtle
+                            }
+
+                            Row {
+                                id: tabRow
+                                anchors.left: parent.left
+                                spacing: win.px(28)
 
                                 Repeater {
                                     model: [
@@ -478,40 +518,50 @@ ApplicationWindow {
                                         { idx: 2, objName: "tabReflection", title: qsTr("Reflection"), done: backend.hasReflection }
                                     ]
 
-                                    delegate: Rectangle {
+                                    delegate: Item {
+                                        id: tab
                                         required property var modelData
                                         readonly property bool selected: win.mode === modelData.idx
                                         objectName: modelData.objName
-                                        Layout.fillWidth: true
-                                        Layout.fillHeight: true
-                                        radius: Math.max(0, theme.radius - 2)
-                                        color: selected ? theme.accent : (tabHover.hovered ? Qt.alpha(theme.foreground, 0.05) : "transparent")
+                                        implicitWidth: tabContent.implicitWidth
+                                        implicitHeight: tabContent.implicitHeight + win.px(16)
 
-                                        RowLayout {
-                                            anchors.centerIn: parent
-                                            spacing: 7
+                                        Row {
+                                            id: tabContent
+                                            spacing: win.px(7)
 
                                             Label {
-                                                text: modelData.title
-                                                font.pixelSize: 13
-                                                font.weight: selected ? Font.DemiBold : Font.Medium
-                                                color: selected ? theme.accentForeground : win.textSecondary
+                                                text: tab.modelData.title
+                                                font.family: win.serifFont
+                                                font.pixelSize: win.textHeading
+                                                color: tab.selected || tabHover.hovered ? theme.foreground : win.textMuted
                                             }
 
+                                            // Written today.
                                             Rectangle {
-                                                Layout.preferredWidth: 6
-                                                Layout.preferredHeight: 6
-                                                radius: 3
-                                                visible: modelData.done
-                                                color: selected ? theme.accentForeground : win.goldLeaf
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 5
+                                                height: 5
+                                                radius: 2.5
+                                                visible: tab.modelData.done
+                                                color: win.textMuted
                                             }
+                                        }
+
+                                        Rectangle {
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.bottom: parent.bottom
+                                            height: 2
+                                            visible: tab.selected
+                                            color: theme.accent
                                         }
 
                                         HoverHandler { id: tabHover }
                                         MouseArea {
                                             anchors.fill: parent
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: win.mode = modelData.idx
+                                            onClicked: win.mode = tab.modelData.idx
                                         }
                                     }
                                 }
@@ -525,6 +575,11 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             winRoot: win
                             mode: win.mode
+                            onWritingStarted: {
+                                if (mainFlick.contentY < quoteCard.height)
+                                    win.writing = true
+                            }
+                            onWritingEnded: win.writing = false
                             onCursorViewportRequested: function(ed, rect) {
                                 win.ensureCursorVisible(ed, rect)
                             }

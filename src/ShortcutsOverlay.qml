@@ -41,7 +41,7 @@ Popup {
             Label {
                 text: qsTr("Keyboard Shortcuts")
                 font.family: root.winRoot.serifFont
-                font.pixelSize: 17
+                font.pixelSize: 20
                 font.weight: Font.Medium
                 color: theme.foreground
             }

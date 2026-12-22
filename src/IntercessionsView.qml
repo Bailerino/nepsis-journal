@@ -30,7 +30,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: qsTr("Remember, O Lord, Thy servants in quiet prayer.")
                 font.family: root.winRoot.serifFont
-                font.pixelSize: 20
+                font.pixelSize: 23
                 font.italic: true
                 wrapMode: Text.Wrap
                 color: theme.foreground
@@ -160,7 +160,7 @@ ColumnLayout {
                             Label {
                                 text: modelData.name
                                 font.family: root.winRoot.serifFont
-                                font.pixelSize: 15
+                                font.pixelSize: 18
                                 font.weight: Font.Medium
                                 color: theme.foreground
                             }

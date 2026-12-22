@@ -7,6 +7,8 @@
         <file alias="IconQuoteCard.qml">IconQuoteCard.qml</file>
         <file alias="IconLightbox.qml">IconLightbox.qml</file>
         <file alias="StateSelector.qml">StateSelector.qml</file>
+        <file alias="Eyebrow.qml">Eyebrow.qml</file>
+        <file alias="TextLink.qml">TextLink.qml</file>
         <file alias="PromptCard.qml">PromptCard.qml</file>
         <file alias="PromptSection.qml">PromptSection.qml</file>
         <file alias="IntercessionsView.qml">IntercessionsView.qml</file>
@@ -23,6 +25,8 @@
         <file alias="icons/basil.jpg">icons/basil.jpg</file>
         <file alias="icons/climacus.jpg">icons/climacus.jpg</file>
         <file alias="icons/palamas.jpg">icons/palamas.jpg</file>
+        <file alias="fonts/EBGaramond.ttf">fonts/EBGaramond.ttf</file>
+        <file alias="fonts/EBGaramond-Italic.ttf">fonts/EBGaramond-Italic.ttf</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/da.json">i18n/da.json</file>
     </qresource>

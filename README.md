@@ -34,7 +34,7 @@
 | `Ctrl+B` | Toggle the history sidebar |
 | `Ctrl+F` | Search past reflections |
 | `Ctrl+S` | Save immediately |
-| `Esc` | Return to daily journal from secondary views |
+| `Esc` | Stop writing, or return to the daily journal from another view |
 | `F1` or `Ctrl+?` | Show or hide shortcuts |
 | `Ctrl+Q` | Save and quit |
 
@@ -54,6 +54,10 @@ nepsis ~/.local/share/nepsis/entries/2026-12-21.md
 ./bin/test -V
 cmake --install build --prefix ~/.local
 ```
+
+## Typeface
+
+Headings and journal text are set in [EB Garamond](https://github.com/octaviopardo/EBGaramond12), bundled under the SIL Open Font License 1.1 (`src/fonts/OFL.txt`).
 
 ## Historical Iconography Sources
 

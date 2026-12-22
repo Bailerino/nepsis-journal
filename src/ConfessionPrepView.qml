@@ -41,7 +41,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: qsTr("Gather your examinations gently before God.")
                 font.family: root.winRoot.serifFont
-                font.pixelSize: 20
+                font.pixelSize: 23
                 wrapMode: Text.Wrap
                 color: theme.foreground
             }
@@ -374,7 +374,7 @@ ColumnLayout {
                         Label {
                             text: root.winRoot.formatLongDate(modelData.date)
                             font.family: root.winRoot.serifFont
-                            font.pixelSize: 14
+                            font.pixelSize: 17
                             font.weight: Font.DemiBold
                             color: root.winRoot.goldLeaf
                         }

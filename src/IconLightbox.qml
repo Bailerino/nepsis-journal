@@ -67,7 +67,7 @@ Popup {
                 horizontalAlignment: Text.AlignHCenter
                 text: backend.iconTitle
                 font.family: root.winRoot.serifFont
-                font.pixelSize: 20
+                font.pixelSize: 23
                 font.weight: Font.Medium
                 color: theme.foreground
             }
@@ -88,7 +88,7 @@ Popup {
             wrapMode: Text.Wrap
             text: qsTr("“%1” — %2").arg(backend.quoteText).arg(backend.quoteAuthor)
             font.family: root.winRoot.serifFont
-            font.pixelSize: 14
+            font.pixelSize: 17
             font.italic: true
             lineHeight: 1.45
             color: root.winRoot.textSecondary

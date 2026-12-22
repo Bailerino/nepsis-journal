@@ -33,7 +33,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: qsTr("Quiet rhythms of watchfulness and inner peace.")
                 font.family: root.winRoot.serifFont
-                font.pixelSize: 20
+                font.pixelSize: 23
                 wrapMode: Text.Wrap
                 color: theme.foreground
             }
@@ -135,7 +135,7 @@ ColumnLayout {
                     Layout.alignment: Qt.AlignHCenter
                     text: tile.valueText
                     font.family: root.winRoot.serifFont
-                    font.pixelSize: 22
+                    font.pixelSize: 25
                     font.weight: Font.DemiBold
                     color: tile.valueColor
                 }
@@ -267,7 +267,7 @@ ColumnLayout {
                     .arg(root.summary.settledByEvening || 0)
                     .arg(root.summary.unsettledDays || 0)
                 font.family: root.winRoot.serifFont
-                font.pixelSize: 15
+                font.pixelSize: 18
                 lineHeight: 1.4
                 wrapMode: Text.Wrap
                 color: theme.foreground

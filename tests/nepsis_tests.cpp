@@ -652,6 +652,34 @@ private slots:
         QVERIFY(theme.light());
     }
 
+    void themeFollowsTheTextSizeLive() {
+        QTemporaryDir dir, config;
+        const QString shell = config.filePath("shell.toml");
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        QVERIFY(write(dir.path() + "/theme/shell.toml", "[font]\nbase-size = 13\n"));
+        Theme theme(dir.path(), nullptr, {}, {}, shell);
+        QCOMPARE(theme.textSize(), 13);
+        // The user's own file wins, and only its [font] table counts.
+        QVERIFY(write(shell, "[bar]\nbase-size = 30\n\n[font]\nbase-size = 16 # larger\n"));
+        QTRY_COMPARE(theme.textSize(), 16);
+        QVERIFY(QFile::remove(shell));
+        QTRY_COMPARE(theme.textSize(), 13);
+    }
+
+    void quietTextStaysReadable() {
+        // Catppuccin Latte's soft foreground, and a plain dark theme.
+        for (const QByteArray &colors : {QByteArray("background = \"#eff1f5\"\nforeground = \"#4c4f69\"\n"),
+                                         QByteArray("background = \"#000000\"\nforeground = \"#fbfbf2\"\n")}) {
+            QTemporaryDir dir;
+            QVERIFY(QDir(dir.path()).mkpath("theme"));
+            QVERIFY(write(dir.path() + "/theme/colors.toml", colors));
+            Theme theme(dir.path());
+            QVERIFY(Theme::contrast(theme.mutedText(), theme.background()) >= 4.5);
+            QVERIFY(Theme::contrast(theme.secondaryText(), theme.background())
+                    >= Theme::contrast(theme.mutedText(), theme.background()));
+        }
+    }
+
     void themeAsksHyprlandAgainOnlyWhenItReloads() {
         QTemporaryDir dir, hypr;
         const QString command = fakeHyprctl(hypr.path());
@@ -842,6 +870,14 @@ private slots:
         editor->forceActiveFocus();
         for (const char ch : QByteArray("Thankful for stillness"))
             QTest::keyClick(window, ch);
+        // The saying steps back while writing, and returns when Escape puts the pen down.
+        auto *saying = item(window->contentItem(), "quoteCard");
+        QVERIFY(saying);
+        QVERIFY(saying->property("compact").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QVERIFY(!editor->hasActiveFocus());
+        QVERIFY(!saying->property("compact").toBool());
+        QCOMPARE(window->property("serifFont").toString(), QString("EB Garamond"));
         QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
         QCOMPARE(backend.morningGratitude(), QString("Thankful for stillness"));
         QVERIFY(QFileInfo::exists(dir.path() + "/entries/2026-12-21.md"));

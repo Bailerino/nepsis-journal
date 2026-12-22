@@ -39,7 +39,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: qsTr("Shape your daily rhythm, prompts, sayings, and reminders.")
                 font.family: root.winRoot.serifFont
-                font.pixelSize: 20
+                font.pixelSize: 23
                 wrapMode: Text.Wrap
                 color: theme.foreground
             }
@@ -344,7 +344,7 @@ ColumnLayout {
                                     Layout.fillWidth: true
                                     text: qsTr("“%1”").arg(modelData.text)
                                     font.family: root.winRoot.serifFont
-                                    font.pixelSize: 14
+                                    font.pixelSize: 17
                                     wrapMode: Text.Wrap
                                     color: theme.foreground
                                 }

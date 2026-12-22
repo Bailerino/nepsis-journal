@@ -46,7 +46,7 @@ Rectangle {
                 Label {
                     text: qsTr("Nepsis")
                     font.family: root.winRoot.serifFont
-                    font.pixelSize: 18
+                    font.pixelSize: 21
                     font.weight: Font.DemiBold
                     color: theme.foreground
                 }
@@ -105,7 +105,7 @@ Rectangle {
                             return Number(backend.streakDays).toLocaleString(Qt.locale(), 'f', 0)
                         }
                         font.family: root.winRoot.serifFont
-                        font.pixelSize: 20
+                        font.pixelSize: 23
                         font.weight: Font.DemiBold
                         color: root.winRoot.goldLeaf
                     }
@@ -137,7 +137,7 @@ Rectangle {
                             return Number(backend.totalEntries).toLocaleString(Qt.locale(), 'f', 0)
                         }
                         font.family: root.winRoot.serifFont
-                        font.pixelSize: 20
+                        font.pixelSize: 23
                         font.weight: Font.DemiBold
                         color: theme.foreground
                     }
