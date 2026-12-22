@@ -6,7 +6,6 @@ import QtQuick.Layouts
 ColumnLayout {
     id: root
     required property var winRoot
-    signal backRequested()
 
     property bool reminderSavedFlash: false
 
@@ -16,131 +15,56 @@ ColumnLayout {
         onTriggered: root.reminderSavedFlash = false
     }
 
-    spacing: 20
+    spacing: winRoot.px(30)
 
-    // Header banner.
-    RowLayout {
+    component Explanation: Label {
         Layout.fillWidth: true
-        spacing: 12
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 4
-
-            Label {
-                text: qsTr("PERSONAL RULE & SETTINGS")
-                font.pixelSize: 10
-                font.weight: Font.DemiBold
-                font.letterSpacing: 1.4
-                color: root.winRoot.goldLeaf
-            }
-
-            Label {
-                Layout.fillWidth: true
-                text: qsTr("Shape your daily rhythm, prompts, sayings, and reminders.")
-                font.family: root.winRoot.serifFont
-                font.pixelSize: 20
-                wrapMode: Text.Wrap
-                color: theme.foreground
-            }
-        }
-
-        Rectangle {
-            Layout.preferredWidth: backLbl.implicitWidth + 24
-            Layout.preferredHeight: 34
-            radius: theme.radius
-            color: backHover.hovered ? Qt.alpha(theme.foreground, 0.08) : "transparent"
-            border.color: root.winRoot.borderStrong
-            border.width: 1
-
-            Label {
-                id: backLbl
-                anchors.centerIn: parent
-                text: qsTr("Back to journal")
-                font.pixelSize: 12
-                font.weight: Font.Medium
-                color: root.winRoot.textSecondary
-            }
-
-            HoverHandler { id: backHover }
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.backRequested()
-            }
-        }
+        font.pixelSize: root.winRoot.textUi
+        wrapMode: Text.Wrap
+        color: root.winRoot.textMuted
     }
 
-    // 1. Orthodox Calendar Style.
-    Rectangle {
+    PageHeader {
+        winRoot: root.winRoot
+        eyebrow: qsTr("PERSONAL RULE & SETTINGS")
+        title: qsTr("Shape your daily rhythm, prompts, sayings, and reminders.")
+    }
+
+    // 1. Which calendar the feasts and fasts follow.
+    ColumnLayout {
         Layout.fillWidth: true
-        color: root.winRoot.surfaceCard
-        border.color: root.winRoot.borderSubtle
-        border.width: 1
-        radius: theme.radius
-        implicitHeight: calCol.implicitHeight + 36
+        spacing: root.winRoot.px(12)
 
-        ColumnLayout {
-            id: calCol
-            anchors.fill: parent
-            anchors.margins: 18
-            spacing: 12
+        Eyebrow {
+            winRoot: root.winRoot
+            text: qsTr("ORTHODOX CALENDAR")
+        }
+        Flow {
+            Layout.fillWidth: true
+            spacing: root.winRoot.px(8)
 
-            Label {
-                text: qsTr("ORTHODOX CALENDAR")
-                font.pixelSize: 10
-                font.weight: Font.DemiBold
-                font.letterSpacing: 1.4
-                color: root.winRoot.goldLeaf
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-
-                Repeater {
-                    model: [
-                        { key: "revised_julian", label: qsTr("New Calendar (Revised Julian)") },
-                        { key: "julian", label: qsTr("Old Calendar (Julian)") }
-                    ]
-
-                    delegate: Rectangle {
-                        required property var modelData
-                        readonly property bool active: backend.calendarStyle === modelData.key
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 36
-                        radius: Math.min(4, theme.radius)
-                        color: active ? root.winRoot.goldSoft : "transparent"
-                        border.color: active ? Qt.alpha(root.winRoot.goldLeaf, 0.55) : root.winRoot.borderSubtle
-                        border.width: 1
-
-                        Label {
-                            anchors.centerIn: parent
-                            text: modelData.label
-                            font.pixelSize: 12
-                            font.weight: active ? Font.DemiBold : Font.Normal
-                            color: active ? root.winRoot.goldLeaf : root.winRoot.textSecondary
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: backend.setCalendarStyle(modelData.key)
-                        }
-                    }
+            Repeater {
+                model: [
+                    { key: "revised_julian", label: qsTr("New Calendar (Revised Julian)") },
+                    { key: "julian", label: qsTr("Old Calendar (Julian)") }
+                ]
+                delegate: Pill {
+                    required property var modelData
+                    winRoot: root.winRoot
+                    label: modelData.label
+                    active: backend.calendarStyle === modelData.key
+                    onClicked: backend.setCalendarStyle(modelData.key)
                 }
             }
         }
     }
 
-    // 2. Editable Morning & Evening Prompts.
-    Rectangle {
+    Hairline { winRoot: root.winRoot }
+
+    // 2. The questions asked each morning and evening.
+    ColumnLayout {
         Layout.fillWidth: true
-        color: root.winRoot.surfaceCard
-        border.color: root.winRoot.borderSubtle
-        border.width: 1
-        radius: theme.radius
-        implicitHeight: promptsCol.implicitHeight + 36
+        spacing: root.winRoot.px(16)
 
         component PromptFieldRow: ColumnLayout {
             id: pf
@@ -149,541 +73,291 @@ ColumnLayout {
             required property string defaultPrompt
 
             Layout.fillWidth: true
-            spacing: 5
+            spacing: 0
 
             Label {
                 text: pf.fieldLabel
-                font.pixelSize: 11
-                font.weight: Font.Medium
+                font.pixelSize: root.winRoot.px(12)
                 color: root.winRoot.textSecondary
             }
-
-            Rectangle {
+            LineField {
+                id: promptField
                 Layout.fillWidth: true
-                Layout.preferredHeight: 34
-                color: root.winRoot.surfaceInput
-                border.color: promptInput.activeFocus ? theme.accent : root.winRoot.borderSubtle
-                border.width: 1
-                radius: Math.min(4, theme.radius)
+                winRoot: root.winRoot
+                inputName: "customPrompt_" + pf.promptKey
+                placeholder: pf.defaultPrompt
+                onEditingFinished: backend.setCustomPrompt(pf.promptKey, text)
 
-                TextInput {
-                    id: promptInput
-                    objectName: "customPrompt_" + pf.promptKey
-                    anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 10
-                    verticalAlignment: TextInput.AlignVCenter
-                    color: theme.foreground
-                    selectionColor: theme.accent
-                    selectedTextColor: theme.accentForeground
-                    font.pixelSize: 13
-                    clip: true
-                    text: backend.customPrompts[pf.promptKey] || ""
-                    onEditingFinished: backend.setCustomPrompt(pf.promptKey, text)
-
-                    Label {
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        visible: promptInput.text.length === 0
-                        text: pf.defaultPrompt
-                        font.pixelSize: 12
-                        color: root.winRoot.textMuted
-                        elide: Text.ElideRight
+                // Typing would break a plain binding, and Reset defaults
+                // would then leave the old words in the field.
+                function load() { text = backend.customPrompts[pf.promptKey] || "" }
+                Component.onCompleted: load()
+                Connections {
+                    target: backend
+                    function onSettingsChanged() {
+                        if (!promptField.inputFocus)
+                            promptField.load()
                     }
                 }
             }
         }
 
-        ColumnLayout {
-            id: promptsCol
-            anchors.fill: parent
-            anchors.margins: 18
-            spacing: 12
+        RowLayout {
+            Layout.fillWidth: true
 
-            RowLayout {
-                Layout.fillWidth: true
+            Eyebrow {
+                winRoot: root.winRoot
+                text: qsTr("DAILY PROMPTS")
+            }
+            Item { Layout.fillWidth: true }
+            TextLink {
+                objectName: "resetPrompts"
+                winRoot: root.winRoot
+                visible: backend.hasCustomPrompts
+                text: qsTr("Reset defaults")
+                onClicked: backend.resetCustomPrompts()
+            }
+        }
 
-                Label {
-                    Layout.fillWidth: true
-                    text: qsTr("DAILY PROMPTS")
-                    font.pixelSize: 10
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: 1.4
-                    color: root.winRoot.goldLeaf
-                }
+        Explanation { text: qsTr("Leave any prompt blank to use its built-in question.") }
 
-                Label {
-                    visible: backend.hasCustomPrompts
-                    text: qsTr("Reset defaults")
-                    font.pixelSize: 12
-                    font.weight: Font.Medium
-                    color: resetHover.hovered ? theme.accent : root.winRoot.textMuted
-                    HoverHandler { id: resetHover }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: backend.resetCustomPrompts()
-                    }
-                }
-            }
-
-            Label {
-                Layout.fillWidth: true
-                text: qsTr("Leave any prompt blank to use its built-in question.")
-                font.pixelSize: 12
-                color: root.winRoot.textMuted
-                wrapMode: Text.Wrap
-            }
-
-            PromptFieldRow {
-                promptKey: "morningGratitude"
-                fieldLabel: qsTr("Morning · Gratitude")
-                defaultPrompt: qsTr("What gift from God are you thankful for as this day begins?")
-            }
-            PromptFieldRow {
-                promptKey: "morningWatchfulness"
-                fieldLabel: qsTr("Morning · Watchfulness")
-                defaultPrompt: qsTr("What thought, passion, or distraction do you need to guard your heart against today?")
-            }
-            PromptFieldRow {
-                promptKey: "morningIntention"
-                fieldLabel: qsTr("Morning · Service & Intention")
-                defaultPrompt: qsTr("How can you show patience, humility, or love to someone God places in your path today?")
-            }
-            PromptFieldRow {
-                promptKey: "eveningThanksgiving"
-                fieldLabel: qsTr("Evening · Thanksgiving")
-                defaultPrompt: qsTr("Where did you notice God's grace, beauty, or mercy today?")
-            }
-            PromptFieldRow {
-                promptKey: "eveningExamination"
-                fieldLabel: qsTr("Evening · Examination of Conscience")
-                defaultPrompt: qsTr("Where did you lose watchfulness, speak hastily, or turn away from peace today?")
-            }
-            PromptFieldRow {
-                promptKey: "eveningEntrusting"
-                fieldLabel: qsTr("Evening · Entrusting to God")
-                defaultPrompt: qsTr("What burden or worry can you lay down in prayer before you rest tonight?")
-            }
+        PromptFieldRow {
+            promptKey: "morningGratitude"
+            fieldLabel: qsTr("Morning · Gratitude")
+            defaultPrompt: qsTr("What gift from God are you thankful for as this day begins?")
+        }
+        PromptFieldRow {
+            promptKey: "morningWatchfulness"
+            fieldLabel: qsTr("Morning · Watchfulness")
+            defaultPrompt: qsTr("What thought, passion, or distraction do you need to guard your heart against today?")
+        }
+        PromptFieldRow {
+            promptKey: "morningIntention"
+            fieldLabel: qsTr("Morning · Service & Intention")
+            defaultPrompt: qsTr("How can you show patience, humility, or love to someone God places in your path today?")
+        }
+        PromptFieldRow {
+            promptKey: "eveningThanksgiving"
+            fieldLabel: qsTr("Evening · Thanksgiving")
+            defaultPrompt: qsTr("Where did you notice God's grace, beauty, or mercy today?")
+        }
+        PromptFieldRow {
+            promptKey: "eveningExamination"
+            fieldLabel: qsTr("Evening · Examination of Conscience")
+            defaultPrompt: qsTr("Where did you lose watchfulness, speak hastily, or turn away from peace today?")
+        }
+        PromptFieldRow {
+            promptKey: "eveningEntrusting"
+            fieldLabel: qsTr("Evening · Entrusting to God")
+            defaultPrompt: qsTr("What burden or worry can you lay down in prayer before you rest tonight?")
         }
     }
 
-    // 3. Personal / Custom Sayings (custom-quotes.md).
-    Rectangle {
-        id: quotesCard
+    Hairline { winRoot: root.winRoot }
+
+    // 3. The user's own sayings (custom-quotes.md).
+    ColumnLayout {
+        id: sayings
         Layout.fillWidth: true
-        color: root.winRoot.surfaceCard
-        border.color: root.winRoot.borderSubtle
-        border.width: 1
-        radius: theme.radius
-        implicitHeight: quotesCol.implicitHeight + 36
+        spacing: root.winRoot.px(14)
 
         function submitQuote() {
-            const q = quoteTextField.text.trim()
-            if (q.length === 0)
+            const quote = quoteTextField.text.trim()
+            if (quote.length === 0)
                 return
-            backend.addCustomQuote(q, quoteAuthorField.text.trim(), quoteSourceField.text.trim())
+            backend.addCustomQuote(quote, quoteAuthorField.text.trim(), quoteSourceField.text.trim())
             quoteTextField.text = ""
             quoteAuthorField.text = ""
             quoteSourceField.text = ""
-            quoteTextField.forceActiveFocus()
+            quoteTextField.focusInput()
         }
 
-        ColumnLayout {
-            id: quotesCol
-            anchors.fill: parent
-            anchors.margins: 18
-            spacing: 12
+        Eyebrow {
+            winRoot: root.winRoot
+            text: qsTr("CUSTOM SAYINGS")
+        }
 
-            Label {
-                text: qsTr("CUSTOM SAYINGS")
-                font.pixelSize: 10
-                font.weight: Font.DemiBold
-                font.letterSpacing: 1.4
-                color: root.winRoot.goldLeaf
-            }
+        Explanation { text: qsTr("Add sayings from readings or your parish—saved in custom-quotes.md and rotated with Ctrl+R.") }
 
-            Label {
+        Repeater {
+            model: backend.customQuotes
+
+            delegate: Item {
+                id: quote
+                required property var modelData
+                required property int index
                 Layout.fillWidth: true
-                text: qsTr("Add sayings from readings or your parish—saved in custom-quotes.md and rotated with Ctrl+R.")
-                font.pixelSize: 12
-                color: root.winRoot.textMuted
-                wrapMode: Text.Wrap
-            }
+                implicitHeight: quoteRow.implicitHeight
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 6
-                visible: backend.customQuotes.length > 0
+                RowLayout {
+                    id: quoteRow
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    spacing: root.winRoot.px(12)
 
-                Repeater {
-                    model: backend.customQuotes
-
-                    delegate: Rectangle {
-                        required property var modelData
-                        required property int index
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        implicitHeight: qRow.implicitHeight + 16
-                        radius: Math.min(4, theme.radius)
-                        color: qHover.hovered ? Qt.alpha(theme.foreground, 0.045) : "transparent"
-                        border.color: root.winRoot.borderSubtle
-                        border.width: 1
-
-                        RowLayout {
-                            id: qRow
-                            anchors.fill: parent
-                            anchors.margins: 8
-                            spacing: 10
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 2
-
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: qsTr("“%1”").arg(modelData.text)
-                                    font.family: root.winRoot.serifFont
-                                    font.pixelSize: 14
-                                    wrapMode: Text.Wrap
-                                    color: theme.foreground
-                                }
-
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: modelData.source && modelData.source.length > 0
-                                        ? qsTr("— %1 · %2").arg(modelData.author).arg(modelData.source)
-                                        : qsTr("— %1").arg(modelData.author)
-                                    font.pixelSize: 11
-                                    color: root.winRoot.textMuted
-                                    elide: Text.ElideRight
-                                }
-                            }
-
-                            Label {
-                                visible: qHover.hovered
-                                text: "✕"
-                                font.pixelSize: 11
-                                color: qDelHover.hovered ? (theme.colors.red || "#d05050") : root.winRoot.textMuted
-                                HoverHandler { id: qDelHover }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: backend.removeCustomQuote(index)
-                                }
-                            }
-                        }
-
-                        HoverHandler { id: qHover }
-                    }
-                }
-            }
-
-            // Inline add custom saying form.
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 34
-                color: root.winRoot.surfaceInput
-                border.color: quoteTextField.activeFocus ? theme.accent : root.winRoot.borderSubtle
-                border.width: 1
-                radius: Math.min(4, theme.radius)
-
-                TextInput {
-                    id: quoteTextField
-                    objectName: "customQuoteText"
-                    anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 10
-                    verticalAlignment: TextInput.AlignVCenter
-                    color: theme.foreground
-                    selectionColor: theme.accent
-                    selectedTextColor: theme.accentForeground
-                    font.pixelSize: 13
-                    clip: true
-                    Keys.onReturnPressed: quotesCard.submitQuote()
-
-                    Label {
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.left: parent.left
-                        visible: quoteTextField.text.length === 0
-                        text: qsTr("Saying or quote…")
-                        font.pixelSize: 13
-                        color: root.winRoot.textMuted
-                    }
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 34
-                    color: root.winRoot.surfaceInput
-                    border.color: quoteAuthorField.activeFocus ? theme.accent : root.winRoot.borderSubtle
-                    border.width: 1
-                    radius: Math.min(4, theme.radius)
-
-                    TextInput {
-                        id: quoteAuthorField
-                        objectName: "customQuoteAuthor"
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        verticalAlignment: TextInput.AlignVCenter
-                        color: theme.foreground
-                        selectionColor: theme.accent
-                        selectedTextColor: theme.accentForeground
-                        font.pixelSize: 13
-                        clip: true
-                        Keys.onReturnPressed: quotesCard.submitQuote()
+                        spacing: root.winRoot.px(2)
 
                         Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: parent.left
-                            visible: quoteAuthorField.text.length === 0
-                            text: qsTr("Author or elder…")
-                            font.pixelSize: 13
-                            color: root.winRoot.textMuted
+                            Layout.fillWidth: true
+                            text: qsTr("“%1”").arg(quote.modelData.text)
+                            font.family: root.winRoot.serifFont
+                            font.pixelSize: root.winRoot.textWriting
+                            wrapMode: Text.Wrap
+                            color: theme.foreground
                         }
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 34
-                    color: root.winRoot.surfaceInput
-                    border.color: quoteSourceField.activeFocus ? theme.accent : root.winRoot.borderSubtle
-                    border.width: 1
-                    radius: Math.min(4, theme.radius)
-
-                    TextInput {
-                        id: quoteSourceField
-                        objectName: "customQuoteSource"
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        verticalAlignment: TextInput.AlignVCenter
-                        color: theme.foreground
-                        selectionColor: theme.accent
-                        selectedTextColor: theme.accentForeground
-                        font.pixelSize: 13
-                        clip: true
-                        Keys.onReturnPressed: quotesCard.submitQuote()
-
                         Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: parent.left
-                            visible: quoteSourceField.text.length === 0
-                            text: qsTr("Source (optional)…")
-                            font.pixelSize: 13
+                            Layout.fillWidth: true
+                            text: quote.modelData.source && quote.modelData.source.length > 0
+                                ? qsTr("— %1 · %2").arg(quote.modelData.author).arg(quote.modelData.source)
+                                : qsTr("— %1").arg(quote.modelData.author)
+                            font.pixelSize: root.winRoot.px(12)
                             color: root.winRoot.textMuted
+                            elide: Text.ElideRight
                         }
                     }
-                }
-
-                Rectangle {
-                    Layout.preferredWidth: addQuoteLbl.implicitWidth + 24
-                    Layout.preferredHeight: 34
-                    radius: Math.min(4, theme.radius)
-                    color: quoteTextField.text.trim().length > 0 ? theme.accent : "transparent"
-                    border.color: quoteTextField.text.trim().length > 0 ? theme.accent : root.winRoot.borderStrong
-                    border.width: 1
-
-                    Label {
-                        id: addQuoteLbl
-                        anchors.centerIn: parent
-                        text: qsTr("Add")
-                        font.pixelSize: 12
-                        font.weight: Font.DemiBold
-                        color: quoteTextField.text.trim().length > 0 ? theme.accentForeground : root.winRoot.textMuted
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: quotesCard.submitQuote()
+                    RemoveMark {
+                        winRoot: root.winRoot
+                        opacity: quoteHover.hovered ? 1 : 0
+                        onClicked: backend.removeCustomQuote(quote.index)
                     }
                 }
+
+                HoverHandler { id: quoteHover }
+            }
+        }
+
+        LineField {
+            id: quoteTextField
+            Layout.fillWidth: true
+            winRoot: root.winRoot
+            inputName: "customQuoteText"
+            placeholder: qsTr("Saying or quote…")
+            onAccepted: sayings.submitQuote()
+        }
+
+        // Who said it is asked once there is a saying.
+        RowLayout {
+            Layout.fillWidth: true
+            visible: quoteTextField.text.trim().length > 0
+            spacing: root.winRoot.px(16)
+
+            LineField {
+                id: quoteAuthorField
+                Layout.fillWidth: true
+                winRoot: root.winRoot
+                inputName: "customQuoteAuthor"
+                placeholder: qsTr("Author or elder…")
+                onAccepted: sayings.submitQuote()
+            }
+            LineField {
+                id: quoteSourceField
+                Layout.fillWidth: true
+                winRoot: root.winRoot
+                inputName: "customQuoteSource"
+                placeholder: qsTr("Source (optional)…")
+                onAccepted: sayings.submitQuote()
+            }
+            TextLink {
+                winRoot: root.winRoot
+                color: theme.accent
+                text: qsTr("Add")
+                onClicked: sayings.submitQuote()
             }
         }
     }
 
-    // 4. Opt-In Gentle Desktop Reminders (systemd --user timers).
-    Rectangle {
-        id: remindersCard
+    Hairline { winRoot: root.winRoot }
+
+    // 4. Opt-in desktop reminders (systemd --user timers).
+    ColumnLayout {
+        id: reminders
         Layout.fillWidth: true
-        color: root.winRoot.surfaceCard
-        border.color: root.winRoot.borderSubtle
-        border.width: 1
-        radius: theme.radius
-        implicitHeight: remCol.implicitHeight + 36
+        spacing: root.winRoot.px(12)
 
         function applyReminders() {
-            if (backend.setReminders(morningSwitch.checked, morningTimeInput.text,
-                                     eveningSwitch.checked, eveningTimeInput.text)) {
+            if (backend.setReminders(morningRow.on, morningRow.time, eveningRow.on, eveningRow.time)) {
                 root.reminderSavedFlash = true
                 savedTimer.restart()
             }
         }
 
-        ColumnLayout {
-            id: remCol
-            anchors.fill: parent
-            anchors.margins: 18
-            spacing: 12
+        component ReminderRow: RowLayout {
+            id: reminder
+            required property string label
+            required property string period
+            required property bool savedOn
+            required property string savedTime
+            property alias on: toggle.checked
+            property alias time: timeField.text
 
-            Label {
-                text: qsTr("GENTLE DESKTOP REMINDERS")
-                font.pixelSize: 10
-                font.weight: Font.DemiBold
-                font.letterSpacing: 1.4
-                color: root.winRoot.goldLeaf
+            Layout.fillWidth: true
+            spacing: root.winRoot.px(16)
+
+            Switch {
+                id: toggle
+                Layout.fillWidth: true
+                checked: reminder.savedOn
+                text: reminder.label
+                font.pixelSize: root.winRoot.textUi
+                onToggled: reminders.applyReminders()
             }
+            LineField {
+                id: timeField
+                Layout.preferredWidth: root.winRoot.px(64)
+                winRoot: root.winRoot
+                horizontalAlignment: TextInput.AlignHCenter
+                text: reminder.savedTime
+                onEditingFinished: if (toggle.checked) reminders.applyReminders()
+            }
+            TextLink {
+                winRoot: root.winRoot
+                text: qsTr("Test")
+                onClicked: backend.testReminder(reminder.period)
+            }
+        }
+
+        Eyebrow {
+            winRoot: root.winRoot
+            text: qsTr("GENTLE DESKTOP REMINDERS")
+        }
+
+        Explanation { text: qsTr("Optional systemd user timers that send a quiet desktop notification even when Nepsis is closed (24-hour HH:MM).") }
+
+        ReminderRow {
+            id: morningRow
+            label: qsTr("Morning reminder")
+            period: "morning"
+            savedOn: backend.morningReminderEnabled
+            savedTime: backend.morningReminderTime
+        }
+        ReminderRow {
+            id: eveningRow
+            label: qsTr("Evening reminder")
+            period: "evening"
+            savedOn: backend.eveningReminderEnabled
+            savedTime: backend.eveningReminderTime
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: root.winRoot.px(16)
 
             Label {
                 Layout.fillWidth: true
-                text: qsTr("Optional systemd user timers that send a quiet desktop notification even when Nepsis is closed (24-hour HH:MM).")
-                font.pixelSize: 12
-                color: root.winRoot.textMuted
+                text: backend.reminderError.length > 0
+                    ? backend.reminderError
+                    : (root.reminderSavedFlash ? qsTr("Reminder timers updated.") : "")
+                font.pixelSize: root.winRoot.textUi
+                color: backend.reminderError.length > 0 ? (theme.colors.red || "#d05050") : root.winRoot.textSecondary
                 wrapMode: Text.Wrap
             }
-
-            // Morning reminder row.
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 10
-
-                Switch {
-                    id: morningSwitch
-                    checked: backend.morningReminderEnabled
-                    text: qsTr("Morning reminder")
-                    Layout.fillWidth: true
-                    onToggled: remindersCard.applyReminders()
-                }
-
-                Rectangle {
-                    Layout.preferredWidth: 74
-                    Layout.preferredHeight: 32
-                    color: root.winRoot.surfaceInput
-                    border.color: morningTimeInput.activeFocus ? theme.accent : root.winRoot.borderSubtle
-                    border.width: 1
-                    radius: Math.min(4, theme.radius)
-
-                    TextInput {
-                        id: morningTimeInput
-                        anchors.fill: parent
-                        horizontalAlignment: TextInput.AlignHCenter
-                        verticalAlignment: TextInput.AlignVCenter
-                        color: theme.foreground
-                        selectionColor: theme.accent
-                        selectedTextColor: theme.accentForeground
-                        font.pixelSize: 13
-                        text: backend.morningReminderTime
-                        onEditingFinished: if (morningSwitch.checked) remindersCard.applyReminders()
-                    }
-                }
-
-                Button {
-                    text: qsTr("Test")
-                    flat: true
-                    implicitHeight: 32
-                    Material.roundedScale: theme.radius
-                    onClicked: backend.testReminder("morning")
-                }
-            }
-
-            // Evening reminder row.
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 10
-
-                Switch {
-                    id: eveningSwitch
-                    checked: backend.eveningReminderEnabled
-                    text: qsTr("Evening reminder")
-                    Layout.fillWidth: true
-                    onToggled: remindersCard.applyReminders()
-                }
-
-                Rectangle {
-                    Layout.preferredWidth: 74
-                    Layout.preferredHeight: 32
-                    color: root.winRoot.surfaceInput
-                    border.color: eveningTimeInput.activeFocus ? theme.accent : root.winRoot.borderSubtle
-                    border.width: 1
-                    radius: Math.min(4, theme.radius)
-
-                    TextInput {
-                        id: eveningTimeInput
-                        anchors.fill: parent
-                        horizontalAlignment: TextInput.AlignHCenter
-                        verticalAlignment: TextInput.AlignVCenter
-                        color: theme.foreground
-                        selectionColor: theme.accent
-                        selectedTextColor: theme.accentForeground
-                        font.pixelSize: 13
-                        text: backend.eveningReminderTime
-                        onEditingFinished: if (eveningSwitch.checked) remindersCard.applyReminders()
-                    }
-                }
-
-                Button {
-                    text: qsTr("Test")
-                    flat: true
-                    implicitHeight: 32
-                    Material.roundedScale: theme.radius
-                    onClicked: backend.testReminder("evening")
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 10
-
-                Label {
-                    Layout.fillWidth: true
-                    visible: backend.reminderError.length > 0 || root.reminderSavedFlash
-                    text: backend.reminderError.length > 0
-                        ? backend.reminderError
-                        : qsTr("Reminder timers updated.")
-                    font.pixelSize: 12
-                    color: backend.reminderError.length > 0
-                        ? (theme.colors.red || "#d05050")
-                        : root.winRoot.goldLeaf
-                    wrapMode: Text.Wrap
-                }
-
-                Item {
-                    Layout.fillWidth: true
-                    visible: backend.reminderError.length === 0 && !root.reminderSavedFlash
-                }
-
-                Rectangle {
-                    Layout.preferredWidth: applyRemLbl.implicitWidth + 24
-                    Layout.preferredHeight: 32
-                    radius: Math.min(4, theme.radius)
-                    color: applyRemHover.hovered ? root.winRoot.goldSoft : "transparent"
-                    border.color: Qt.alpha(root.winRoot.goldLeaf, 0.50)
-                    border.width: 1
-
-                    Label {
-                        id: applyRemLbl
-                        anchors.centerIn: parent
-                        text: qsTr("Save schedule")
-                        font.pixelSize: 12
-                        font.weight: Font.Medium
-                        color: root.winRoot.goldLeaf
-                    }
-
-                    HoverHandler { id: applyRemHover }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: remindersCard.applyReminders()
-                    }
-                }
+            Pill {
+                winRoot: root.winRoot
+                label: qsTr("Save schedule")
+                active: false
+                onClicked: reminders.applyReminders()
             }
         }
     }

@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -43,9 +44,12 @@ double luminance(const QColor &c) {
 
 } // namespace
 
-Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, const QString &hyprlandEvents)
+Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, const QString &hyprlandEvents,
+             const QString &shellConfig)
     : QObject(parent),
-      m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory) {
+      m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory),
+      m_shellConfig(shellConfig.isEmpty() && directory.isEmpty() ? QDir::homePath() + "/.config/omarchy/shell.toml"
+                                                                 : shellConfig) {
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
@@ -166,6 +170,40 @@ Theme::Palette Theme::readThemeColors(const QString &path) {
     return palette;
 }
 
+int Theme::readTextSize(const QString &path) {
+    QFile file(path);
+    if (path.isEmpty() || !file.open(QIODevice::ReadOnly))
+        return 0;
+    static const QRegularExpression table("^\\[\\s*([^\\]]+?)\\s*\\]");
+    static const QRegularExpression size("^base-size\\s*=\\s*(\\d+)");
+    QString section;
+    while (!file.atEnd()) {
+        const QString line = QString::fromUtf8(file.readLine()).trimmed();
+        if (const auto match = table.match(line); match.hasMatch())
+            section = match.captured(1);
+        else if (const auto value = size.match(line); section == "font" && value.hasMatch())
+            return std::clamp(value.captured(1).toInt(), 8, 32);
+    }
+    return 0;
+}
+
+double Theme::contrast(const QColor &a, const QColor &b) {
+    const double x = luminance(a), y = luminance(b);
+    return (std::max(x, y) + .05) / (std::min(x, y) + .05);
+}
+
+QColor Theme::fadedForeground(double opacity, double wantedContrast) const {
+    const QColor front = foreground(), back = background();
+    for (; opacity < 1; opacity += .02) {
+        auto mix = [opacity](float f, float b) { return float(f * opacity + b * (1 - opacity)); };
+        const QColor faded = QColor::fromRgbF(mix(front.redF(), back.redF()), mix(front.greenF(), back.greenF()),
+                                              mix(front.blueF(), back.blueF()));
+        if (contrast(faded, back) >= wantedContrast)
+            return faded;
+    }
+    return front;
+}
+
 QColor Theme::color(const QString &key) const {
     if (const auto it = m_colors.constFind(key); it != m_colors.constEnd())
         return *it;
@@ -199,6 +237,10 @@ void Theme::reload() {
         ancestor = QFileInfo(ancestor).absolutePath();
     QStringList candidates{ancestor, QFileInfo(ancestor).absolutePath(), m_directory,
                            m_directory + "/theme", m_directory + "/theme/colors.toml"};
+    // The text size, in the user's shell.toml over the theme's own.
+    candidates << m_directory + "/theme/shell.toml";
+    if (!m_shellConfig.isEmpty())
+        candidates << m_shellConfig << QFileInfo(m_shellConfig).absolutePath();
     candidates.removeDuplicates();
     for (const auto &path : candidates)
         if (QFileInfo::exists(path))
@@ -206,7 +248,13 @@ void Theme::reload() {
 
     const Palette palette = readThemeColors(m_directory + "/theme/colors.toml");
     const bool light = palette.colors.isEmpty() ? false : palette.light;
-    if (palette.colors != m_colors || light != m_light) {
+    int textSize = readTextSize(m_shellConfig);
+    if (!textSize)
+        textSize = readTextSize(m_directory + "/theme/shell.toml");
+    if (!textSize)
+        textSize = 12;
+    if (palette.colors != m_colors || light != m_light || textSize != m_textSize) {
+        m_textSize = textSize;
         m_colors = palette.colors;
         m_light = light;
         emit changed();

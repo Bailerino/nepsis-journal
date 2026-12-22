@@ -2,9 +2,14 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-Rectangle {
+ColumnLayout {
     id: root
     required property var winRoot
+    // False when there is no room for the month, whatever the user prefers.
+    property bool roomy: true
+    readonly property bool expanded: roomy && backend.miniCalendarExpanded
+    // One width for the weekday letters and the days, so they line up.
+    readonly property real cellWidth: Math.floor(width / 7)
     signal datePicked(string dateIso)
 
     property int displayYear: backend.currentDate.getFullYear()
@@ -35,206 +40,147 @@ Rectangle {
         function onTodayChanged() { root.refreshTick += 1 }
     }
 
-    color: root.winRoot.surfaceCard
-    border.color: root.winRoot.borderSubtle
-    border.width: 1
-    radius: theme.radius
-    implicitHeight: calCol.implicitHeight + 18
+    spacing: root.winRoot.px(6)
 
-    ColumnLayout {
-        id: calCol
-        anchors.fill: parent
-        anchors.margins: 9
-        spacing: 6
+    component StepLabel: Label {
+        id: step
+        signal clicked()
+        visible: root.expanded
+        font.pixelSize: root.winRoot.px(16)
+        color: stepHover.hovered ? theme.foreground : root.winRoot.textMuted
+        leftPadding: root.winRoot.px(6)
+        rightPadding: root.winRoot.px(6)
 
-        // Month header + collapse toggle.
-        RowLayout {
+        HoverHandler { id: stepHover }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: step.clicked()
+        }
+    }
+
+    // The month; a click folds the days away.
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.leftMargin: root.winRoot.px(10)
+        spacing: 0
+
+        Label {
             Layout.fillWidth: true
-            spacing: 4
-
-            Label {
-                text: backend.miniCalendarExpanded ? "▾" : "▸"
-                font.pixelSize: 11
-                color: root.winRoot.textMuted
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: -4
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: backend.setMiniCalendarExpanded(!backend.miniCalendarExpanded)
-                }
+            text: {
+                void(translator.language)
+                return backend.formatMonthYear(root.displayYear, root.displayMonth)
             }
+            font.family: root.winRoot.serifFont
+            font.pixelSize: root.winRoot.px(17)
+            color: monthHover.hovered ? theme.foreground : root.winRoot.textSecondary
 
-            Label {
-                Layout.fillWidth: true
-                text: {
-                    void(translator.language)
-                    return backend.formatMonthYear(root.displayYear, root.displayMonth)
-                }
-                font.pixelSize: 12
-                font.weight: Font.DemiBold
-                color: theme.foreground
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: backend.setMiniCalendarExpanded(!backend.miniCalendarExpanded)
-                }
-            }
-
-            Label {
-                visible: backend.miniCalendarExpanded
-                text: root.winRoot.rightToLeft ? "›" : "‹"
-                font.pixelSize: 15
-                color: prevHover.hovered ? theme.foreground : root.winRoot.textMuted
-                leftPadding: 4
-                rightPadding: 4
-
-                HoverHandler { id: prevHover }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.stepMonth(-1)
-                }
-            }
-
-            Label {
-                visible: backend.miniCalendarExpanded
-                text: root.winRoot.rightToLeft ? "‹" : "›"
-                font.pixelSize: 15
-                color: nextHover.hovered ? theme.foreground : root.winRoot.textMuted
-                leftPadding: 4
-                rightPadding: 4
-
-                HoverHandler { id: nextHover }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.stepMonth(1)
-                }
+            HoverHandler { id: monthHover; enabled: root.roomy }
+            MouseArea {
+                anchors.fill: parent
+                enabled: root.roomy
+                cursorShape: Qt.PointingHandCursor
+                onClicked: backend.setMiniCalendarExpanded(!backend.miniCalendarExpanded)
             }
         }
 
-        // Weekday headers.
-        GridLayout {
-            visible: backend.miniCalendarExpanded
-            Layout.fillWidth: true
-            columns: 7
-            columnSpacing: 2
-            rowSpacing: 2
+        StepLabel {
+            text: root.winRoot.rightToLeft ? "›" : "‹"
+            onClicked: root.stepMonth(-1)
+        }
+        StepLabel {
+            text: root.winRoot.rightToLeft ? "‹" : "›"
+            onClicked: root.stepMonth(1)
+        }
+    }
 
-            Repeater {
-                model: {
-                    void(translator.language)
-                    return backend.calendarWeekdayHeaders()
+    Grid {
+        visible: root.expanded
+        columns: 7
+
+        Repeater {
+            model: {
+                void(translator.language)
+                return backend.calendarWeekdayHeaders()
+            }
+            delegate: Label {
+                required property string modelData
+                required property int index
+                objectName: "weekday_" + index
+                width: root.cellWidth
+                bottomPadding: root.winRoot.px(4)
+                horizontalAlignment: Text.AlignHCenter
+                text: modelData
+                font.pixelSize: root.winRoot.textCaption
+                color: root.winRoot.textMuted
+            }
+        }
+
+        Repeater {
+            model: {
+                void(root.refreshTick)
+                void(translator.language)
+                // Only the weeks that hold a day of this month.
+                const days = backend.calendarMonthDays(root.displayYear, root.displayMonth)
+                let end = days.length
+                while (end > 7 && !days[end - 7].inMonth)
+                    end -= 7
+                return days.slice(0, end)
+            }
+
+            delegate: Item {
+                id: cell
+                required property var modelData
+                required property int index
+                objectName: "day_" + index
+                width: root.cellWidth
+                height: root.winRoot.px(25)
+
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: 1
+                    radius: Math.min(4, theme.radius)
+                    color: cell.modelData.isSelected
+                        ? Qt.alpha(theme.accent, 0.22)
+                        : (cellHover.hovered && !cell.modelData.isFuture ? Qt.alpha(theme.foreground, 0.08)
+                                                                        : "transparent")
+                    border.width: 1
+                    border.color: cell.modelData.isSelected ? theme.accent
+                        : (cell.modelData.isToday ? root.winRoot.borderStrong : "transparent")
                 }
-                delegate: Label {
-                    required property string modelData
-                    Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
-                    text: modelData
-                    font.pixelSize: 10
-                    font.weight: Font.Medium
+
+                // Great feasts are written in gold.
+                Label {
+                    anchors.centerIn: parent
+                    text: cell.modelData.day
+                    font.pixelSize: root.winRoot.px(12)
+                    font.weight: cell.modelData.isGreatFeast ? Font.DemiBold : Font.Normal
+                    color: cell.modelData.isGreatFeast ? root.winRoot.goldLeaf : theme.foreground
+                    opacity: cell.modelData.inMonth ? (cell.modelData.isFuture ? 0.55 : 1.0) : 0.35
+                }
+
+                // Something was written that day.
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 3
+                    width: 3
+                    height: 3
+                    radius: 1.5
+                    visible: cell.modelData.hasMorning || cell.modelData.hasEvening || cell.modelData.hasReflection
                     color: root.winRoot.textMuted
                 }
-            }
-        }
 
-        // 6x7 day cells.
-        GridLayout {
-            visible: backend.miniCalendarExpanded
-            Layout.fillWidth: true
-            columns: 7
-            columnSpacing: 2
-            rowSpacing: 2
-
-            Repeater {
-                model: {
-                    void(root.refreshTick)
-                    void(translator.language)
-                    return backend.calendarMonthDays(root.displayYear, root.displayMonth)
-                }
-
-                delegate: Rectangle {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 27
-                    radius: Math.min(4, theme.radius)
-                    color: modelData.isSelected
-                        ? theme.accent
-                        : (cellHover.hovered && !modelData.isFuture
-                           ? Qt.alpha(theme.foreground, 0.08)
-                           : "transparent")
-                    border.color: modelData.isToday && !modelData.isSelected
-                        ? Qt.alpha(root.winRoot.goldLeaf, 0.85)
-                        : "transparent"
-                    border.width: 1
-                    opacity: modelData.isFuture ? 0.28 : (modelData.inMonth ? 1.0 : 0.42)
-
-                    // Tiny liturgical feast dot in upper corner.
-                    Rectangle {
-                        anchors.top: parent.top
-                        anchors.right: parent.right
-                        anchors.topMargin: 3
-                        anchors.rightMargin: 3
-                        width: 3
-                        height: 3
-                        radius: 1.5
-                        visible: modelData.isGreatFeast && !modelData.isSelected
-                        color: root.winRoot.goldLeaf
-                    }
-
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        spacing: 1
-
-                        Label {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: modelData.day
-                            font.pixelSize: 11
-                            font.weight: (modelData.isSelected || modelData.isToday) ? Font.DemiBold : Font.Normal
-                            color: modelData.isSelected ? theme.accentForeground : theme.foreground
-                        }
-
-                        RowLayout {
-                            Layout.alignment: Qt.AlignHCenter
-                            spacing: 2
-                            visible: modelData.hasMorning || modelData.hasEvening || modelData.hasReflection
-
-                            Rectangle {
-                                Layout.preferredWidth: 3
-                                Layout.preferredHeight: 3
-                                radius: 1.5
-                                visible: modelData.hasMorning
-                                color: modelData.isSelected ? theme.accentForeground : root.winRoot.goldLeaf
-                            }
-                            Rectangle {
-                                Layout.preferredWidth: 3
-                                Layout.preferredHeight: 3
-                                radius: 1.5
-                                visible: modelData.hasEvening
-                                color: modelData.isSelected ? theme.accentForeground : theme.accent
-                            }
-                            Rectangle {
-                                Layout.preferredWidth: 3
-                                Layout.preferredHeight: 3
-                                radius: 1.5
-                                visible: modelData.hasReflection && !modelData.hasMorning && !modelData.hasEvening
-                                color: modelData.isSelected ? theme.accentForeground : root.winRoot.textSecondary
-                            }
-                        }
-                    }
-
-                    HoverHandler { id: cellHover }
-                    ToolTip.visible: cellHover.hovered && modelData.tooltip.length > 0
-                    ToolTip.text: modelData.tooltip
-                    MouseArea {
-                        anchors.fill: parent
-                        enabled: !modelData.isFuture
-                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: {
-                            backend.selectDate(modelData.dateIso)
-                            root.datePicked(modelData.dateIso)
-                        }
+                HoverHandler { id: cellHover }
+                ToolTip.visible: cellHover.hovered && cell.modelData.tooltip.length > 0
+                ToolTip.text: cell.modelData.tooltip
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: !cell.modelData.isFuture
+                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: {
+                        backend.selectDate(cell.modelData.dateIso)
+                        root.datePicked(cell.modelData.dateIso)
                     }
                 }
             }

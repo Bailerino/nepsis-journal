@@ -6,6 +6,8 @@ Item {
     required property var winRoot
     required property int mode
     signal cursorViewportRequested(var editorItem, var cursorRect)
+    signal writingStarted()
+    signal writingEnded()
 
     implicitHeight: stack.implicitHeight
 
@@ -39,7 +41,7 @@ Item {
                 id: morningCol
                 anchors.left: parent.left
                 anchors.right: parent.right
-                spacing: 16
+                spacing: root.winRoot.px(30)
 
                 StateSelector {
                     objectName: "morningStateSelector"
@@ -61,6 +63,8 @@ Item {
                     editorObjectName: "morningGratitudeEditor"
                     onEdited: function(v) { backend.setMorningGratitude(v) }
                     onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
+                    onWritingStarted: root.writingStarted()
+                    onWritingEnded: root.writingEnded()
                 }
 
                 PromptCard {
@@ -74,6 +78,8 @@ Item {
                     editorObjectName: "morningWatchfulnessEditor"
                     onEdited: function(v) { backend.setMorningWatchfulness(v) }
                     onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
+                    onWritingStarted: root.writingStarted()
+                    onWritingEnded: root.writingEnded()
                 }
 
                 PromptCard {
@@ -87,6 +93,8 @@ Item {
                     editorObjectName: "morningIntentionEditor"
                     onEdited: function(v) { backend.setMorningIntention(v) }
                     onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
+                    onWritingStarted: root.writingStarted()
+                    onWritingEnded: root.writingEnded()
                 }
             }
         }
@@ -98,7 +106,7 @@ Item {
                 id: eveningCol
                 anchors.left: parent.left
                 anchors.right: parent.right
-                spacing: 16
+                spacing: root.winRoot.px(30)
 
                 StateSelector {
                     objectName: "eveningStateSelector"
@@ -120,6 +128,8 @@ Item {
                     editorObjectName: "eveningThanksgivingEditor"
                     onEdited: function(v) { backend.setEveningThanksgiving(v) }
                     onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
+                    onWritingStarted: root.writingStarted()
+                    onWritingEnded: root.writingEnded()
                 }
 
                 PromptCard {
@@ -133,6 +143,8 @@ Item {
                     editorObjectName: "eveningExaminationEditor"
                     onEdited: function(v) { backend.setEveningExamination(v) }
                     onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
+                    onWritingStarted: root.writingStarted()
+                    onWritingEnded: root.writingEnded()
                 }
 
                 PromptCard {
@@ -146,6 +158,8 @@ Item {
                     editorObjectName: "eveningEntrustingEditor"
                     onEdited: function(v) { backend.setEveningEntrusting(v) }
                     onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
+                    onWritingStarted: root.writingStarted()
+                    onWritingEnded: root.writingEnded()
                 }
             }
         }
@@ -157,7 +171,7 @@ Item {
                 id: reflectionCol
                 anchors.left: parent.left
                 anchors.right: parent.right
-                spacing: 16
+                spacing: root.winRoot.px(30)
 
                 PromptCard {
                     id: reflectionCard
@@ -168,11 +182,13 @@ Item {
                     placeholder: qsTr("Write freely in stillness…")
                     initialText: backend.reflectionBody
                     editorObjectName: "reflectionEditor"
-                    minEditorHeight: 240
+                    minEditorHeight: root.winRoot.px(260)
                     actionLabel: qsTr("New prompt")
                     onActionClicked: backend.cycleReflectionPrompt()
                     onEdited: function(v) { backend.setReflectionBody(v) }
                     onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
+                    onWritingStarted: root.writingStarted()
+                    onWritingEnded: root.writingEnded()
                 }
             }
         }

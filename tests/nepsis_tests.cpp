@@ -652,6 +652,34 @@ private slots:
         QVERIFY(theme.light());
     }
 
+    void themeFollowsTheTextSizeLive() {
+        QTemporaryDir dir, config;
+        const QString shell = config.filePath("shell.toml");
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        QVERIFY(write(dir.path() + "/theme/shell.toml", "[font]\nbase-size = 13\n"));
+        Theme theme(dir.path(), nullptr, {}, {}, shell);
+        QCOMPARE(theme.textSize(), 13);
+        // The user's own file wins, and only its [font] table counts.
+        QVERIFY(write(shell, "[bar]\nbase-size = 30\n\n[font]\nbase-size = 16 # larger\n"));
+        QTRY_COMPARE(theme.textSize(), 16);
+        QVERIFY(QFile::remove(shell));
+        QTRY_COMPARE(theme.textSize(), 13);
+    }
+
+    void quietTextStaysReadable() {
+        // Catppuccin Latte's soft foreground, and a plain dark theme.
+        for (const QByteArray &colors : {QByteArray("background = \"#eff1f5\"\nforeground = \"#4c4f69\"\n"),
+                                         QByteArray("background = \"#000000\"\nforeground = \"#fbfbf2\"\n")}) {
+            QTemporaryDir dir;
+            QVERIFY(QDir(dir.path()).mkpath("theme"));
+            QVERIFY(write(dir.path() + "/theme/colors.toml", colors));
+            Theme theme(dir.path());
+            QVERIFY(Theme::contrast(theme.mutedText(), theme.background()) >= 4.5);
+            QVERIFY(Theme::contrast(theme.secondaryText(), theme.background())
+                    >= Theme::contrast(theme.mutedText(), theme.background()));
+        }
+    }
+
     void themeAsksHyprlandAgainOnlyWhenItReloads() {
         QTemporaryDir dir, hypr;
         const QString command = fakeHyprctl(hypr.path());
@@ -842,6 +870,14 @@ private slots:
         editor->forceActiveFocus();
         for (const char ch : QByteArray("Thankful for stillness"))
             QTest::keyClick(window, ch);
+        // The saying steps back while writing, and returns when Escape puts the pen down.
+        auto *saying = item(window->contentItem(), "quoteCard");
+        QVERIFY(saying);
+        QVERIFY(saying->property("compact").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QVERIFY(!editor->hasActiveFocus());
+        QVERIFY(!saying->property("compact").toBool());
+        QCOMPARE(window->property("serifFont").toString(), QString("EB Garamond"));
         QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
         QCOMPARE(backend.morningGratitude(), QString("Thankful for stillness"));
         QVERIFY(QFileInfo::exists(dir.path() + "/entries/2026-12-21.md"));
@@ -859,6 +895,13 @@ private slots:
         QVERIFY(lightbox);
         QTest::keyClick(window, Qt::Key_I, Qt::ControlModifier);
         QTRY_VERIFY(lightbox->property("opened").toBool());
+        // Space moves on to another icon, and it fills most of the window.
+        const QString firstIcon = backend.iconKey();
+        QTest::keyClick(window, Qt::Key_Space);
+        QVERIFY(backend.iconKey() != firstIcon);
+        auto *contemplated = item(lightbox->property("contentItem").value<QQuickItem *>(), "contemplatedIcon");
+        QVERIFY(contemplated);
+        QVERIFY(contemplated->height() > window->height() * 0.7);
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!lightbox->property("visible").toBool());
 
@@ -881,6 +924,91 @@ private slots:
         QTRY_VERIFY(help->property("opened").toBool());
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!help->property("visible").toBool());
+
+        // The weekday letters stand over their days.
+        for (int column : {0, 3, 6}) {
+            auto *weekday = item(window->contentItem(), QString("weekday_%1").arg(column));
+            auto *day = item(window->contentItem(), QString("day_%1").arg(column));
+            QVERIFY(weekday && day);
+            QCOMPARE(weekday->mapToScene(QPointF(weekday->width() / 2, 0)).x(),
+                     day->mapToScene(QPointF(day->width() / 2, 0)).x());
+        }
+
+        // Closing the search lets every day back into the list.
+        auto *search = item(window->contentItem(), "searchField");
+        QVERIFY(search);
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        QVERIFY(search->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Z);
+        backend.setStateFilter("heavy");
+        QCOMPARE(backend.entries().size(), 0);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QVERIFY(!search->isVisible());
+        QCOMPARE(backend.entries().size(), 1);
+
+        const auto type = [&](const QByteArray &text) {
+            for (const char ch : text)
+                QTest::keyClick(window, ch);
+        };
+
+        // A name and its note go into the commemoration book from the keyboard.
+        QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier);
+        auto *name = item(window->contentItem(), "intercessionName_departed");
+        auto *note = item(window->contentItem(), "intercessionNote_departed");
+        QVERIFY(name && note && !note->isVisible());
+        name->forceActiveFocus();
+        type("Nicholas");
+        QVERIFY(note->isVisible());
+        note->forceActiveFocus();
+        type("grandfather");
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(backend.departedList().size(), 1);
+        QCOMPARE(backend.departedList().first().toMap().value("note").toString(), QString("grandfather"));
+        QVERIFY(item(window->contentItem(), "commemoration_departed_0"));
+
+        // Past examinations stay folded until asked for, and fold on leaving.
+        QTest::keyClick(window, Qt::Key_K, Qt::ControlModifier);
+        auto *gathered = item(window->contentItem(), "gatheredExaminations");
+        auto *toggle = item(window->contentItem(), "gatheredToggle");
+        QVERIFY(gathered && toggle && !gathered->isVisible());
+        QTest::mouseClick(window, Qt::LeftButton, {}, toggle->mapToScene(QPointF(5, 5)).toPoint());
+        QVERIFY(gathered->isVisible());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTest::keyClick(window, Qt::Key_K, Qt::ControlModifier);
+        QVERIFY(!gathered->isVisible());
+
+        // Resetting the prompts also clears a field the user has typed in.
+        QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);
+        auto *prompt = item(window->contentItem(), "customPrompt_morningGratitude");
+        QVERIFY(prompt);
+        prompt->forceActiveFocus();
+        type("What is good");
+        QTest::keyClick(window, Qt::Key_Return);
+        QVERIFY(backend.hasCustomPrompts());
+        prompt->setFocus(false);
+        window->contentItem()->forceActiveFocus();
+        backend.resetCustomPrompts();
+        QCOMPARE(prompt->property("text").toString(), QString());
+        QTest::keyClick(window, Qt::Key_Escape);
+
+        // In the narrowest window every view is still reachable, from a drawer.
+        auto *sidebar = item(window->contentItem(), "historySidebar");
+        QVERIFY(sidebar && sidebar->isVisible());
+        window->resize(window->minimumWidth(), 800);
+        QTRY_VERIFY(!sidebar->isVisible());
+        for (const QString name : {"Intercessions", "Confession", "Patterns", "Settings", "Journal"}) {
+            QTest::keyClick(window, Qt::Key_B, Qt::ControlModifier);
+            QVERIFY(sidebar->isVisible());
+            QTRY_COMPARE(window->property("drawerSlide").toDouble(), 0.0);
+            auto *nav = item(window->contentItem(), "nav" + name);
+            QVERIFY(nav);
+            QTest::mouseClick(window, Qt::LeftButton, {}, nav->mapToScene(QPointF(20, nav->height() / 2)).toPoint());
+            QCOMPARE(window->property("activeView").toString(), name.toLower());
+            QTRY_VERIFY(!sidebar->isVisible());
+        }
+        QTest::keyClick(window, Qt::Key_B, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!sidebar->isVisible());
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);

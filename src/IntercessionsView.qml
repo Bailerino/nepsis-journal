@@ -2,70 +2,23 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
+// A commemoration book: the living and the departed on facing pages, and
+// those in need beneath them.
 ColumnLayout {
     id: root
     required property var winRoot
-    signal backRequested()
 
-    spacing: 20
+    spacing: winRoot.px(30)
 
-    // Header banner.
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 12
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 4
-
-            Label {
-                text: qsTr("INTERCESSIONS")
-                font.pixelSize: 10
-                font.weight: Font.DemiBold
-                font.letterSpacing: 1.4
-                color: root.winRoot.goldLeaf
-            }
-
-            Label {
-                Layout.fillWidth: true
-                text: qsTr("Remember, O Lord, Thy servants in quiet prayer.")
-                font.family: root.winRoot.serifFont
-                font.pixelSize: 20
-                font.italic: true
-                wrapMode: Text.Wrap
-                color: theme.foreground
-            }
-        }
-
-        Rectangle {
-            Layout.preferredWidth: backLabel.implicitWidth + 24
-            Layout.preferredHeight: 34
-            radius: theme.radius
-            color: backHover.hovered ? Qt.alpha(theme.foreground, 0.08) : "transparent"
-            border.color: root.winRoot.borderStrong
-            border.width: 1
-
-            Label {
-                id: backLabel
-                anchors.centerIn: parent
-                text: qsTr("Back to journal")
-                font.pixelSize: 12
-                font.weight: Font.Medium
-                color: root.winRoot.textSecondary
-            }
-
-            HoverHandler { id: backHover }
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.backRequested()
-            }
-        }
+    PageHeader {
+        winRoot: root.winRoot
+        eyebrow: qsTr("INTERCESSIONS")
+        title: qsTr("Remember, O Lord, Thy servants in quiet prayer.")
+        italic: true
     }
 
-    // Reusable section component for Living, In Need, and Departed.
-    component IntercessionSection: Rectangle {
-        id: sec
+    component NameList: ColumnLayout {
+        id: list
         required property string categoryKey
         required property string eyebrow
         required property string subtitle
@@ -73,276 +26,180 @@ ColumnLayout {
         required property string moveTargetKey
         required property string moveTargetLabel
 
-        Layout.fillWidth: true
-        color: root.winRoot.surfaceCard
-        border.color: root.winRoot.borderSubtle
-        border.width: 1
-        radius: theme.radius
-        implicitHeight: secCol.implicitHeight + 36
+        spacing: root.winRoot.px(10)
 
         function submitEntry() {
-            const trimmed = nameField.text.trim()
-            if (trimmed.length === 0)
+            const name = nameField.text.trim()
+            if (name.length === 0)
                 return
-            backend.addCommemoration(sec.categoryKey, trimmed, noteField.text.trim())
+            backend.addCommemoration(list.categoryKey, name, noteField.text.trim())
             nameField.text = ""
             noteField.text = ""
-            nameField.forceActiveFocus()
+            nameField.focusInput()
         }
 
         ColumnLayout {
-            id: secCol
-            anchors.fill: parent
-            anchors.margins: 18
-            spacing: 12
+            Layout.fillWidth: true
+            spacing: 0
 
-            RowLayout {
+            Eyebrow {
                 Layout.fillWidth: true
-                spacing: 8
-
-                Label {
-                    text: sec.eyebrow
-                    font.pixelSize: 10
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: 1.4
-                    color: root.winRoot.goldLeaf
-                }
-
-                Label {
-                    text: "·"
-                    font.pixelSize: 11
-                    color: root.winRoot.textMuted
-                }
-
-                Label {
-                    Layout.fillWidth: true
-                    text: sec.subtitle
-                    font.pixelSize: 11
-                    color: root.winRoot.textMuted
-                    elide: Text.ElideRight
-                }
+                winRoot: root.winRoot
+                text: list.eyebrow
+                wrapMode: Text.Wrap
             }
-
-            // Existing intercessions.
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 6
-                visible: sec.items.length > 0
-
-                Repeater {
-                    model: sec.items
-
-                    delegate: Rectangle {
-                        required property var modelData
-                        required property int index
-                        Layout.fillWidth: true
-                        implicitHeight: rowLayout.implicitHeight + 14
-                        radius: Math.min(4, theme.radius)
-                        color: itemHover.hovered ? Qt.alpha(theme.foreground, 0.045) : "transparent"
-                        border.color: root.winRoot.borderSubtle
-                        border.width: 1
-
-                        RowLayout {
-                            id: rowLayout
-                            anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 10
-                            anchors.topMargin: 7
-                            anchors.bottomMargin: 7
-                            spacing: 10
-
-                            Label {
-                                text: "✦"
-                                font.pixelSize: 10
-                                color: root.winRoot.goldLeaf
-                            }
-
-                            Label {
-                                text: modelData.name
-                                font.family: root.winRoot.serifFont
-                                font.pixelSize: 15
-                                font.weight: Font.Medium
-                                color: theme.foreground
-                            }
-
-                            Label {
-                                Layout.fillWidth: true
-                                visible: modelData.note && modelData.note.length > 0
-                                text: qsTr("— %1").arg(modelData.note)
-                                font.pixelSize: 13
-                                font.italic: true
-                                color: root.winRoot.textSecondary
-                                elide: Text.ElideRight
-                            }
-
-                            Item {
-                                Layout.fillWidth: true
-                                visible: !(modelData.note && modelData.note.length > 0)
-                            }
-
-                            Label {
-                                visible: itemHover.hovered
-                                text: sec.moveTargetLabel
-                                font.pixelSize: 11
-                                color: moveHover.hovered ? theme.accent : root.winRoot.textMuted
-                                HoverHandler { id: moveHover }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: backend.moveCommemoration(sec.categoryKey, index, sec.moveTargetKey)
-                                }
-                            }
-
-                            Label {
-                                visible: itemHover.hovered
-                                text: "✕"
-                                font.pixelSize: 11
-                                color: delHover.hovered ? (theme.colors.red || "#d05050") : root.winRoot.textMuted
-                                HoverHandler { id: delHover }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: backend.removeCommemoration(sec.categoryKey, index)
-                                }
-                            }
-                        }
-
-                        HoverHandler { id: itemHover }
-                    }
-                }
-            }
-
             Label {
-                visible: sec.items.length === 0
-                text: qsTr("No names added yet.")
-                font.pixelSize: 12
+                Layout.fillWidth: true
+                text: list.subtitle
+                font.family: root.winRoot.serifFont
+                font.pixelSize: root.winRoot.px(15)
                 font.italic: true
+                wrapMode: Text.Wrap
                 color: root.winRoot.textMuted
             }
+        }
 
-            // Inline add row.
-            RowLayout {
+        Repeater {
+            model: list.items
+
+            delegate: Item {
+                id: row
+                required property var modelData
+                required property int index
                 Layout.fillWidth: true
-                spacing: 8
+                implicitHeight: names.implicitHeight
 
-                Rectangle {
-                    Layout.preferredWidth: 180
-                    Layout.preferredHeight: 34
-                    color: root.winRoot.surfaceInput
-                    border.color: nameField.activeFocus ? theme.accent : root.winRoot.borderSubtle
-                    border.width: 1
-                    radius: Math.min(4, theme.radius)
+                ColumnLayout {
+                    id: names
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    spacing: 0
 
-                    TextInput {
-                        id: nameField
-                        objectName: "intercessionName_" + sec.categoryKey
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        verticalAlignment: TextInput.AlignVCenter
-                        color: theme.foreground
-                        selectionColor: theme.accent
-                        selectedTextColor: theme.accentForeground
-                        font.pixelSize: 13
-                        clip: true
-                        Keys.onReturnPressed: sec.submitEntry()
-                        Keys.onEnterPressed: sec.submitEntry()
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: root.winRoot.px(10)
 
                         Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: parent.left
-                            visible: nameField.text.length === 0
-                            text: qsTr("Name…")
-                            font.pixelSize: 13
-                            color: root.winRoot.textMuted
+                            Layout.fillWidth: true
+                            objectName: "commemoration_" + list.categoryKey + "_" + row.index
+                            text: row.modelData.name
+                            font.family: root.winRoot.serifFont
+                            font.pixelSize: root.winRoot.textQuestion
+                            color: theme.foreground
+                            elide: Text.ElideRight
+                        }
+                        TextLink {
+                            visible: rowHover.hovered
+                            winRoot: root.winRoot
+                            font.pixelSize: root.winRoot.textCaption
+                            text: list.moveTargetLabel
+                            onClicked: backend.moveCommemoration(list.categoryKey, row.index, list.moveTargetKey)
+                        }
+                        RemoveMark {
+                            visible: rowHover.hovered
+                            winRoot: root.winRoot
+                            onClicked: backend.removeCommemoration(list.categoryKey, row.index)
                         }
                     }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 34
-                    color: root.winRoot.surfaceInput
-                    border.color: noteField.activeFocus ? theme.accent : root.winRoot.borderSubtle
-                    border.width: 1
-                    radius: Math.min(4, theme.radius)
-
-                    TextInput {
-                        id: noteField
-                        objectName: "intercessionNote_" + sec.categoryKey
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        verticalAlignment: TextInput.AlignVCenter
-                        color: theme.foreground
-                        selectionColor: theme.accent
-                        selectedTextColor: theme.accentForeground
-                        font.pixelSize: 13
-                        clip: true
-                        Keys.onReturnPressed: sec.submitEntry()
-                        Keys.onEnterPressed: sec.submitEntry()
-
-                        Label {
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: parent.left
-                            visible: noteField.text.length === 0
-                            text: qsTr("Intention or note (optional)…")
-                            font.pixelSize: 13
-                            color: root.winRoot.textMuted
-                        }
-                    }
-                }
-
-                Rectangle {
-                    Layout.preferredWidth: addLbl.implicitWidth + 24
-                    Layout.preferredHeight: 34
-                    radius: Math.min(4, theme.radius)
-                    color: nameField.text.trim().length > 0 ? theme.accent : "transparent"
-                    border.color: nameField.text.trim().length > 0 ? theme.accent : root.winRoot.borderStrong
-                    border.width: 1
 
                     Label {
-                        id: addLbl
-                        anchors.centerIn: parent
-                        text: qsTr("Add")
-                        font.pixelSize: 12
-                        font.weight: Font.DemiBold
-                        color: nameField.text.trim().length > 0 ? theme.accentForeground : root.winRoot.textMuted
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: sec.submitEntry()
+                        Layout.fillWidth: true
+                        visible: text.length > 0
+                        text: row.modelData.note || ""
+                        font.family: root.winRoot.serifFont
+                        font.pixelSize: root.winRoot.px(16)
+                        font.italic: true
+                        wrapMode: Text.Wrap
+                        color: root.winRoot.textMuted
                     }
                 }
+
+                HoverHandler { id: rowHover }
+            }
+        }
+
+        LineField {
+            id: nameField
+            Layout.fillWidth: true
+            winRoot: root.winRoot
+            inputName: "intercessionName_" + list.categoryKey
+            placeholder: list.items.length === 0 ? qsTr("No names added yet.") : qsTr("Name…")
+            onAccepted: list.submitEntry()
+        }
+
+        // The note is offered once there is a name for it.
+        RowLayout {
+            Layout.fillWidth: true
+            visible: nameField.text.trim().length > 0
+            spacing: root.winRoot.px(12)
+
+            LineField {
+                id: noteField
+                Layout.fillWidth: true
+                winRoot: root.winRoot
+                inputName: "intercessionNote_" + list.categoryKey
+                placeholder: qsTr("Intention or note (optional)…")
+                onAccepted: list.submitEntry()
+            }
+            TextLink {
+                winRoot: root.winRoot
+                color: theme.accent
+                text: qsTr("Add")
+                onClicked: list.submitEntry()
             }
         }
     }
 
-    IntercessionSection {
-        categoryKey: "living"
-        eyebrow: qsTr("FOR THE LIVING")
-        subtitle: qsTr("Health, peace, and salvation")
-        items: backend.livingList
-        moveTargetKey: "in_need"
-        moveTargetLabel: qsTr("Move to In Need")
+    GridLayout {
+        id: pages
+        readonly property bool facing: root.width >= root.winRoot.px(520)
+        Layout.fillWidth: true
+        columns: facing ? 3 : 1
+        columnSpacing: root.winRoot.px(28)
+        rowSpacing: root.winRoot.px(28)
+
+        NameList {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            Layout.alignment: Qt.AlignTop
+            categoryKey: "living"
+            eyebrow: qsTr("FOR THE LIVING")
+            subtitle: qsTr("Health, peace, and salvation")
+            items: backend.livingList
+            moveTargetKey: "in_need"
+            moveTargetLabel: qsTr("Move to In Need")
+        }
+
+        // The fold between the pages.
+        Rectangle {
+            Layout.fillWidth: !pages.facing
+            Layout.fillHeight: pages.facing
+            implicitWidth: 1
+            implicitHeight: 1
+            color: root.winRoot.borderSubtle
+        }
+
+        NameList {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            Layout.alignment: Qt.AlignTop
+            categoryKey: "departed"
+            eyebrow: qsTr("FOR THE DEPARTED")
+            subtitle: qsTr("Memory eternal")
+            items: backend.departedList
+            moveTargetKey: "living"
+            moveTargetLabel: qsTr("Move to Living")
+        }
     }
 
-    IntercessionSection {
+    Hairline { winRoot: root.winRoot }
+
+    NameList {
+        Layout.fillWidth: true
         categoryKey: "in_need"
         eyebrow: qsTr("FOR THOSE IN NEED")
         subtitle: qsTr("Healing, trials, travel, or quiet struggle")
         items: backend.inNeedList
-        moveTargetKey: "living"
-        moveTargetLabel: qsTr("Move to Living")
-    }
-
-    IntercessionSection {
-        categoryKey: "departed"
-        eyebrow: qsTr("FOR THE DEPARTED")
-        subtitle: qsTr("Memory eternal")
-        items: backend.departedList
         moveTargetKey: "living"
         moveTargetLabel: qsTr("Move to Living")
     }

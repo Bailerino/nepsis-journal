@@ -19,46 +19,88 @@ ApplicationWindow {
     Material.foreground: theme.foreground
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
-    readonly property string serifFont: "Noto Serif"
+    // EB Garamond, bundled so the page looks the same on every machine.
+    FontLoader { id: serifLoader; source: "qrc:/fonts/EBGaramond.ttf" }
+    FontLoader { source: "qrc:/fonts/EBGaramond-Italic.ttf" }
+    readonly property string serifFont: serifLoader.name
 
-    // Subtle tonal hierarchy derived from the live Omarchy palette, paired with
-    // restrained Byzantine gold-leaf hairlines for iconographic framing.
+    // Sizes are written for Omarchy's default 12 px text and scale with it.
+    function px(size) { return Math.round(size * theme.textSize / 12) }
+    // Garamond runs small for its size, so serif steps sit above sans ones.
+    readonly property int textCaption: px(11)
+    readonly property int textUi: px(13)
+    readonly property int textWriting: px(18)
+    readonly property int textQuestion: px(20)
+    readonly property int textHeading: px(22)
+    readonly property int pageWidth: px(680)
+
+    // True from the first keystroke until the editor loses focus, so the
+    // saying steps back while the user writes.
+    property bool writing: false
+
+    // Gold marks what is sacred (icons, feasts, rubrics); the theme's accent
+    // marks what the user acts on. Nothing takes both.
     readonly property color goldLeaf: theme.light ? "#8C6820" : "#D4AF5A"
-    readonly property color goldSoft: theme.light ? Qt.rgba(0.55, 0.41, 0.12, 0.14) : Qt.rgba(0.83, 0.69, 0.35, 0.16)
-    readonly property color surfaceCard: theme.light
-        ? Qt.rgba(1, 1, 1, 0.78)
-        : (theme.colors.lighter_background && theme.colors.lighter_background !== theme.background
-           ? theme.colors.lighter_background
-           : Qt.rgba(1, 1, 1, 0.055))
     readonly property color surfaceSidebar: theme.light
         ? Qt.rgba(0, 0, 0, 0.028)
         : Qt.rgba(1, 1, 1, 0.028)
-    readonly property color surfaceInput: theme.light
-        ? Qt.rgba(1, 1, 1, 0.92)
-        : Qt.rgba(0, 0, 0, 0.28)
     readonly property color borderSubtle: theme.light
         ? Qt.rgba(0, 0, 0, 0.09)
         : Qt.rgba(1, 1, 1, 0.10)
     readonly property color borderStrong: theme.light
         ? Qt.rgba(0, 0, 0, 0.16)
         : Qt.rgba(1, 1, 1, 0.18)
-    readonly property color textSecondary: Qt.alpha(theme.foreground, 0.70)
-    readonly property color textMuted: Qt.alpha(theme.foreground, 0.48)
+    readonly property color textSecondary: theme.secondaryText
+    readonly property color textMuted: theme.mutedText
 
     // 0 = Morning, 1 = Evening, 2 = Reflection
     property int mode: typeof initialMode !== "undefined" ? initialMode : backend.defaultMode
     // "journal" | "intercessions" | "confession" | "patterns" | "settings"
     property string activeView: typeof initialView !== "undefined" ? initialView : "journal"
+    // Beside the page when there is room for both. In a narrow window it is a
+    // drawer over the page instead, closed until asked for.
+    readonly property int sidebarWidth: px(264)
+    readonly property bool narrow: width < sidebarWidth + px(600)
     property bool sidebarOpen: true
+    property bool drawerOpen: false
+    readonly property bool sidebarShown: narrow ? drawerOpen : sidebarOpen
+    onNarrowChanged: drawerOpen = false
+    // How far the drawer is out of the window: 0 is open, 1 is gone.
+    property real drawerSlide: drawerOpen ? 0 : 1
+    Behavior on drawerSlide { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
-    function toggleSecondaryView(name) {
-        activeView = (activeView === name) ? "journal" : name
+    // A new page fades in, so a change of day or view doesn't flash.
+    onActiveViewChanged: pageFade.restart()
+    onModeChanged: pageFade.restart()
+    NumberAnimation {
+        id: pageFade
+        target: mainFlick.contentItem
+        property: "opacity"
+        from: 0
+        to: 1
+        duration: 180
+        easing.type: Easing.OutCubic
+    }
+
+    function toggleSidebar() {
+        if (narrow)
+            drawerOpen = !drawerOpen
+        else
+            sidebarOpen = !sidebarOpen
+    }
+
+    function showView(name) {
+        activeView = name
+        drawerOpen = false
         mainFlick.contentY = 0
     }
 
+    function toggleSecondaryView(name) {
+        showView(activeView === name ? "journal" : name)
+    }
+
     function openJournalView() {
-        activeView = "journal"
-        mainFlick.contentY = 0
+        showView("journal")
     }
 
     function ensureCursorVisible(editorItem, cursorRect) {
@@ -102,6 +144,7 @@ ApplicationWindow {
         target: backend
         function onEntryReloaded() {
             mainFlick.contentY = 0
+            pageFade.restart()
         }
     }
 
@@ -119,14 +162,17 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+,"; onActivated: win.toggleSecondaryView("settings") }
     Shortcut {
         sequence: "Escape"
-        enabled: win.activeView !== "journal" && !iconLightbox.opened && !helpOverlay.opened
-        onActivated: win.openJournalView()
+        enabled: (win.activeView !== "journal" || win.drawerOpen) && !iconLightbox.opened && !helpOverlay.opened
+        onActivated: win.drawerOpen ? win.drawerOpen = false : win.openJournalView()
     }
-    Shortcut { sequence: "Ctrl+B"; onActivated: win.sidebarOpen = !win.sidebarOpen }
+    Shortcut { sequence: "Ctrl+B"; onActivated: win.toggleSidebar() }
     Shortcut {
         sequence: "Ctrl+F"
         onActivated: {
-            win.sidebarOpen = true
+            if (win.narrow)
+                win.drawerOpen = true
+            else
+                win.sidebarOpen = true
             sidebar.focusSearch()
         }
     }
@@ -148,190 +194,154 @@ ApplicationWindow {
         LayoutMirroring.enabled: win.rightToLeft
         LayoutMirroring.childrenInherit: true
 
-        RowLayout {
+        Item {
             anchors.fill: parent
-            spacing: 0
 
             HistorySidebar {
                 id: sidebar
                 objectName: "historySidebar"
-                Layout.preferredWidth: 282
-                Layout.fillHeight: true
-                visible: win.sidebarOpen
+                z: 2
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: win.sidebarWidth
+                visible: win.narrow ? win.drawerOpen || win.drawerSlide < 1 : win.sidebarOpen
+                transform: Translate {
+                    x: win.narrow ? win.drawerSlide * win.sidebarWidth * (win.rightToLeft ? 1 : -1) : 0
+                }
                 winRoot: win
                 onDateSelected: win.openJournalView()
+                onViewSelected: function(key) { win.showView(key) }
+
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: 1
+                    color: win.borderSubtle
+                }
             }
 
-            // Crisp vertical hairline between sidebar and sanctuary canvas.
+            // Dims the page under the drawer; a click there closes it.
             Rectangle {
-                Layout.preferredWidth: 1
-                Layout.fillHeight: true
-                visible: win.sidebarOpen
-                color: win.borderSubtle
+                z: 1
+                anchors.fill: parent
+                visible: win.narrow && win.drawerSlide < 1
+                opacity: 1 - win.drawerSlide
+                color: Qt.rgba(0, 0, 0, theme.light ? 0.30 : 0.60)
+                MouseArea {
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: win.drawerOpen = false
+                    onWheel: function(wheel) { wheel.accepted = true }
+                }
             }
 
             // Main reading and writing pane.
             ColumnLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
+                anchors.fill: parent
+                anchors.leftMargin: win.sidebarShown && !win.narrow ? win.sidebarWidth : 0
                 spacing: 0
 
-                // Top header bar: quiet date navigation & secondary sanctuary views.
-                Rectangle {
+                // The day being read, and the way to its neighbors.
+                Item {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 58
-                    color: "transparent"
+                    Layout.preferredHeight: win.px(56)
 
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 20
-                        anchors.rightMargin: 20
-                        spacing: 8
+                    ToolButton {
+                        id: sidebarButton
+                        objectName: "sidebarButton"
+                        anchors.left: parent.left
+                        anchors.leftMargin: win.px(12)
+                        anchors.verticalCenter: parent.verticalCenter
+                        focusPolicy: Qt.NoFocus
+                        Material.roundedScale: theme.radius
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Toggle sidebar (Ctrl+B)")
+                        onClicked: win.toggleSidebar()
+                        contentItem: Item {
+                            implicitWidth: win.px(16)
+                            implicitHeight: win.px(16)
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: win.px(4)
+                                Repeater {
+                                    model: 3
+                                    Rectangle { width: win.px(15); height: 1; color: win.textSecondary }
+                                }
+                            }
+                        }
+                    }
+
+                    Row {
+                        anchors.centerIn: parent
+                        visible: win.activeView === "journal"
+                        spacing: win.px(4)
 
                         ToolButton {
-                            id: sidebarButton
-                            objectName: "sidebarButton"
+                            objectName: "prevDayButton"
+                            anchors.verticalCenter: parent.verticalCenter
                             focusPolicy: Qt.NoFocus
                             Material.roundedScale: theme.radius
                             ToolTip.visible: hovered
-                            ToolTip.text: qsTr("Toggle sidebar (Ctrl+B)")
-                            onClicked: win.sidebarOpen = !win.sidebarOpen
+                            ToolTip.text: qsTr("Previous day (Alt+Left)")
+                            onClicked: backend.previousDay()
                             contentItem: Label {
-                                text: win.sidebarOpen ? "◧" : "☰"
-                                font.pixelSize: 16
+                                text: win.rightToLeft ? "›" : "‹"
+                                font.pixelSize: win.px(20)
                                 color: win.textSecondary
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                             }
                         }
 
-                        Item { Layout.fillWidth: true }
-
-                        // Date stepper centered cleanly.
-                        RowLayout {
-                            spacing: 6
-
-                            ToolButton {
-                                objectName: "prevDayButton"
-                                focusPolicy: Qt.NoFocus
-                                Material.roundedScale: theme.radius
-                                ToolTip.visible: hovered
-                                ToolTip.text: qsTr("Previous day (Alt+Left)")
-                                onClicked: {
-                                    win.activeView = "journal"
-                                    backend.previousDay()
-                                }
-                                contentItem: Label {
-                                    text: win.rightToLeft ? "›" : "‹"
-                                    font.pixelSize: 20
-                                    color: win.textSecondary
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                }
-                            }
-
-                            Label {
-                                objectName: "dateHeading"
-                                text: win.formatLongDate(backend.currentDate)
-                                font.family: win.serifFont
-                                font.pixelSize: 17
-                                font.weight: Font.Medium
-                                color: theme.foreground
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: win.activeView !== "journal" ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                    onClicked: if (win.activeView !== "journal") win.openJournalView()
-                                }
-                            }
-
-                            Rectangle {
-                                visible: backend.isToday
-                                radius: Math.min(4, theme.radius)
-                                color: win.goldSoft
-                                border.color: Qt.alpha(win.goldLeaf, 0.35)
-                                border.width: 1
-                                implicitWidth: todayBadgeText.implicitWidth + 14
-                                implicitHeight: 22
-
-                                Label {
-                                    id: todayBadgeText
-                                    anchors.centerIn: parent
-                                    text: qsTr("Today")
-                                    font.pixelSize: 11
-                                    font.weight: Font.DemiBold
-                                    color: win.goldLeaf
-                                }
-                            }
-
-                            ToolButton {
-                                objectName: "nextDayButton"
-                                focusPolicy: Qt.NoFocus
-                                enabled: backend.canGoNext
-                                opacity: enabled ? 1.0 : 0.32
-                                Material.roundedScale: theme.radius
-                                ToolTip.visible: hovered && enabled
-                                ToolTip.text: qsTr("Next day (Alt+Right)")
-                                onClicked: {
-                                    win.activeView = "journal"
-                                    backend.nextDay()
-                                }
-                                contentItem: Label {
-                                    text: win.rightToLeft ? "‹" : "›"
-                                    font.pixelSize: 20
-                                    color: win.textSecondary
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                }
-                            }
+                        Label {
+                            objectName: "dateHeading"
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: win.formatLongDate(backend.currentDate)
+                            font.family: win.serifFont
+                            font.pixelSize: win.textQuestion
+                            color: theme.foreground
                         }
 
-                        Item { Layout.fillWidth: true }
-
-                        // Quiet secondary view pills: Intercessions, Confession, Patterns, Rule.
-                        Repeater {
-                            model: [
-                                { key: "intercessions", objName: "navIntercessions", label: qsTr("Intercessions"), tip: qsTr("Intercessions (Ctrl+P)") },
-                                { key: "confession", objName: "navConfession", label: qsTr("Confession"), tip: qsTr("Confession preparation (Ctrl+K)") },
-                                { key: "patterns", objName: "navPatterns", label: qsTr("Patterns"), tip: qsTr("Looking Back patterns (Ctrl+M)") },
-                                { key: "settings", objName: "navSettings", label: qsTr("Rule"), tip: qsTr("Personal rule & settings (Ctrl+,)") }
-                            ]
-
-                            delegate: Rectangle {
-                                required property var modelData
-                                readonly property bool active: win.activeView === modelData.key
-                                objectName: modelData.objName
-                                implicitWidth: navLbl.implicitWidth + 18
-                                implicitHeight: 28
-                                radius: Math.min(4, theme.radius)
-                                color: active
-                                    ? win.goldSoft
-                                    : (navHover.hovered ? Qt.alpha(theme.foreground, 0.06) : "transparent")
-                                border.color: active ? Qt.alpha(win.goldLeaf, 0.55) : "transparent"
-                                border.width: 1
-
-                                Label {
-                                    id: navLbl
-                                    anchors.centerIn: parent
-                                    text: modelData.label
-                                    font.pixelSize: 12
-                                    font.weight: active ? Font.DemiBold : Font.Medium
-                                    color: active ? win.goldLeaf : win.textSecondary
-                                }
-
-                                HoverHandler { id: navHover }
-                                ToolTip.visible: navHover.hovered
-                                ToolTip.text: modelData.tip
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: win.toggleSecondaryView(modelData.key)
-                                }
+                        ToolButton {
+                            objectName: "nextDayButton"
+                            anchors.verticalCenter: parent.verticalCenter
+                            focusPolicy: Qt.NoFocus
+                            enabled: backend.canGoNext
+                            opacity: enabled ? 1.0 : 0.32
+                            Material.roundedScale: theme.radius
+                            ToolTip.visible: hovered && enabled
+                            ToolTip.text: qsTr("Next day (Alt+Right)")
+                            onClicked: backend.nextDay()
+                            contentItem: Label {
+                                text: win.rightToLeft ? "‹" : "›"
+                                font.pixelSize: win.px(20)
+                                color: win.textSecondary
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
                             }
+                        }
+                    }
+
+                    Row {
+                        anchors.right: parent.right
+                        anchors.rightMargin: win.px(12)
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: win.px(8)
+
+                        TextLink {
+                            objectName: "todayButton"
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: win.activeView === "journal" && !backend.isToday
+                            winRoot: win
+                            text: qsTr("Today")
+                            onClicked: backend.goToToday()
                         }
 
                         ToolButton {
                             objectName: "helpButton"
+                            anchors.verticalCenter: parent.verticalCenter
                             focusPolicy: Qt.NoFocus
                             Material.roundedScale: theme.radius
                             ToolTip.visible: hovered
@@ -339,35 +349,27 @@ ApplicationWindow {
                             onClicked: helpOverlay.open()
                             contentItem: Label {
                                 text: "?"
-                                font.pixelSize: 15
-                                font.weight: Font.DemiBold
+                                font.pixelSize: win.px(14)
                                 color: win.textSecondary
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                             }
                         }
                     }
-
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        height: 1
-                        color: win.borderSubtle
-                    }
                 }
 
                 // Error banner shown in-window if saving ever fails.
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: errorLabel.implicitHeight + 16
+                    Layout.preferredHeight: errorLabel.implicitHeight + win.px(16)
                     visible: backend.saveStatus === "error" && backend.errorMessage.length > 0
                     color: Qt.alpha(theme.colors.red || "#b04040", 0.18)
 
                     Label {
                         id: errorLabel
                         anchors.fill: parent
-                        anchors.margins: 8
+                        anchors.margins: win.px(8)
+                        font.pixelSize: win.textUi
                         text: qsTr("Could not save reflection: %1").arg(backend.errorMessage)
                         color: theme.foreground
                         wrapMode: Text.Wrap
@@ -375,40 +377,41 @@ ApplicationWindow {
                     }
                 }
 
-                // Non-destructive external sync conflict banner.
+                // The entry changed on disk (Syncthing, Git) while being written:
+                // the user picks which to keep.
                 Rectangle {
                     objectName: "externalConflictBanner"
                     Layout.fillWidth: true
-                    Layout.preferredHeight: conflictRow.implicitHeight + 14
+                    Layout.preferredHeight: conflictRow.implicitHeight + win.px(16)
                     visible: backend.externalConflict
-                    color: win.goldSoft
+                    color: Qt.alpha(theme.accent, 0.16)
 
                     RowLayout {
                         id: conflictRow
-                        anchors.fill: parent
-                        anchors.leftMargin: 20
-                        anchors.rightMargin: 20
-                        spacing: 12
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: win.px(20)
+                        anchors.rightMargin: win.px(20)
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: win.px(12)
 
                         Label {
                             Layout.fillWidth: true
                             text: qsTr("This entry changed on disk while you were editing.")
-                            font.pixelSize: 12
+                            font.pixelSize: win.textUi
                             color: theme.foreground
                             wrapMode: Text.Wrap
                         }
-
-                        Button {
-                            text: qsTr("Reload from disk")
-                            flat: true
-                            implicitHeight: 28
+                        Pill {
+                            winRoot: win
+                            label: qsTr("Reload from disk")
+                            active: false
                             onClicked: backend.reloadFromDisk()
                         }
-
-                        Button {
-                            text: qsTr("Keep mine")
-                            flat: true
-                            implicitHeight: 28
+                        Pill {
+                            winRoot: win
+                            label: qsTr("Keep mine")
+                            active: true
                             onClicked: backend.dismissExternalConflict()
                         }
                     }
@@ -438,38 +441,61 @@ ApplicationWindow {
                         policy: ScrollBar.AsNeeded
                     }
 
-                    // Primary Daily Journal canvas.
+                    // A click on the bare page puts the pen down.
+                    MouseArea {
+                        width: mainFlick.width
+                        height: Math.max(mainFlick.height, mainFlick.contentHeight)
+                        enabled: win.activeView === "journal"
+                        onClicked: mainFlick.forceActiveFocus()
+                    }
+
+                    // The day's page.
                     ColumnLayout {
                         id: mainColumn
                         visible: win.activeView === "journal"
-                        width: Math.min(parent.width - 48, 700)
+                        width: Math.min(parent.width - 64, win.pageWidth)
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.top: parent.top
                         anchors.topMargin: 28
-                        spacing: 24
+                        spacing: win.px(24)
 
-                        // Daily real Orthodox icon + Patristic saying card.
+                        // The daily icon and saying.
                         IconQuoteCard {
                             id: quoteCard
                             objectName: "quoteCard"
                             Layout.fillWidth: true
                             winRoot: win
+                            compact: win.writing
                             onContemplateRequested: iconLightbox.open()
+
+                            // Resizing above the visible part would move the
+                            // text being read, so scroll by the same amount.
+                            property real lastHeight: 0
+                            onHeightChanged: {
+                                const delta = height - lastHeight
+                                lastHeight = height
+                                if (mainFlick.contentY > height)
+                                    mainFlick.contentY = Math.max(0, mainFlick.contentY + delta)
+                            }
                         }
 
-                        // Segmented mode bar: Morning / Evening / Reflection.
-                        Rectangle {
+                        // Morning / Evening / Reflection, as headings on the page.
+                        Item {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 44
-                            color: win.surfaceCard
-                            border.color: win.borderSubtle
-                            border.width: 1
-                            radius: theme.radius
+                            implicitHeight: tabRow.implicitHeight
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.margins: 4
-                                spacing: 4
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: 1
+                                color: win.borderSubtle
+                            }
+
+                            Row {
+                                id: tabRow
+                                anchors.left: parent.left
+                                spacing: win.px(28)
 
                                 Repeater {
                                     model: [
@@ -478,40 +504,50 @@ ApplicationWindow {
                                         { idx: 2, objName: "tabReflection", title: qsTr("Reflection"), done: backend.hasReflection }
                                     ]
 
-                                    delegate: Rectangle {
+                                    delegate: Item {
+                                        id: tab
                                         required property var modelData
                                         readonly property bool selected: win.mode === modelData.idx
                                         objectName: modelData.objName
-                                        Layout.fillWidth: true
-                                        Layout.fillHeight: true
-                                        radius: Math.max(0, theme.radius - 2)
-                                        color: selected ? theme.accent : (tabHover.hovered ? Qt.alpha(theme.foreground, 0.05) : "transparent")
+                                        implicitWidth: tabContent.implicitWidth
+                                        implicitHeight: tabContent.implicitHeight + win.px(16)
 
-                                        RowLayout {
-                                            anchors.centerIn: parent
-                                            spacing: 7
+                                        Row {
+                                            id: tabContent
+                                            spacing: win.px(7)
 
                                             Label {
-                                                text: modelData.title
-                                                font.pixelSize: 13
-                                                font.weight: selected ? Font.DemiBold : Font.Medium
-                                                color: selected ? theme.accentForeground : win.textSecondary
+                                                text: tab.modelData.title
+                                                font.family: win.serifFont
+                                                font.pixelSize: win.textHeading
+                                                color: tab.selected || tabHover.hovered ? theme.foreground : win.textMuted
                                             }
 
+                                            // Written today.
                                             Rectangle {
-                                                Layout.preferredWidth: 6
-                                                Layout.preferredHeight: 6
-                                                radius: 3
-                                                visible: modelData.done
-                                                color: selected ? theme.accentForeground : win.goldLeaf
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 5
+                                                height: 5
+                                                radius: 2.5
+                                                visible: tab.modelData.done
+                                                color: win.textMuted
                                             }
+                                        }
+
+                                        Rectangle {
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.bottom: parent.bottom
+                                            height: 2
+                                            visible: tab.selected
+                                            color: theme.accent
                                         }
 
                                         HoverHandler { id: tabHover }
                                         MouseArea {
                                             anchors.fill: parent
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: win.mode = modelData.idx
+                                            onClicked: win.mode = tab.modelData.idx
                                         }
                                     }
                                 }
@@ -525,6 +561,11 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             winRoot: win
                             mode: win.mode
+                            onWritingStarted: {
+                                if (mainFlick.contentY < quoteCard.height)
+                                    win.writing = true
+                            }
+                            onWritingEnded: win.writing = false
                             onCursorViewportRequested: function(ed, rect) {
                                 win.ensureCursorVisible(ed, rect)
                             }
@@ -536,12 +577,11 @@ ApplicationWindow {
                         id: intercessionsView
                         objectName: "intercessionsView"
                         visible: win.activeView === "intercessions"
-                        width: Math.min(parent.width - 48, 700)
+                        width: Math.min(parent.width - 64, win.pageWidth)
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.top: parent.top
                         anchors.topMargin: 28
                         winRoot: win
-                        onBackRequested: win.openJournalView()
                     }
 
                     // Personal Rule & Settings canvas.
@@ -549,12 +589,11 @@ ApplicationWindow {
                         id: settingsView
                         objectName: "settingsView"
                         visible: win.activeView === "settings"
-                        width: Math.min(parent.width - 48, 700)
+                        width: Math.min(parent.width - 64, win.pageWidth)
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.top: parent.top
                         anchors.topMargin: 28
                         winRoot: win
-                        onBackRequested: win.openJournalView()
                     }
 
                     // Confession Preparation canvas.
@@ -562,12 +601,11 @@ ApplicationWindow {
                         id: confessionView
                         objectName: "confessionView"
                         visible: win.activeView === "confession"
-                        width: Math.min(parent.width - 48, 700)
+                        width: Math.min(parent.width - 64, win.pageWidth)
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.top: parent.top
                         anchors.topMargin: 28
                         winRoot: win
-                        onBackRequested: win.openJournalView()
                         onOpenDateRequested: win.openJournalView()
                     }
 
@@ -576,12 +614,11 @@ ApplicationWindow {
                         id: patternsView
                         objectName: "patternsView"
                         visible: win.activeView === "patterns"
-                        width: Math.min(parent.width - 48, 700)
+                        width: Math.min(parent.width - 64, win.pageWidth)
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.top: parent.top
                         anchors.topMargin: 28
                         winRoot: win
-                        onBackRequested: win.openJournalView()
                         onOpenDateRequested: win.openJournalView()
                     }
                 }
@@ -589,16 +626,8 @@ ApplicationWindow {
                 // Quiet status footer.
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 36
+                    Layout.preferredHeight: win.px(34)
                     color: "transparent"
-
-                    Rectangle {
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        height: 1
-                        color: win.borderSubtle
-                    }
 
                     RowLayout {
                         anchors.fill: parent
@@ -617,7 +646,7 @@ ApplicationWindow {
                                     return qsTr("Save failed")
                                 return qsTr("Ready")
                             }
-                            font.pixelSize: 12
+                            font.pixelSize: win.textCaption
                             color: backend.saveStatus === "error"
                                 ? (theme.colors.red || "#d05050")
                                 : win.textMuted
@@ -625,14 +654,14 @@ ApplicationWindow {
 
                         Label {
                             text: "·"
-                            font.pixelSize: 12
+                            font.pixelSize: win.textCaption
                             color: win.textMuted
                         }
 
                         Label {
                             objectName: "wordCountLabel"
                             text: qsTr("%Ln words", "", backend.wordCount)
-                            font.pixelSize: 12
+                            font.pixelSize: win.textCaption
                             color: win.textMuted
                         }
 
@@ -640,7 +669,7 @@ ApplicationWindow {
 
                         Label {
                             text: qsTr("Ctrl+I Contemplate Icon  ·  F1 Shortcuts")
-                            font.pixelSize: 11
+                            font.pixelSize: win.textCaption
                             color: win.textMuted
                         }
                     }

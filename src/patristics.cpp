@@ -44,13 +44,13 @@ const QVector<SacredIcon> &sacredIcons() {
             QStringLiteral("climacus"),
             QStringLiteral("qrc:/icons/climacus.jpg"),
             QStringLiteral("St. John Climacus"),
-            QStringLiteral("13th c. Novgorod icon · State Russian Museum")
+            QStringLiteral("13th c. Novgorod icon, with St. George and St. Blaise · State Russian Museum")
         },
         {
             QStringLiteral("palamas"),
             QStringLiteral("qrc:/icons/palamas.jpg"),
             QStringLiteral("St. Gregory Palamas"),
-            QStringLiteral("Traditional Byzantine icon of the Teacher of Hesychasm")
+            QStringLiteral("14th c. fresco · Vatopedi Monastery, Mount Athos")
         },
     };
     return icons;

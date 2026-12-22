@@ -1,41 +1,53 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
+// Where to go: the app's views, the month, and earlier days.
 Rectangle {
     id: root
     required property var winRoot
     signal dateSelected(string dateIso)
+    signal viewSelected(string key)
 
-    property bool stateFilterOpen: false
+    property bool searchOpen: false
 
     color: theme.background
 
     function focusSearch() {
+        searchOpen = true
         searchField.forceActiveFocus()
     }
 
-    // Subtle tonal tint over window background so the sidebar separates gently
-    // on both light and dark Omarchy themes.
+    // Closing the search also clears it, so nothing out of sight keeps
+    // hiding days from the list.
+    function closeSearch() {
+        searchField.text = ""
+        backend.setHistoryFilter("all")
+        backend.setStateFilter("")
+        searchOpen = false
+    }
+
+    // Opaque underneath, since in a narrow window this lies over the page.
     Rectangle {
         anchors.fill: parent
         color: root.winRoot.surfaceSidebar
     }
+    MouseArea { anchors.fill: parent }
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 16
-        spacing: 14
+        anchors.margins: root.winRoot.px(16)
+        anchors.bottomMargin: 0
+        spacing: root.winRoot.px(18)
 
-        // Brand row: crisp geometric Orthodox three-bar cross + serif title.
         RowLayout {
             Layout.fillWidth: true
-            spacing: 12
+            Layout.leftMargin: root.winRoot.px(8)
+            spacing: root.winRoot.px(12)
 
             OrthodoxCross {
-                Layout.preferredWidth: 18
-                Layout.preferredHeight: 24
+                Layout.preferredWidth: root.winRoot.px(18)
+                Layout.preferredHeight: root.winRoot.px(24)
                 strokeColor: root.winRoot.goldLeaf
             }
 
@@ -46,443 +58,303 @@ Rectangle {
                 Label {
                     text: qsTr("Nepsis")
                     font.family: root.winRoot.serifFont
-                    font.pixelSize: 18
-                    font.weight: Font.DemiBold
+                    font.pixelSize: root.winRoot.textHeading
                     color: theme.foreground
                 }
                 Label {
-                    text: qsTr("Daily Watchfulness")
-                    font.pixelSize: 11
+                    objectName: "streakLabel"
+                    Layout.maximumWidth: root.width - root.winRoot.px(80)
+                    text: backend.streakDays > 0
+                        ? qsTr("%Ln day streak", "", backend.streakDays)
+                        : qsTr("Daily Watchfulness")
+                    font.pixelSize: root.winRoot.textCaption
                     color: root.winRoot.textMuted
-                }
-            }
-
-            Button {
-                id: todayBtn
-                objectName: "todayButton"
-                visible: !backend.isToday
-                text: qsTr("Today")
-                flat: true
-                focusPolicy: Qt.NoFocus
-                Material.roundedScale: theme.radius
-                implicitHeight: 30
-                onClicked: backend.goToToday()
-                contentItem: Label {
-                    text: todayBtn.text
-                    font.pixelSize: 12
-                    font.weight: Font.Medium
-                    color: theme.accent
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
                 }
             }
         }
 
-        // Calm consistency card (watchfulness streak & total entries).
-        Rectangle {
+        // The app's views.
+        ColumnLayout {
             Layout.fillWidth: true
-            implicitHeight: statsRow.implicitHeight + 20
-            color: root.winRoot.surfaceCard
-            border.color: root.winRoot.borderSubtle
-            border.width: 1
-            radius: theme.radius
-
-            RowLayout {
-                id: statsRow
-                anchors.fill: parent
-                anchors.margins: 12
-                spacing: 10
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-
-                    Label {
-                        objectName: "streakLabel"
-                        Layout.alignment: Qt.AlignHCenter
-                        text: {
-                            void(translator.language)
-                            return Number(backend.streakDays).toLocaleString(Qt.locale(), 'f', 0)
-                        }
-                        font.family: root.winRoot.serifFont
-                        font.pixelSize: 20
-                        font.weight: Font.DemiBold
-                        color: root.winRoot.goldLeaf
-                    }
-                    Label {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: qsTr("%Ln day streak", "", backend.streakDays)
-                        font.pixelSize: 11
-                        color: root.winRoot.textMuted
-                    }
-                }
-
-                Rectangle {
-                    Layout.preferredWidth: 1
-                    Layout.fillHeight: true
-                    Layout.topMargin: 4
-                    Layout.bottomMargin: 4
-                    color: root.winRoot.borderSubtle
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-
-                    Label {
-                        objectName: "totalEntriesLabel"
-                        Layout.alignment: Qt.AlignHCenter
-                        text: {
-                            void(translator.language)
-                            return Number(backend.totalEntries).toLocaleString(Qt.locale(), 'f', 0)
-                        }
-                        font.family: root.winRoot.serifFont
-                        font.pixelSize: 20
-                        font.weight: Font.DemiBold
-                        color: theme.foreground
-                    }
-                    Label {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: qsTr("%Ln reflections", "", backend.totalEntries)
-                        font.pixelSize: 11
-                        color: root.winRoot.textMuted
-                    }
-                }
-            }
-        }
-
-        // Collapsible mini monthly calendar.
-        MiniCalendar {
-            id: miniCal
-            objectName: "miniCalendar"
-            Layout.fillWidth: true
-            winRoot: root.winRoot
-            onDatePicked: function(iso) { root.dateSelected(iso) }
-        }
-
-        // Search box.
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 36
-            color: root.winRoot.surfaceInput
-            border.color: searchField.activeFocus ? theme.accent : root.winRoot.borderSubtle
-            border.width: 1
-            radius: theme.radius
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 10
-                anchors.rightMargin: 8
-                spacing: 6
-
-                TextInput {
-                    id: searchField
-                    objectName: "searchField"
-                    Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignVCenter
-                    color: theme.foreground
-                    selectionColor: theme.accent
-                    selectedTextColor: theme.accentForeground
-                    font.pixelSize: 13
-                    clip: true
-                    onTextChanged: backend.setSearchQuery(text)
-                    Keys.onEscapePressed: {
-                        text = ""
-                        focus = false
-                    }
-
-                    Label {
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.left: parent.left
-                        visible: searchField.text.length === 0
-                        text: qsTr("Search reflections…")
-                        font.pixelSize: 13
-                        color: root.winRoot.textMuted
-                    }
-                }
-
-                Label {
-                    visible: searchField.text.length > 0
-                    text: "✕"
-                    font.pixelSize: 11
-                    color: root.winRoot.textMuted
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: searchField.text = ""
-                    }
-                }
-            }
-        }
-
-        // Filter pills: All / Morning / Evening / Reflection.
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 4
+            spacing: 0
 
             Repeater {
                 model: [
-                    { key: "all", label: qsTr("All") },
-                    { key: "morning", label: qsTr("Morning") },
-                    { key: "evening", label: qsTr("Evening") },
-                    { key: "reflection", label: qsTr("Notes") }
+                    { key: "journal", objName: "navJournal", label: qsTr("Journal"), keys: "Esc" },
+                    { key: "intercessions", objName: "navIntercessions", label: qsTr("Intercessions"), keys: "Ctrl+P" },
+                    { key: "confession", objName: "navConfession", label: qsTr("Confession"), keys: "Ctrl+K" },
+                    { key: "patterns", objName: "navPatterns", label: qsTr("Patterns"), keys: "Ctrl+M" },
+                    { key: "settings", objName: "navSettings", label: qsTr("Rule"), keys: "Ctrl+," }
                 ]
 
-                delegate: Rectangle {
+                delegate: Item {
+                    id: navItem
                     required property var modelData
-                    readonly property bool active: backend.historyFilter === modelData.key
+                    readonly property bool active: root.winRoot.activeView === modelData.key
+                    objectName: modelData.objName
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 26
-                    radius: Math.min(4, theme.radius)
-                    color: active ? root.winRoot.goldSoft : "transparent"
-                    border.color: active ? Qt.alpha(root.winRoot.goldLeaf, 0.45) : root.winRoot.borderSubtle
-                    border.width: 1
+                    implicitHeight: navLabel.implicitHeight + root.winRoot.px(6)
 
-                    Label {
-                        anchors.centerIn: parent
-                        text: modelData.label
-                        font.pixelSize: 10
-                        font.weight: active ? Font.DemiBold : Font.Normal
-                        color: active ? root.winRoot.goldLeaf : root.winRoot.textSecondary
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 2
+                        height: parent.height - root.winRoot.px(8)
+                        visible: navItem.active
+                        color: theme.accent
                     }
 
+                    Label {
+                        id: navLabel
+                        anchors.left: parent.left
+                        anchors.leftMargin: root.winRoot.px(10)
+                        anchors.verticalCenter: parent.verticalCenter
+                        // As wide as its text, so it keeps to the edge in
+                        // either direction.
+                        width: Math.min(implicitWidth, navKeys.visible ? parent.width - navKeys.width - root.winRoot.px(24)
+                                                                       : parent.width - root.winRoot.px(18))
+                        text: navItem.modelData.label
+                        font.family: root.winRoot.serifFont
+                        font.pixelSize: root.winRoot.textWriting
+                        color: navItem.active || navHover.hovered ? theme.foreground : root.winRoot.textSecondary
+                        elide: Text.ElideRight
+                    }
+
+                    // The shortcut, taught where it is needed.
+                    Label {
+                        id: navKeys
+                        anchors.right: parent.right
+                        anchors.rightMargin: root.winRoot.px(8)
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: navHover.hovered && !navItem.active
+                        text: navItem.modelData.keys
+                        font.pixelSize: root.winRoot.textCaption
+                        color: root.winRoot.textMuted
+                    }
+
+                    HoverHandler { id: navHover }
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: backend.setHistoryFilter(modelData.key)
+                        onClicked: root.viewSelected(navItem.modelData.key)
                     }
                 }
             }
         }
 
-        // Compact state-of-the-heart filter toggle + pills.
-        RowLayout {
+        MiniCalendar {
+            objectName: "miniCalendar"
             Layout.fillWidth: true
-            spacing: 6
-
-            Label {
-                text: backend.stateFilter.length > 0
-                    ? qsTr("Heart: %1").arg(root.winRoot.stateLabel(backend.stateFilter))
-                    : qsTr("Filter by state of heart")
-                font.pixelSize: 11
-                color: backend.stateFilter.length > 0 ? root.winRoot.goldLeaf : root.winRoot.textMuted
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.stateFilterOpen = !root.stateFilterOpen
-                }
-            }
-
-            Item { Layout.fillWidth: true }
-
-            Label {
-                visible: backend.stateFilter.length > 0
-                text: qsTr("Clear")
-                font.pixelSize: 11
-                color: clearStateHover.hovered ? theme.accent : root.winRoot.textMuted
-                HoverHandler { id: clearStateHover }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: backend.setStateFilter("")
-                }
-            }
-
-            Label {
-                text: root.stateFilterOpen ? "▴" : "▾"
-                font.pixelSize: 11
-                color: root.winRoot.textMuted
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: -4
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.stateFilterOpen = !root.stateFilterOpen
-                }
-            }
+            winRoot: root.winRoot
+            // A short window keeps the list of days instead.
+            roomy: root.height >= root.winRoot.px(620) && !root.searchOpen
+            onDatePicked: function(iso) { root.dateSelected(iso) }
         }
 
-        Flow {
-            Layout.fillWidth: true
-            spacing: 5
-            visible: root.stateFilterOpen
-
-            Repeater {
-                model: ["peaceful", "grateful", "watchful", "hopeful", "distracted", "restless", "heavy"]
-
-                delegate: Rectangle {
-                    required property string modelData
-                    readonly property bool active: backend.stateFilter === modelData
-                    implicitWidth: sfLbl.implicitWidth + 14
-                    implicitHeight: 22
-                    radius: Math.min(4, theme.radius)
-                    color: active ? theme.accent : "transparent"
-                    border.color: active ? theme.accent : root.winRoot.borderSubtle
-                    border.width: 1
-
-                    Label {
-                        id: sfLbl
-                        anchors.centerIn: parent
-                        text: root.winRoot.stateLabel(modelData)
-                        font.pixelSize: 10
-                        color: active ? theme.accentForeground : root.winRoot.textSecondary
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: backend.setStateFilter(active ? "" : modelData)
-                    }
-                }
-            }
-        }
-
-        // Timeline of journal days.
-        Item {
+        ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            spacing: root.winRoot.px(8)
 
-            ListView {
-                id: historyList
-                objectName: "historyList"
-                anchors.fill: parent
-                clip: true
-                spacing: 6
-                model: backend.entries
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: root.winRoot.px(10)
+                Layout.rightMargin: root.winRoot.px(8)
 
-                delegate: Rectangle {
-                    required property var modelData
-                    readonly property bool selected: modelData.dateIso === backend.currentDateIso
-                    width: ListView.view.width
-                    height: 64
-                    radius: theme.radius
-                    color: selected
-                        ? Qt.alpha(theme.accent, theme.light ? 0.14 : 0.20)
-                        : (rowHover.hovered ? Qt.alpha(theme.foreground, 0.045) : "transparent")
-                    border.color: selected ? Qt.alpha(theme.accent, 0.55) : "transparent"
-                    border.width: 1
+                Label {
+                    text: qsTr("Earlier days")
+                    font.pixelSize: root.winRoot.px(12)
+                    color: root.winRoot.textMuted
+                }
+                Item { Layout.fillWidth: true }
+                TextLink {
+                    objectName: "searchToggle"
+                    winRoot: root.winRoot
+                    font.pixelSize: root.winRoot.px(12)
+                    text: root.searchOpen ? qsTr("Close") : qsTr("Search")
+                    onClicked: root.searchOpen ? root.closeSearch() : root.focusSearch()
+                    ToolTip.visible: searchHover.hovered && !root.searchOpen
+                    ToolTip.text: "Ctrl+F"
+                    HoverHandler { id: searchHover }
+                }
+            }
 
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        spacing: 10
+            // Search and filters, out of the way until asked for.
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: root.winRoot.px(10)
+                Layout.rightMargin: root.winRoot.px(8)
+                Layout.bottomMargin: root.winRoot.px(6)
+                visible: root.searchOpen
+                spacing: root.winRoot.px(10)
 
-                        // Miniature framed real icon thumbnail from that day.
-                        Rectangle {
-                            Layout.preferredWidth: 34
-                            Layout.preferredHeight: 44
-                            radius: Math.min(2, theme.radius)
-                            color: theme.background
-                            border.color: Qt.alpha(root.winRoot.goldLeaf, 0.45)
-                            border.width: 1
-                            clip: true
+                Item {
+                    Layout.fillWidth: true
+                    implicitHeight: searchField.implicitHeight + root.winRoot.px(12)
 
-                            Image {
-                                anchors.fill: parent
-                                anchors.margins: 2
-                                source: modelData.iconPath
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: false
-                                mipmap: true
-                                smooth: true
-                            }
+                    TextInput {
+                        id: searchField
+                        objectName: "searchField"
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: theme.foreground
+                        selectionColor: theme.accent
+                        selectedTextColor: theme.accentForeground
+                        font.pixelSize: root.winRoot.textUi
+                        clip: true
+                        onTextChanged: backend.setSearchQuery(text)
+                        Keys.onEscapePressed: root.closeSearch()
+
+                        Label {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left
+                            visible: searchField.text.length === 0
+                            text: qsTr("Search reflections…")
+                            font.pixelSize: root.winRoot.textUi
+                            color: root.winRoot.textMuted
                         }
+                    }
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: 1
+                        color: searchField.activeFocus ? theme.accent : root.winRoot.borderStrong
+                    }
+                }
+
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: root.winRoot.px(5)
+
+                    Repeater {
+                        model: [
+                            { key: "all", label: qsTr("All") },
+                            { key: "morning", label: qsTr("Morning") },
+                            { key: "evening", label: qsTr("Evening") },
+                            { key: "reflection", label: qsTr("Notes") }
+                        ]
+                        delegate: Pill {
+                            winRoot: root.winRoot
+                            small: true
+                            required property var modelData
+                            label: modelData.label
+                            active: backend.historyFilter === modelData.key
+                            onClicked: backend.setHistoryFilter(modelData.key)
+                        }
+                    }
+                }
+
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: root.winRoot.px(5)
+
+                    Repeater {
+                        model: ["peaceful", "grateful", "watchful", "hopeful", "distracted", "restless", "heavy"]
+                        delegate: Pill {
+                            winRoot: root.winRoot
+                            small: true
+                            required property string modelData
+                            label: root.winRoot.stateLabel(modelData)
+                            active: backend.stateFilter === modelData
+                            onClicked: backend.setStateFilter(active ? "" : modelData)
+                        }
+                    }
+                }
+            }
+
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+
+                ListView {
+                    id: historyList
+                    objectName: "historyList"
+                    anchors.fill: parent
+                    clip: true
+                    spacing: 2
+                    bottomMargin: root.winRoot.px(16)
+                    model: backend.entries
+
+                    delegate: Rectangle {
+                        id: day
+                        required property var modelData
+                        readonly property bool selected: root.winRoot.activeView === "journal"
+                                                         && modelData.dateIso === backend.currentDateIso
+                        width: ListView.view.width
+                        height: dayText.implicitHeight + root.winRoot.px(12)
+                        radius: Math.min(4, theme.radius)
+                        color: selected ? Qt.alpha(theme.accent, theme.light ? 0.14 : 0.20)
+                                        : (rowHover.hovered ? Qt.alpha(theme.foreground, 0.05) : "transparent")
 
                         ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 3
+                            id: dayText
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.leftMargin: root.winRoot.px(10)
+                            anchors.rightMargin: root.winRoot.px(8)
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 0
 
-                            RowLayout {
+                            Label {
                                 Layout.fillWidth: true
-                                spacing: 6
-
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: modelData.isToday
-                                        ? qsTr("%1 · Today").arg(root.winRoot.formatShortDate(modelData.date))
-                                        : root.winRoot.formatShortDate(modelData.date)
-                                    font.pixelSize: 13
-                                    font.weight: selected ? Font.DemiBold : Font.Medium
-                                    color: theme.foreground
-                                    elide: Text.ElideRight
-                                }
-
-                                // Completion dots for Morning, Evening, and Reflection.
-                                Rectangle {
-                                    Layout.preferredWidth: 6
-                                    Layout.preferredHeight: 6
-                                    radius: 3
-                                    visible: modelData.hasMorning
-                                    color: root.winRoot.goldLeaf
-                                }
-                                Rectangle {
-                                    Layout.preferredWidth: 6
-                                    Layout.preferredHeight: 6
-                                    radius: 3
-                                    visible: modelData.hasEvening
-                                    color: theme.accent
-                                }
-                                Rectangle {
-                                    Layout.preferredWidth: 5
-                                    Layout.preferredHeight: 5
-                                    radius: 2.5
-                                    visible: modelData.hasReflection
-                                    color: root.winRoot.textSecondary
-                                }
+                                text: day.modelData.isToday
+                                    ? qsTr("%1 · Today").arg(root.winRoot.formatShortDate(day.modelData.date))
+                                    : root.winRoot.formatShortDate(day.modelData.date)
+                                font.family: root.winRoot.serifFont
+                                font.pixelSize: root.winRoot.px(16)
+                                color: theme.foreground
+                                elide: Text.ElideRight
                             }
 
                             Label {
                                 Layout.fillWidth: true
                                 text: {
-                                    if (modelData.excerpt && modelData.excerpt.length > 0)
-                                        return modelData.excerpt
-                                    if (modelData.states && modelData.states.length > 0) {
+                                    if (day.modelData.excerpt && day.modelData.excerpt.length > 0)
+                                        return day.modelData.excerpt
+                                    if (day.modelData.states && day.modelData.states.length > 0) {
                                         const names = []
-                                        for (let i = 0; i < modelData.states.length; ++i)
-                                            names.push(root.winRoot.stateLabel(modelData.states[i]))
+                                        for (let i = 0; i < day.modelData.states.length; ++i)
+                                            names.push(root.winRoot.stateLabel(day.modelData.states[i]))
                                         return names.join(" · ")
                                     }
                                     return qsTr("Recorded reflection")
                                 }
-                                font.pixelSize: 12
-                                color: root.winRoot.textMuted
+                                font.pixelSize: root.winRoot.px(12)
+                                color: day.selected ? root.winRoot.textSecondary : root.winRoot.textMuted
                                 elide: Text.ElideRight
                             }
                         }
-                    }
 
-                    HoverHandler { id: rowHover }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            backend.selectDate(modelData.dateIso)
-                            root.dateSelected(modelData.dateIso)
+                        HoverHandler { id: rowHover }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                backend.selectDate(day.modelData.dateIso)
+                                root.dateSelected(day.modelData.dateIso)
+                            }
                         }
                     }
                 }
-            }
 
-            // Thoughtful empty state message, never a blank pane.
-            ColumnLayout {
-                anchors.centerIn: parent
-                width: parent.width - 24
-                spacing: 6
-                visible: historyList.count === 0
-
-                OrthodoxCross {
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.preferredWidth: 20
-                    Layout.preferredHeight: 26
-                    strokeColor: Qt.alpha(root.winRoot.goldLeaf, 0.55)
-                }
                 Label {
-                    Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: root.winRoot.px(10)
+                    anchors.rightMargin: root.winRoot.px(8)
+                    visible: historyList.count === 0
                     wrapMode: Text.Wrap
-                    text: backend.searchQuery.length > 0
+                    // A filter can empty the list as well as a search.
+                    text: root.searchOpen
                         ? qsTr("No reflections match your search.")
                         : qsTr("Your past days of watchfulness will appear here.")
-                    font.pixelSize: 12
+                    font.family: root.winRoot.serifFont
+                    font.pixelSize: root.winRoot.px(16)
+                    font.italic: true
                     color: root.winRoot.textMuted
                 }
             }

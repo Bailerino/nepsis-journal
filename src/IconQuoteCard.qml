@@ -1,162 +1,117 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
-Rectangle {
+// The icon corner: the day's icon, its place in the Church year, and a saying.
+// Compact while the user writes: a small icon and one line of the saying.
+Item {
     id: root
     required property var winRoot
+    property bool compact: false
     signal contemplateRequested()
 
-    color: root.winRoot.surfaceCard
-    border.color: root.winRoot.borderSubtle
-    border.width: 1
-    radius: theme.radius
-    implicitHeight: cardRow.implicitHeight + 40
+    readonly property int iconWidth: compact ? winRoot.px(34) : winRoot.px(116)
+    readonly property int iconHeight: compact ? winRoot.px(44) : winRoot.px(150)
 
-    RowLayout {
-        id: cardRow
-        anchors.fill: parent
-        anchors.margins: 20
-        spacing: 22
+    implicitHeight: Math.max(iconHeight, saying.implicitHeight)
+    clip: true
 
-        // Kovcheg-inspired double-hairline frame around the real historical icon.
-        Rectangle {
-            id: iconFrame
-            objectName: "iconFrame"
-            Layout.preferredWidth: 132
-            Layout.preferredHeight: 168
-            Layout.alignment: Qt.AlignTop
-            color: theme.background
-            border.color: Qt.alpha(root.winRoot.goldLeaf, iconHover.hovered ? 0.90 : 0.55)
-            border.width: 1
-            radius: Math.min(4, theme.radius)
+    Behavior on implicitHeight { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
-            // Recessed inner mat border (kovcheg).
-            Rectangle {
-                anchors.fill: parent
-                anchors.margins: 5
-                color: theme.background
-                border.color: Qt.alpha(root.winRoot.goldLeaf, 0.30)
-                border.width: 1
-                clip: true
+    // The real icon in a single gold line, its panel edge trimmed away.
+    Rectangle {
+        id: iconFrame
+        objectName: "iconFrame"
+        anchors.left: parent.left
+        anchors.top: parent.top
+        width: root.iconWidth
+        height: root.iconHeight
+        color: "transparent"
+        border.color: Qt.alpha(root.winRoot.goldLeaf, iconHover.hovered ? 1.0 : 0.6)
+        border.width: 1
 
-                Image {
-                    id: iconImage
-                    objectName: "dailyIconImage"
-                    anchors.fill: parent
-                    anchors.margins: 2
-                    source: backend.iconPath
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: false
-                    mipmap: true
-                    smooth: true
-                }
+        Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+
+        Item {
+            anchors.fill: parent
+            anchors.margins: root.compact ? 2 : 4
+            clip: true
+
+            Image {
+                objectName: "dailyIconImage"
+                anchors.centerIn: parent
+                width: parent.width * 1.08
+                height: parent.height * 1.08
+                source: backend.iconPath
+                fillMode: Image.PreserveAspectCrop
+                // A tall icon loses its foot, never the face.
+                verticalAlignment: Image.AlignTop
+                asynchronous: false
+                mipmap: true
+                smooth: true
             }
-
-            HoverHandler { id: iconHover }
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.contemplateRequested()
-            }
-            ToolTip.visible: iconHover.hovered
-            ToolTip.text: qsTr("Contemplate %1 (Ctrl+I)").arg(backend.iconTitle)
         }
 
-        // Patristic saying and attribution column.
-        ColumnLayout {
+        HoverHandler { id: iconHover }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.contemplateRequested()
+        }
+        ToolTip.visible: iconHover.hovered
+        ToolTip.text: qsTr("Contemplate %1 (Ctrl+I)").arg(backend.iconTitle)
+    }
+
+    ColumnLayout {
+        id: saying
+        anchors.left: iconFrame.right
+        anchors.leftMargin: root.winRoot.px(root.compact ? 14 : 24)
+        anchors.right: parent.right
+        y: Math.max(0, (root.height - implicitHeight) / 2)
+        spacing: root.winRoot.px(8)
+
+        Label {
+            objectName: "liturgicalSummaryLabel"
             Layout.fillWidth: true
-            Layout.alignment: Qt.AlignVCenter
-            spacing: 12
+            visible: !root.compact && backend.liturgicalSummary.length > 0
+            text: backend.liturgicalSummary
+            font.pixelSize: root.winRoot.textUi
+            color: root.winRoot.goldLeaf
+            wrapMode: Text.Wrap
+        }
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
+        Label {
+            objectName: "quoteTextLabel"
+            Layout.fillWidth: true
+            text: qsTr("“%1”").arg(backend.quoteText)
+            font.family: root.winRoot.serifFont
+            font.pixelSize: root.compact || saying.width < root.winRoot.px(360)
+                ? root.winRoot.textWriting : root.winRoot.textHeading
+            font.italic: root.compact
+            lineHeight: root.compact ? 1.0 : 1.12
+            wrapMode: root.compact ? Text.NoWrap : Text.Wrap
+            elide: root.compact ? Text.ElideRight : Text.ElideNone
+            color: root.compact ? root.winRoot.textMuted : theme.foreground
+        }
 
-                Label {
-                    text: qsTr("DAILY SAYING")
-                    font.pixelSize: 10
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: 1.4
-                    color: root.winRoot.goldLeaf
-                }
-
-                Label {
-                    text: "·"
-                    font.pixelSize: 11
-                    color: root.winRoot.textMuted
-                }
-
-                Label {
-                    Layout.fillWidth: true
-                    text: backend.iconTitle
-                    font.pixelSize: 11
-                    color: root.winRoot.textMuted
-                    elide: Text.ElideRight
-                }
-
-                Rectangle {
-                    objectName: "calendarStylePill"
-                    implicitWidth: calStyleLbl.implicitWidth + 12
-                    implicitHeight: 20
-                    radius: Math.min(4, theme.radius)
-                    color: calHover.hovered ? root.winRoot.goldSoft : "transparent"
-                    border.color: root.winRoot.borderSubtle
-                    border.width: 1
-
-                    Label {
-                        id: calStyleLbl
-                        anchors.centerIn: parent
-                        text: backend.calendarStyle === "julian" ? qsTr("Old Cal") : qsTr("New Cal")
-                        font.pixelSize: 10
-                        color: calHover.hovered ? root.winRoot.goldLeaf : root.winRoot.textMuted
-                    }
-
-                    HoverHandler { id: calHover }
-                    ToolTip.visible: calHover.hovered
-                    ToolTip.text: qsTr("Switch Orthodox calendar (Revised Julian / Old Calendar)")
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: backend.toggleCalendarStyle()
-                    }
-                }
-            }
-
-            // Subtle Orthodox liturgical season / feast / fasting indicator.
-            Label {
-                objectName: "liturgicalSummaryLabel"
-                Layout.fillWidth: true
-                visible: backend.liturgicalSummary.length > 0
-                text: backend.liturgicalSummary
-                font.pixelSize: 12
-                font.weight: Font.Medium
-                color: root.winRoot.goldLeaf
-                elide: Text.ElideRight
-            }
-
-            Label {
-                objectName: "quoteTextLabel"
-                Layout.fillWidth: true
-                text: qsTr("“%1”").arg(backend.quoteText)
-                font.family: root.winRoot.serifFont
-                font.pixelSize: 18
-                lineHeight: 1.48
-                wrapMode: Text.Wrap
-                color: theme.foreground
-            }
+        // The link drops below the attribution when there is no room beside it.
+        GridLayout {
+            Layout.fillWidth: true
+            visible: !root.compact
+            columns: saying.width < root.winRoot.px(360) ? 1 : 2
+            columnSpacing: root.winRoot.px(16)
+            rowSpacing: root.winRoot.px(8)
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 2
+                spacing: 0
 
                 Label {
                     objectName: "quoteAuthorLabel"
                     Layout.fillWidth: true
                     text: qsTr("— %1").arg(backend.quoteAuthor)
-                    font.pixelSize: 13
-                    font.weight: Font.DemiBold
+                    font.pixelSize: root.winRoot.textUi
                     color: root.winRoot.textSecondary
                     elide: Text.ElideRight
                 }
@@ -164,55 +119,20 @@ Rectangle {
                 Label {
                     Layout.fillWidth: true
                     text: backend.quoteSource
-                    font.pixelSize: 11
+                    font.family: root.winRoot.serifFont
+                    font.pixelSize: root.winRoot.px(15)
                     font.italic: true
                     color: root.winRoot.textMuted
                     elide: Text.ElideRight
                 }
             }
 
-            // Quiet action links below attribution.
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: 4
-                spacing: 16
-
-                Label {
-                    text: qsTr("Contemplate icon")
-                    font.pixelSize: 12
-                    font.weight: Font.Medium
-                    color: viewHover.hovered ? root.winRoot.goldLeaf : root.winRoot.textMuted
-
-                    HoverHandler { id: viewHover }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.contemplateRequested()
-                    }
-                }
-
-                Label {
-                    text: "·"
-                    font.pixelSize: 12
-                    color: root.winRoot.textMuted
-                }
-
-                Label {
-                    objectName: "cycleQuoteLink"
-                    text: qsTr("Another saying")
-                    font.pixelSize: 12
-                    font.weight: Font.Medium
-                    color: nextHover.hovered ? theme.accent : root.winRoot.textMuted
-
-                    HoverHandler { id: nextHover }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: backend.cycleQuote()
-                    }
-                }
-
-                Item { Layout.fillWidth: true }
+            TextLink {
+                objectName: "cycleQuoteLink"
+                Layout.alignment: Qt.AlignBottom
+                winRoot: root.winRoot
+                text: qsTr("Another saying")
+                onClicked: backend.cycleQuote()
             }
         }
     }

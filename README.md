@@ -6,17 +6,21 @@
 
 ## What it does
 
-- **Daily Iconography, Liturgical Rhythm & Patristic Sayings**: Pairs 36 curated sayings from the Desert Fathers, Philokalia, St. John Chrysostom, St. Basil the Great, St. Isaac the Syrian, St. John Climacus, St. Seraphim of Sarov, St. Silouan, St. Paisios, and more with 8 authentic public-domain historical Orthodox icons. Includes a 100% offline Orthodox liturgical calendar (Pascha Computus, Great Feasts, fasting seasons, and Revised Julian / Old Calendar toggle) that subtly pairs seasonal icons and sayings. Press `Ctrl+I` (or click the icon) for a quiet full-view contemplation lightbox.
+- **Daily Iconography, Liturgical Rhythm & Patristic Sayings**: Pairs 36 curated sayings from the Desert Fathers, Philokalia, St. John Chrysostom, St. Basil the Great, St. Isaac the Syrian, St. John Climacus, St. Seraphim of Sarov, St. Silouan, St. Paisios, and more with 8 authentic public-domain historical Orthodox icons. Includes a 100% offline Orthodox liturgical calendar (Pascha Computus, Great Feasts, fasting seasons, and Revised Julian / Old Calendar toggle) that subtly pairs seasonal icons and sayings. Press `Ctrl+I` (or click the icon) to contemplate it alone, filling the window; `Space` brings the next icon and `Esc` returns to the page.
 - **Morning & Evening Check-ins**:
   - **Morning**: Inner-state check-in (*Peaceful, Grateful, Watchful, Hopeful, Distracted, Restless, Heavy*) plus guided reflections on *Gratitude*, *Watchfulness (Nepsis)*, and *Service & Intention*.
   - **Evening**: Evening inner-state check-in plus *Thanksgiving*, *Examination of Conscience*, and *Entrusting to God*.
   - **Reflection**: Rotating Patristic reflection prompt and open writing space (supports Markdown subheadings safely).
 - **Intercessions** (`Ctrl+P`): A quiet, persistent prayer list for *The Living*, *Those in Need*, and *The Departed*, stored cleanly as plain Markdown in `~/.local/share/nepsis/intercessions.md`.
-- **Confession Preparation** (`Ctrl+K`): Gathers your Evening *Examination of Conscience* entries and recurring *States of the Heart* since your last marked confession, alongside a private scratchpad (`confession-prep.md`) and one-click summary copy—never deleting daily entries.
-- **Mini Month Calendar, Filters & "Looking Back" Patterns** (`Ctrl+M`): Collapsible monthly calendar in the sidebar, *Notes* and *State of the Heart* filters, and a calm reflection view showing state distributions, Morning → Evening settling shifts, and *"On This Day"* memories.
+- **Confession Preparation** (`Ctrl+K`): Gathers your Evening *Examination of Conscience* entries and recurring *States of the Heart* since your last marked confession, alongside a private scratchpad (`confession-prep.md`) and one-click summary copy—never deleting daily entries. Past examinations stay folded until you choose *Show*.
+- **Mini Month Calendar, Filters & "Looking Back" Patterns** (`Ctrl+M`): Collapsible monthly calendar in the sidebar with great feasts in gold, search with *Notes* and *State of the Heart* filters, and a calm reflection view showing state distributions, Morning → Evening settling shifts, and *"On This Day"* memories.
 - **Personal Rule & Settings** (`Ctrl+,`): Customize any of the Morning/Evening prompt questions, add personal sayings (`custom-quotes.md`) rotated alongside the Church Fathers, switch calendars, and optionally enable gentle Morning/Evening desktop reminders via `systemd --user` timers.
 - **Plain Markdown Storage & External Sync**: Entries are saved atomically (`QSaveFile`) to `~/.local/share/nepsis/entries/YYYY-MM-DD.md` (override with `NEPSIS_DATA_DIR`), preserve unknown YAML frontmatter, roll over cleanly at midnight, and watch for external sync edits (Syncthing/Git) without clobbering active typing.
 - **Native Omarchy Integration**: Follows your desktop theme (dark/light colors, accent, Hyprland corner rounding) and language live, with full right-to-left mirroring support.
+
+| Contemplating the icon | Intercessions, in a light theme |
+| --- | --- |
+| ![An icon filling the window](docs/screenshot-icon.png) | ![Intercessions in a light theme](docs/screenshot-light.png) |
 
 ## Keyboard Shortcuts
 
@@ -26,15 +30,16 @@
 | `Alt+Left` / `Alt+Right` | Previous or next day |
 | `Ctrl+T` | Return to today |
 | `Ctrl+I` | Contemplate the daily icon |
+| `Space` | Next icon, while contemplating |
 | `Ctrl+R` | Show another Patristic saying |
 | `Ctrl+P` | Intercessions |
 | `Ctrl+K` | Confession preparation |
 | `Ctrl+M` | Looking Back patterns |
 | `Ctrl+,` | Personal rule & settings |
-| `Ctrl+B` | Toggle the history sidebar |
+| `Ctrl+B` | Toggle the sidebar (a drawer in narrow windows) |
 | `Ctrl+F` | Search past reflections |
 | `Ctrl+S` | Save immediately |
-| `Esc` | Return to daily journal from secondary views |
+| `Esc` | Stop writing, or return to the daily journal from another view |
 | `F1` or `Ctrl+?` | Show or hide shortcuts |
 | `Ctrl+Q` | Save and quit |
 
@@ -55,9 +60,13 @@ nepsis ~/.local/share/nepsis/entries/2026-12-21.md
 cmake --install build --prefix ~/.local
 ```
 
+## Typeface
+
+Headings and journal text are set in [EB Garamond](https://github.com/octaviopardo/EBGaramond12), bundled under the SIL Open Font License 1.1 (`src/fonts/OFL.txt`).
+
 ## Historical Iconography Sources
 
-All icons bundled in Nepsis are authentic public-domain photographs/scans of historical Orthodox icons and Byzantine mosaics from Wikimedia Commons:
+All icons bundled in Nepsis are authentic public-domain photographs/scans of historical Orthodox icons, mosaics, and frescoes from Wikimedia Commons:
 
 - *Christ Pantocrator* — 6th c. encaustic icon, St. Catherine's Monastery, Mount Sinai
 - *The Holy Trinity* — St. Andrei Rublev, c. 1410, Tretyakov Gallery
@@ -65,5 +74,5 @@ All icons bundled in Nepsis are authentic public-domain photographs/scans of his
 - *The Ladder of Divine Ascent* — 12th c. icon, St. Catherine's Monastery, Mount Sinai
 - *St. John Chrysostom* — 9th–10th c. Byzantine mosaic, Hagia Sophia, Constantinople
 - *St. Basil the Great* — 11th c. Byzantine mosaic, Saint Sophia Cathedral, Kyiv
-- *St. John Climacus* — 13th c. Novgorod icon, State Russian Museum
-- *St. Gregory Palamas* — Traditional Byzantine icon
+- *St. John Climacus* — 13th c. Novgorod icon, with St. George and St. Blaise, State Russian Museum
+- *St. Gregory Palamas* — 14th c. fresco, Chapel of the Holy Anargyroi, Vatopedi Monastery, Mount Athos
