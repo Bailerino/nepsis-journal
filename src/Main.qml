@@ -563,12 +563,11 @@ ApplicationWindow {
                         id: intercessionsView
                         objectName: "intercessionsView"
                         visible: win.activeView === "intercessions"
-                        width: Math.min(parent.width - 48, 700)
+                        width: Math.min(parent.width - 64, win.pageWidth)
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.top: parent.top
                         anchors.topMargin: 28
                         winRoot: win
-                        onBackRequested: win.openJournalView()
                     }
 
                     // Personal Rule & Settings canvas.
@@ -576,12 +575,11 @@ ApplicationWindow {
                         id: settingsView
                         objectName: "settingsView"
                         visible: win.activeView === "settings"
-                        width: Math.min(parent.width - 48, 700)
+                        width: Math.min(parent.width - 64, win.pageWidth)
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.top: parent.top
                         anchors.topMargin: 28
                         winRoot: win
-                        onBackRequested: win.openJournalView()
                     }
 
                     // Confession Preparation canvas.
@@ -589,12 +587,11 @@ ApplicationWindow {
                         id: confessionView
                         objectName: "confessionView"
                         visible: win.activeView === "confession"
-                        width: Math.min(parent.width - 48, 700)
+                        width: Math.min(parent.width - 64, win.pageWidth)
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.top: parent.top
                         anchors.topMargin: 28
                         winRoot: win
-                        onBackRequested: win.openJournalView()
                         onOpenDateRequested: win.openJournalView()
                     }
 
@@ -603,12 +600,11 @@ ApplicationWindow {
                         id: patternsView
                         objectName: "patternsView"
                         visible: win.activeView === "patterns"
-                        width: Math.min(parent.width - 48, 700)
+                        width: Math.min(parent.width - 64, win.pageWidth)
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.top: parent.top
                         anchors.topMargin: 28
                         winRoot: win
-                        onBackRequested: win.openJournalView()
                         onOpenDateRequested: win.openJournalView()
                     }
                 }

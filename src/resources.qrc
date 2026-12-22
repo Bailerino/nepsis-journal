@@ -9,6 +9,11 @@
         <file alias="StateSelector.qml">StateSelector.qml</file>
         <file alias="Eyebrow.qml">Eyebrow.qml</file>
         <file alias="TextLink.qml">TextLink.qml</file>
+        <file alias="Pill.qml">Pill.qml</file>
+        <file alias="LineField.qml">LineField.qml</file>
+        <file alias="PageHeader.qml">PageHeader.qml</file>
+        <file alias="Hairline.qml">Hairline.qml</file>
+        <file alias="RemoveMark.qml">RemoveMark.qml</file>
         <file alias="PromptCard.qml">PromptCard.qml</file>
         <file alias="PromptSection.qml">PromptSection.qml</file>
         <file alias="IntercessionsView.qml">IntercessionsView.qml</file>

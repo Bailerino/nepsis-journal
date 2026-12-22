@@ -27,34 +27,13 @@ ColumnLayout {
         Repeater {
             model: ["peaceful", "grateful", "watchful", "hopeful", "distracted", "restless", "heavy"]
 
-            delegate: Rectangle {
-                id: pill
+            delegate: Pill {
                 required property string modelData
-                readonly property bool active: root.selectedStates.indexOf(modelData) !== -1
                 objectName: "statePill_" + modelData
-                implicitWidth: pillLabel.implicitWidth + root.winRoot.px(22)
-                implicitHeight: pillLabel.implicitHeight + root.winRoot.px(12)
-                radius: Math.min(4, theme.radius)
-                color: active
-                    ? Qt.alpha(theme.accent, 0.22)
-                    : (pillHover.hovered ? Qt.alpha(theme.foreground, 0.06) : "transparent")
-                border.color: active ? theme.accent : root.winRoot.borderSubtle
-                border.width: 1
-
-                Label {
-                    id: pillLabel
-                    anchors.centerIn: parent
-                    text: root.winRoot.stateLabel(pill.modelData)
-                    font.pixelSize: root.winRoot.textUi
-                    color: pill.active ? theme.foreground : root.winRoot.textSecondary
-                }
-
-                HoverHandler { id: pillHover }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.stateToggled(pill.modelData)
-                }
+                winRoot: root.winRoot
+                label: root.winRoot.stateLabel(modelData)
+                active: root.selectedStates.indexOf(modelData) !== -1
+                onClicked: root.stateToggled(modelData)
             }
         }
     }

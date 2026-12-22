@@ -939,6 +939,51 @@ private slots:
         QVERIFY(!search->isVisible());
         QCOMPARE(backend.entries().size(), 1);
 
+        const auto type = [&](const QByteArray &text) {
+            for (const char ch : text)
+                QTest::keyClick(window, ch);
+        };
+
+        // A name and its note go into the commemoration book from the keyboard.
+        QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier);
+        auto *name = item(window->contentItem(), "intercessionName_departed");
+        auto *note = item(window->contentItem(), "intercessionNote_departed");
+        QVERIFY(name && note && !note->isVisible());
+        name->forceActiveFocus();
+        type("Nicholas");
+        QVERIFY(note->isVisible());
+        note->forceActiveFocus();
+        type("grandfather");
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(backend.departedList().size(), 1);
+        QCOMPARE(backend.departedList().first().toMap().value("note").toString(), QString("grandfather"));
+        QVERIFY(item(window->contentItem(), "commemoration_departed_0"));
+
+        // Past examinations stay folded until asked for, and fold on leaving.
+        QTest::keyClick(window, Qt::Key_K, Qt::ControlModifier);
+        auto *gathered = item(window->contentItem(), "gatheredExaminations");
+        auto *toggle = item(window->contentItem(), "gatheredToggle");
+        QVERIFY(gathered && toggle && !gathered->isVisible());
+        QTest::mouseClick(window, Qt::LeftButton, {}, toggle->mapToScene(QPointF(5, 5)).toPoint());
+        QVERIFY(gathered->isVisible());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTest::keyClick(window, Qt::Key_K, Qt::ControlModifier);
+        QVERIFY(!gathered->isVisible());
+
+        // Resetting the prompts also clears a field the user has typed in.
+        QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);
+        auto *prompt = item(window->contentItem(), "customPrompt_morningGratitude");
+        QVERIFY(prompt);
+        prompt->forceActiveFocus();
+        type("What is good");
+        QTest::keyClick(window, Qt::Key_Return);
+        QVERIFY(backend.hasCustomPrompts());
+        prompt->setFocus(false);
+        window->contentItem()->forceActiveFocus();
+        backend.resetCustomPrompts();
+        QCOMPARE(prompt->property("text").toString(), QString());
+        QTest::keyClick(window, Qt::Key_Escape);
+
         // In the narrowest window every view is still reachable, from a drawer.
         auto *sidebar = item(window->contentItem(), "historySidebar");
         QVERIFY(sidebar && sidebar->isVisible());

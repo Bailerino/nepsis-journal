@@ -34,36 +34,6 @@ Rectangle {
     }
     MouseArea { anchors.fill: parent }
 
-    component FilterPill: Rectangle {
-        id: pill
-        required property string label
-        required property bool active
-        signal clicked()
-
-        implicitWidth: pillLabel.implicitWidth + root.winRoot.px(14)
-        implicitHeight: pillLabel.implicitHeight + root.winRoot.px(8)
-        radius: Math.min(4, theme.radius)
-        color: active ? Qt.alpha(theme.accent, 0.22)
-                      : (pillHover.hovered ? Qt.alpha(theme.foreground, 0.06) : "transparent")
-        border.color: active ? theme.accent : root.winRoot.borderSubtle
-        border.width: 1
-
-        Label {
-            id: pillLabel
-            anchors.centerIn: parent
-            text: pill.label
-            font.pixelSize: root.winRoot.textCaption
-            color: pill.active ? theme.foreground : root.winRoot.textSecondary
-        }
-
-        HoverHandler { id: pillHover }
-        MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: pill.clicked()
-        }
-    }
-
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: root.winRoot.px(16)
@@ -267,7 +237,9 @@ Rectangle {
                             { key: "evening", label: qsTr("Evening") },
                             { key: "reflection", label: qsTr("Notes") }
                         ]
-                        delegate: FilterPill {
+                        delegate: Pill {
+                            winRoot: root.winRoot
+                            small: true
                             required property var modelData
                             label: modelData.label
                             active: backend.historyFilter === modelData.key
@@ -282,7 +254,9 @@ Rectangle {
 
                     Repeater {
                         model: ["peaceful", "grateful", "watchful", "hopeful", "distracted", "restless", "heavy"]
-                        delegate: FilterPill {
+                        delegate: Pill {
+                            winRoot: root.winRoot
+                            small: true
                             required property string modelData
                             label: root.winRoot.stateLabel(modelData)
                             active: backend.stateFilter === modelData
