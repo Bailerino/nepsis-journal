@@ -166,6 +166,41 @@ PatristicQuote quoteForDate(const QDate &date) {
     return list[idx];
 }
 
+PatristicQuote quoteForDate(const QDate &date, const LiturgicalDay &liturgical) {
+    const auto &list = quotes();
+    const qint64 jd = date.isValid() ? date.toJulianDay() : QDate::currentDate().toJulianDay();
+
+    // Pair signature feasts and seasons with matching Patristic quotes & icons.
+    if (liturgical.feastName == QStringLiteral("Sunday of St. Gregory Palamas"))
+        return quoteById(26); // St. Gregory Palamas
+    if (liturgical.feastName == QStringLiteral("Sunday of St. John Climacus"))
+        return quoteById(7); // St. John Climacus + Ladder icon
+    if (liturgical.feastName == QStringLiteral("Holy Pentecost"))
+        return quoteById(25); // St. Dorotheus + Trinity icon
+
+    if (!liturgical.suggestedIconKey.isEmpty()) {
+        QVector<int> matching;
+        for (int i = 0; i < list.size(); ++i) {
+            if (list[i].iconKey == liturgical.suggestedIconKey)
+                matching.append(i);
+        }
+        if (!matching.isEmpty()) {
+            const int pick = matching[static_cast<int>(qAbs(jd) % matching.size())];
+            return list[pick];
+        }
+    }
+
+    // During Great Lent or Holy Week, favor repentance, stillness, and fasting sayings.
+    if (liturgical.seasonName.startsWith(QStringLiteral("Great Lent"))
+        || liturgical.seasonName == QStringLiteral("Holy Week")) {
+        static const QVector<int> lentIds = {1, 7, 8, 9, 17, 19, 20, 21, 27, 29, 31};
+        const int pick = lentIds[static_cast<int>(qAbs(jd) % lentIds.size())];
+        return quoteById(pick);
+    }
+
+    return quoteForDate(date);
+}
+
 PatristicQuote nextQuote(int currentId) {
     const auto &list = quotes();
     if (list.isEmpty())

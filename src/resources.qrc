@@ -2,12 +2,16 @@
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
         <file alias="OrthodoxCross.qml">OrthodoxCross.qml</file>
+        <file alias="MiniCalendar.qml">MiniCalendar.qml</file>
         <file alias="HistorySidebar.qml">HistorySidebar.qml</file>
         <file alias="IconQuoteCard.qml">IconQuoteCard.qml</file>
         <file alias="IconLightbox.qml">IconLightbox.qml</file>
         <file alias="StateSelector.qml">StateSelector.qml</file>
         <file alias="PromptCard.qml">PromptCard.qml</file>
         <file alias="PromptSection.qml">PromptSection.qml</file>
+        <file alias="PomyanikView.qml">PomyanikView.qml</file>
+        <file alias="ConfessionPrepView.qml">ConfessionPrepView.qml</file>
+        <file alias="PatternsView.qml">PatternsView.qml</file>
         <file alias="ShortcutsOverlay.qml">ShortcutsOverlay.qml</file>
         <file alias="nepsis.svg">../share/nepsis.svg</file>
         <file alias="icons/pantocrator.jpg">icons/pantocrator.jpg</file>

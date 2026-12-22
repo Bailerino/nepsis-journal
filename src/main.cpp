@@ -1,5 +1,9 @@
 // nepsis — Orthodox daily journal of watchfulness and reflection.
 
+#include <QCommandLineOption>
+#include <QCommandLineParser>
+#include <QDate>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QKeySequence>
@@ -7,6 +11,7 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QTimer>
 #include <QUrl>
 
@@ -18,13 +23,27 @@
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("nepsis");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion("0.2.0");
 
     // Matches the window to nepsis.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers
     // a run from build/, and needs qt6-svg's icon engine.
     app.setDesktopFileName("nepsis");
     app.setWindowIcon(QIcon::fromTheme("nepsis", QIcon(":/nepsis.svg")));
+
+    QCommandLineParser parser;
+    parser.setApplicationDescription("Nepsis — Orthodox daily journal of watchfulness and reflection");
+    parser.addHelpOption();
+    parser.addVersionOption();
+    QCommandLineOption dateOpt(QStringList{"d", "date"}, "Open journal on a specific date (YYYY-MM-DD).", "date");
+    QCommandLineOption modeOpt(
+        QStringList{"m", "mode"},
+        "Initial mode or view (morning, evening, reflection, pomyanik, confession, patterns).",
+        "mode");
+    parser.addOption(dateOpt);
+    parser.addOption(modeOpt);
+    parser.addPositionalArgument("file", "Optional YYYY-MM-DD.md journal file to open.", "[file]");
+    parser.process(app);
 
     QQuickStyle::setStyle("Material");
 
@@ -34,15 +53,51 @@ int main(int argc, char *argv[]) {
     app.installTranslator(&translator);
 
     Theme theme;
-    const QString customDir = qEnvironmentVariable("NEPSIS_DATA_DIR");
-    Backend backend(customDir.isEmpty() ? JournalStore::defaultDirectory() : customDir);
+    const QString envDir = qEnvironmentVariable("NEPSIS_DATA_DIR");
+    QString storageDir = envDir.isEmpty() ? JournalStore::defaultDirectory() : envDir;
+    QString initialDateIso = parser.value(dateOpt).trimmed();
+
+    // Support `nepsis /path/to/YYYY-MM-DD.md` (matching `Exec=nepsis %f` in nepsis.desktop).
+    const QStringList positional = parser.positionalArguments();
+    if (!positional.isEmpty()) {
+        const QFileInfo info(positional.first());
+        static const QRegularExpression dateFileRe(QStringLiteral("^(\\d{4}-\\d{2}-\\d{2})\\.md$"));
+        const auto match = dateFileRe.match(info.fileName());
+        if (match.hasMatch()) {
+            if (initialDateIso.isEmpty())
+                initialDateIso = match.captured(1);
+            if (envDir.isEmpty() && info.exists())
+                storageDir = info.absolutePath();
+        }
+    }
+
+    Backend backend(storageDir);
+    if (!initialDateIso.isEmpty())
+        backend.selectDate(initialDateIso);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &backend, &Backend::saveNow);
+
+    QString initialView = QStringLiteral("journal");
+    int initialMode = backend.defaultMode();
+    const QString modeArg = parser.value(modeOpt).trimmed().toLower();
+    if (modeArg == QStringLiteral("morning")) {
+        initialMode = 0;
+    } else if (modeArg == QStringLiteral("evening")) {
+        initialMode = 1;
+    } else if (modeArg == QStringLiteral("reflection")) {
+        initialMode = 2;
+    } else if (modeArg == QStringLiteral("pomyanik")
+               || modeArg == QStringLiteral("confession")
+               || modeArg == QStringLiteral("patterns")) {
+        initialView = modeArg;
+    }
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
+    engine.rootContext()->setContextProperty("initialView", initialView);
+    engine.rootContext()->setContextProperty("initialMode", initialMode);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "liturgical.h"
+
 #include <QDate>
 #include <QString>
 #include <QStringList>
@@ -13,6 +15,7 @@ struct JournalEntry {
     QString quoteAuthor;
     QString quoteSource;
     QString iconKey;
+    QStringList extraFrontmatterLines;
 
     QStringList morningStates;
     QStringList eveningStates;
@@ -36,7 +39,8 @@ struct JournalEntry {
     QString excerpt() const;
 
     QString toMarkdown() const;
-    static JournalEntry fromMarkdown(const QDate &date, const QString &markdown);
+    static JournalEntry fromMarkdown(const QDate &date, const QString &markdown,
+                                     CalendarStyle style = CalendarStyle::RevisedJulian);
 };
 
 class JournalStore {
@@ -45,15 +49,17 @@ public:
 
     static QString defaultDirectory();
     QString directory() const { return m_directory; }
+    QString metadataDirectory() const;
     QString filePathForDate(const QDate &date) const;
     bool exists(const QDate &date) const;
 
-    JournalEntry load(const QDate &date) const;
+    JournalEntry load(const QDate &date, CalendarStyle style = CalendarStyle::RevisedJulian) const;
     bool save(const JournalEntry &entry, QString *errorMessage = nullptr) const;
-    QVector<JournalEntry> loadAll() const;
+    QVector<JournalEntry> loadAll(CalendarStyle style = CalendarStyle::RevisedJulian) const;
 
     static int calculateStreak(const QVector<JournalEntry> &entries,
                                const QDate &today = QDate::currentDate());
+    static int calculateLongestStreak(const QVector<JournalEntry> &entries);
 
 private:
     QString m_directory;

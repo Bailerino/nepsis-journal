@@ -1,5 +1,7 @@
 #pragma once
 
+#include "liturgical.h"
+
 #include <QDate>
 #include <QString>
 #include <QStringList>
@@ -29,6 +31,7 @@ SacredIcon nextIcon(const QString &currentKey);
 const QVector<PatristicQuote> &quotes();
 PatristicQuote quoteById(int id);
 PatristicQuote quoteForDate(const QDate &date);
+PatristicQuote quoteForDate(const QDate &date, const LiturgicalDay &liturgical);
 PatristicQuote nextQuote(int currentId);
 
 const QStringList &reflectionPrompts();

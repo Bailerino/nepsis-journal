@@ -5,6 +5,7 @@ Item {
     id: root
     required property var winRoot
     required property int mode
+    signal cursorViewportRequested(var editorItem, var cursorRect)
 
     implicitHeight: stack.implicitHeight
 
@@ -59,6 +60,7 @@ Item {
                     initialText: backend.morningGratitude
                     editorObjectName: "morningGratitudeEditor"
                     onEdited: function(v) { backend.setMorningGratitude(v) }
+                    onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
                 }
 
                 PromptCard {
@@ -71,6 +73,7 @@ Item {
                     initialText: backend.morningWatchfulness
                     editorObjectName: "morningWatchfulnessEditor"
                     onEdited: function(v) { backend.setMorningWatchfulness(v) }
+                    onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
                 }
 
                 PromptCard {
@@ -83,6 +86,7 @@ Item {
                     initialText: backend.morningIntention
                     editorObjectName: "morningIntentionEditor"
                     onEdited: function(v) { backend.setMorningIntention(v) }
+                    onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
                 }
             }
         }
@@ -115,6 +119,7 @@ Item {
                     initialText: backend.eveningThanksgiving
                     editorObjectName: "eveningThanksgivingEditor"
                     onEdited: function(v) { backend.setEveningThanksgiving(v) }
+                    onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
                 }
 
                 PromptCard {
@@ -127,6 +132,7 @@ Item {
                     initialText: backend.eveningExamination
                     editorObjectName: "eveningExaminationEditor"
                     onEdited: function(v) { backend.setEveningExamination(v) }
+                    onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
                 }
 
                 PromptCard {
@@ -139,6 +145,7 @@ Item {
                     initialText: backend.eveningEntrusting
                     editorObjectName: "eveningEntrustingEditor"
                     onEdited: function(v) { backend.setEveningEntrusting(v) }
+                    onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
                 }
             }
         }
@@ -165,6 +172,7 @@ Item {
                     actionLabel: qsTr("New prompt")
                     onActionClicked: backend.cycleReflectionPrompt()
                     onEdited: function(v) { backend.setReflectionBody(v) }
+                    onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
                 }
             }
         }

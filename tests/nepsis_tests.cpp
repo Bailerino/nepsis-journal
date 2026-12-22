@@ -16,7 +16,9 @@
 
 #include "backend.h"
 #include "journalstore.h"
+#include "liturgical.h"
 #include "patristics.h"
+#include "pomyanik.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -277,6 +279,255 @@ private slots:
                  QStringLiteral("2026-12-20"));
     }
 
+    void markdownPreservesReflectionHeadingsAndExtraFrontmatter() {
+        QTemporaryDir dir;
+        JournalStore store(dir.path());
+        const QDate day(2026, 12, 21);
+
+        const QString externalMd = QStringLiteral(
+            "---\n"
+            "date: 2026-12-21\n"
+            "morning_states: [peaceful]\n"
+            "tags: [lent, stillness]\n"
+            "custom_key: preserved\n"
+            "---\n\n"
+            "## Morning\n\n"
+            "### Gratitude\n"
+            "Quiet sunrise.\n\n"
+            "### Watchfulness\n"
+            "### Custom Note\n"
+            "Keep guarding speech.\n\n"
+            "### Intention\n"
+            "Be patient.\n\n"
+            "## Evening\n\n"
+            "### Thanksgiving\n"
+            "### Examination\n"
+            "### Entrusting\n\n"
+            "## Reflection\n\n"
+            "## Notes from Liturgy\n"
+            "First paragraph.\n\n"
+            "### Evening Thought\n"
+            "Second paragraph.\n");
+
+        JournalEntry parsed = JournalEntry::fromMarkdown(day, externalMd);
+        QVERIFY(parsed.reflectionBody.contains(QStringLiteral("## Notes from Liturgy")));
+        QVERIFY(parsed.reflectionBody.contains(QStringLiteral("### Evening Thought")));
+        QVERIFY(parsed.morningWatchfulness.contains(QStringLiteral("### Custom Note")));
+        QVERIFY(parsed.extraFrontmatterLines.contains(QStringLiteral("tags: [lent, stillness]")));
+        QVERIFY(parsed.extraFrontmatterLines.contains(QStringLiteral("custom_key: preserved")));
+
+        QVERIFY(store.save(parsed));
+        const JournalEntry reloaded = store.load(day);
+        QCOMPARE(reloaded.reflectionBody, parsed.reflectionBody);
+        QCOMPARE(reloaded.morningWatchfulness, parsed.morningWatchfulness);
+        QCOMPARE(reloaded.extraFrontmatterLines, parsed.extraFrontmatterLines);
+    }
+
+    void midnightRolloverUpdatesTodayAndStreak() {
+        QTemporaryDir dir;
+        const QDate day1(2026, 12, 20);
+        const QDate day2(2026, 12, 21);
+
+        // Case 1: Clean/empty day advances automatically on rollover.
+        Backend cleanBackend(dir.path(), day1);
+        QCOMPARE(cleanBackend.currentDate(), day1);
+        QVERIFY(cleanBackend.isToday());
+        cleanBackend.refreshToday(day2);
+        QCOMPARE(cleanBackend.currentDate(), day2);
+        QVERIFY(cleanBackend.isToday());
+
+        // Case 2: Active unsaved writing is preserved and isToday updates cleanly.
+        Backend dirtyBackend(dir.path(), day1);
+        dirtyBackend.setMorningGratitude(QStringLiteral("Still writing late at night"));
+        dirtyBackend.refreshToday(day2);
+        QCOMPARE(dirtyBackend.currentDate(), day1);
+        QVERIFY(!dirtyBackend.isToday());
+        QVERIFY(dirtyBackend.canGoNext());
+        QVERIFY(dirtyBackend.saveNow());
+        QCOMPARE(dirtyBackend.streakDays(), 1);
+    }
+
+    void externalFileSyncReloadsCleanAndFlagsDirtyConflict() {
+        QTemporaryDir dir;
+        const QDate today(2026, 12, 21);
+        Backend backend(dir.path(), today);
+        backend.setMorningGratitude(QStringLiteral("Original text"));
+        QVERIFY(backend.saveNow());
+
+        // External edit while clean reloads automatically.
+        JournalStore store(dir.path());
+        JournalEntry external = store.load(today);
+        external.morningGratitude = QStringLiteral("Updated from Syncthing");
+        QVERIFY(store.save(external));
+        QTRY_COMPARE_WITH_TIMEOUT(backend.morningGratitude(), QStringLiteral("Updated from Syncthing"), 3000);
+        QVERIFY(!backend.externalConflict());
+
+        // External edit while user has unsaved edits flags conflict without overwriting.
+        backend.setMorningGratitude(QStringLiteral("Unsaved local edit"));
+        external.morningGratitude = QStringLiteral("Conflicting remote edit");
+        QVERIFY(store.save(external));
+        QTRY_VERIFY_WITH_TIMEOUT(backend.externalConflict(), 3000);
+        QCOMPARE(backend.morningGratitude(), QStringLiteral("Unsaved local edit"));
+
+        backend.reloadFromDisk();
+        QVERIFY(!backend.externalConflict());
+        QCOMPARE(backend.morningGratitude(), QStringLiteral("Conflicting remote edit"));
+    }
+
+    void liturgicalComputusFeastsAndFastingRules() {
+        // Known Orthodox Pascha dates (Gregorian).
+        QCOMPARE(Liturgical::orthodoxPascha(2025), QDate(2025, 4, 20));
+        QCOMPARE(Liturgical::orthodoxPascha(2026), QDate(2026, 4, 12));
+        QCOMPARE(Liturgical::orthodoxPascha(2027), QDate(2027, 5, 2));
+
+        // 2026 Pascha & Bright Week (Fast-Free).
+        const LiturgicalDay pascha2026 = Liturgical::dayInfo(QDate(2026, 4, 12));
+        QCOMPARE(pascha2026.feastName, QStringLiteral("Holy Pascha"));
+        QVERIFY(!pascha2026.isFastDay);
+        QCOMPARE(pascha2026.fastingLevel, QStringLiteral("fast_free"));
+
+        const LiturgicalDay brightWed = Liturgical::dayInfo(QDate(2026, 4, 15));
+        QCOMPARE(brightWed.seasonName, QStringLiteral("Bright Week"));
+        QVERIFY(!brightWed.isFastDay);
+
+        // Great Lent 2026: Clean Monday is Feb 23, Climacus Sunday is March 22 (delta = -21).
+        const LiturgicalDay cleanMon = Liturgical::dayInfo(QDate(2026, 2, 23));
+        QVERIFY(cleanMon.seasonName.startsWith(QStringLiteral("Great Lent")));
+        QVERIFY(cleanMon.isFastDay);
+        QCOMPARE(cleanMon.fastingLevel, QStringLiteral("strict"));
+
+        const LiturgicalDay climacusSun = Liturgical::dayInfo(QDate(2026, 3, 22));
+        QCOMPARE(climacusSun.feastName, QStringLiteral("Sunday of St. John Climacus"));
+        QCOMPARE(climacusSun.suggestedIconKey, QStringLiteral("ladder"));
+        QCOMPARE(Patristics::quoteForDate(QDate(2026, 3, 22), climacusSun).iconKey, QStringLiteral("ladder"));
+
+        // Revised Julian vs Old Calendar Nativity (Dec 25 vs Jan 7).
+        const LiturgicalDay newCalNativity = Liturgical::dayInfo(QDate(2026, 12, 25), CalendarStyle::RevisedJulian);
+        QCOMPARE(newCalNativity.feastName, QStringLiteral("Nativity of Christ"));
+        QVERIFY(!newCalNativity.isFastDay);
+
+        const LiturgicalDay oldCalNativity = Liturgical::dayInfo(QDate(2026, 1, 7), CalendarStyle::OldCalendar);
+        QCOMPARE(oldCalNativity.feastName, QStringLiteral("Nativity of Christ"));
+        QVERIFY(!oldCalNativity.isFastDay);
+    }
+
+    void pomyanikRoundTripAndMutations() {
+        QTemporaryDir dir;
+        const QDate today(2026, 12, 21);
+        Backend backend(dir.path(), today);
+
+        backend.addCommemoration(QStringLiteral("living"), QStringLiteral("Maria"), QStringLiteral("peace and joy"));
+        backend.addCommemoration(QStringLiteral("in_need"), QStringLiteral("David"), QStringLiteral("healing"));
+        backend.addCommemoration(QStringLiteral("departed"), QStringLiteral("Nicholas"), QString());
+        QCOMPARE(backend.totalCommemorations(), 3);
+        QCOMPARE(backend.livingList().size(), 1);
+        QCOMPARE(backend.inNeedList().size(), 1);
+        QCOMPARE(backend.departedList().size(), 1);
+
+        backend.moveCommemoration(QStringLiteral("in_need"), 0, QStringLiteral("living"));
+        QCOMPARE(backend.livingList().size(), 2);
+        QCOMPARE(backend.inNeedList().size(), 0);
+
+        // Reload in a fresh Backend to confirm commemorations.md persisted cleanly.
+        Backend reloaded(dir.path(), today);
+        QCOMPARE(reloaded.totalCommemorations(), 3);
+        QCOMPARE(reloaded.livingList().size(), 2);
+        QCOMPARE(reloaded.departedList().first().toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("Nicholas"));
+
+        reloaded.removeCommemoration(QStringLiteral("living"), 0);
+        QCOMPARE(reloaded.totalCommemorations(), 2);
+    }
+
+    void confessionPrepAggregationAndMarkConfessed() {
+        QTemporaryDir dir;
+        const QDate today(2026, 12, 21);
+        Backend backend(dir.path(), today);
+
+        backend.toggleEveningState(QStringLiteral("restless"));
+        backend.setEveningExamination(QStringLiteral("Spoke impatiently during a busy afternoon."));
+        QVERIFY(backend.saveNow());
+
+        backend.previousDay();
+        backend.toggleMorningState(QStringLiteral("distracted"));
+        backend.toggleEveningState(QStringLiteral("restless"));
+        backend.setMorningWatchfulness(QStringLiteral("Guard against checking news."));
+        backend.setEveningExamination(QStringLiteral("Lost stillness before dinner."));
+        QVERIFY(backend.saveNow());
+
+        backend.goToToday();
+        QCOMPARE(backend.confessionItems().size(), 2);
+        QCOMPARE(backend.confessionStateCounts().first().toMap().value(QStringLiteral("stateKey")).toString(),
+                 QStringLiteral("restless"));
+        QCOMPARE(backend.confessionStateCounts().first().toMap().value(QStringLiteral("count")).toInt(), 2);
+
+        backend.setConfessionNotes(QStringLiteral("Impatience and distraction."));
+        QVERIFY(backend.saveNow());
+        const QString summary = backend.formatConfessionSummary();
+        QVERIFY(summary.contains(QStringLiteral("Impatience and distraction.")));
+        QVERIFY(summary.contains(QStringLiteral("Spoke impatiently")));
+
+        // Marking confessed advances bookmark and clears notes, while preserving daily journal files.
+        backend.markConfessedToday(true);
+        QCOMPARE(backend.lastConfessionDate(), QStringLiteral("2026-12-21"));
+        QVERIFY(backend.confessionNotes().isEmpty());
+        QCOMPARE(backend.confessionItems().size(), 0);
+        QCOMPARE(backend.totalEntries(), 2);
+    }
+
+    void miniCalendarFiltersAndPatternsSummary() {
+        QTemporaryDir dir;
+        const QDate today(2026, 12, 21);
+        Backend backend(dir.path(), today);
+
+        // Today: began restless, ended peaceful, plus a reflection.
+        backend.toggleMorningState(QStringLiteral("restless"));
+        backend.toggleEveningState(QStringLiteral("peaceful"));
+        backend.setReflectionBody(QStringLiteral("Quiet reflection for today."));
+        QVERIFY(backend.saveNow());
+
+        // One month ago: memory checkpoint.
+        backend.selectDate(QStringLiteral("2026-11-21"));
+        backend.toggleMorningState(QStringLiteral("grateful"));
+        backend.setMorningGratitude(QStringLiteral("Grateful for autumn stillness."));
+        QVERIFY(backend.saveNow());
+
+        backend.goToToday();
+
+        // Filter by reflection & state of the heart.
+        backend.setHistoryFilter(QStringLiteral("reflection"));
+        QCOMPARE(backend.entries().size(), 1);
+        backend.setHistoryFilter(QStringLiteral("all"));
+        backend.setStateFilter(QStringLiteral("grateful"));
+        QCOMPARE(backend.entries().size(), 1);
+        backend.setStateFilter(QString());
+        QCOMPARE(backend.entries().size(), 2);
+
+        // Mini calendar returns 42 day cells and marks Dec 21 correctly.
+        const QVariantList cells = backend.calendarMonthDays(2026, 12);
+        QCOMPARE(cells.size(), 42);
+        bool foundToday = false;
+        for (const QVariant &v : cells) {
+            const QVariantMap m = v.toMap();
+            if (m.value(QStringLiteral("dateIso")).toString() == QStringLiteral("2026-12-21")) {
+                foundToday = true;
+                QVERIFY(m.value(QStringLiteral("isToday")).toBool());
+                QVERIFY(m.value(QStringLiteral("hasMorning")).toBool());
+                QVERIFY(m.value(QStringLiteral("hasEvening")).toBool());
+                QVERIFY(m.value(QStringLiteral("hasReflection")).toBool());
+            }
+        }
+        QVERIFY(foundToday);
+
+        // Patterns view: Morning -> Evening settling shift and 1-month memory.
+        backend.setPatternsRange(QStringLiteral("all"));
+        const QVariantMap patterns = backend.patternsData();
+        QCOMPARE(patterns.value(QStringLiteral("daysPracticed")).toInt(), 2);
+        QCOMPARE(patterns.value(QStringLiteral("unsettledDays")).toInt(), 1);
+        QCOMPARE(patterns.value(QStringLiteral("settledByEvening")).toInt(), 1);
+        QCOMPARE(patterns.value(QStringLiteral("memories")).toList().size(), 1);
+    }
+
     void themeFallsBack() {
         QTemporaryDir dir;
         Theme theme(dir.path());
@@ -514,6 +765,16 @@ private slots:
         QTRY_VERIFY(lightbox->property("opened").toBool());
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!lightbox->property("visible").toBool());
+
+        // Switch through secondary sanctuary views (Pomyanik, Confession, Patterns) and back with Esc.
+        QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier);
+        QCOMPARE(window->property("activeView").toString(), QStringLiteral("pomyanik"));
+        QTest::keyClick(window, Qt::Key_K, Qt::ControlModifier);
+        QCOMPARE(window->property("activeView").toString(), QStringLiteral("confession"));
+        QTest::keyClick(window, Qt::Key_M, Qt::ControlModifier);
+        QCOMPARE(window->property("activeView").toString(), QStringLiteral("patterns"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QCOMPARE(window->property("activeView").toString(), QStringLiteral("journal"));
 
         // Open and close keyboard shortcuts overlay via F1 and Escape.
         auto *help = window->findChild<QObject *>("help");

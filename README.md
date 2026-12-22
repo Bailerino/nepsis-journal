@@ -6,12 +6,15 @@
 
 ## What it does
 
-- **Daily Iconography & Patristic Sayings**: Pairs 36 curated sayings from the Desert Fathers, Philokalia, St. John Chrysostom, St. Basil the Great, St. Isaac the Syrian, St. John Climacus, St. Seraphim of Sarov, St. Silouan, St. Paisios, and more with 8 authentic public-domain historical Orthodox icons. Press `Ctrl+I` (or click the icon) for a quiet full-view contemplation lightbox.
+- **Daily Iconography, Liturgical Rhythm & Patristic Sayings**: Pairs 36 curated sayings from the Desert Fathers, Philokalia, St. John Chrysostom, St. Basil the Great, St. Isaac the Syrian, St. John Climacus, St. Seraphim of Sarov, St. Silouan, St. Paisios, and more with 8 authentic public-domain historical Orthodox icons. Includes a 100% offline Orthodox liturgical calendar (Pascha Computus, Great Feasts, fasting seasons, and Revised Julian / Old Calendar toggle) that subtly pairs seasonal icons and sayings. Press `Ctrl+I` (or click the icon) for a quiet full-view contemplation lightbox.
 - **Morning & Evening Check-ins**:
   - **Morning**: Inner-state check-in (*Peaceful, Grateful, Watchful, Hopeful, Distracted, Restless, Heavy*) plus guided reflections on *Gratitude*, *Watchfulness (Nepsis)*, and *Service & Intention*.
   - **Evening**: Evening inner-state check-in plus *Thanksgiving*, *Examination of Conscience*, and *Entrusting to God*.
-  - **Reflection**: Rotating Patristic reflection prompt and open writing space.
-- **Plain Markdown Storage**: Entries are saved atomically (`QSaveFile`) to `~/.local/share/nepsis/entries/YYYY-MM-DD.md` (override with `NEPSIS_DATA_DIR`), keeping your journal portable, human-readable, and easy to back up.
+  - **Reflection**: Rotating Patristic reflection prompt and open writing space (supports Markdown subheadings safely).
+- **Commemoration Book (*Pomyanik*)** (`Ctrl+P`): A quiet, persistent prayer list for *The Living*, *Those in Need*, and *The Departed*, stored cleanly as plain Markdown in `~/.local/share/nepsis/commemorations.md`.
+- **Confession Preparation** (`Ctrl+K`): Gathers your Evening *Examination of Conscience* entries and recurring *States of the Heart* since your last marked confession, alongside a private scratchpad (`confession-prep.md`) and one-click summary copy—never deleting daily entries.
+- **Mini Month Calendar, Filters & "Looking Back" Patterns** (`Ctrl+M`): Collapsible monthly calendar in the sidebar, *Notes* and *State of the Heart* filters, and a calm reflection view showing state distributions, Morning → Evening settling shifts, and *"On This Day"* memories.
+- **Plain Markdown Storage & External Sync**: Entries are saved atomically (`QSaveFile`) to `~/.local/share/nepsis/entries/YYYY-MM-DD.md` (override with `NEPSIS_DATA_DIR`), preserve unknown YAML frontmatter, roll over cleanly at midnight, and watch for external sync edits (Syncthing/Git) without clobbering active typing.
 - **Native Omarchy Integration**: Follows your desktop theme (dark/light colors, accent, Hyprland corner rounding) and language live, with full right-to-left mirroring support.
 
 ## Keyboard Shortcuts
@@ -23,11 +26,23 @@
 | `Ctrl+T` | Return to today |
 | `Ctrl+I` | Contemplate the daily icon |
 | `Ctrl+R` | Show another Patristic saying |
+| `Ctrl+P` | Commemoration book (*Pomyanik*) |
+| `Ctrl+K` | Confession preparation |
+| `Ctrl+M` | Looking Back patterns |
 | `Ctrl+B` | Toggle the history sidebar |
 | `Ctrl+F` | Search past reflections |
 | `Ctrl+S` | Save immediately |
+| `Esc` | Return to daily journal from secondary views |
 | `F1` or `Ctrl+?` | Show or hide shortcuts |
 | `Ctrl+Q` | Save and quit |
+
+## CLI Options
+
+```bash
+nepsis --date 2026-12-20 --mode evening
+nepsis --mode pomyanik
+nepsis ~/.local/share/nepsis/entries/2026-12-21.md
+```
 
 ## Building & Testing
 

@@ -37,14 +37,14 @@ Item {
         color: root.strokeColor
     }
 
-    // Slanted lower footrest bar
+    // Slanted lower footrest bar (rising to viewer's left / Christ's right)
     Rectangle {
         width: root.width * 0.52
         height: root.barThickness
         anchors.horizontalCenter: parent.horizontalCenter
         y: root.height * 0.72
         radius: height / 2
-        rotation: -18
+        rotation: 18
         antialiasing: true
         color: root.strokeColor
     }

@@ -64,9 +64,13 @@ Popup {
                     { keys: "Ctrl+T", action: qsTr("Return to today") },
                     { keys: "Ctrl+I", action: qsTr("Contemplate daily icon") },
                     { keys: "Ctrl+R", action: qsTr("Show another Patristic saying") },
+                    { keys: "Ctrl+P", action: qsTr("Commemoration book (Pomyanik)") },
+                    { keys: "Ctrl+K", action: qsTr("Confession preparation") },
+                    { keys: "Ctrl+M", action: qsTr("Looking Back patterns") },
                     { keys: "Ctrl+B", action: qsTr("Toggle history sidebar") },
                     { keys: "Ctrl+F", action: qsTr("Search reflections") },
                     { keys: "Ctrl+S", action: qsTr("Save now") },
+                    { keys: "Esc", action: qsTr("Return to daily journal") },
                     { keys: "F1 / Ctrl+?", action: qsTr("Show or hide shortcuts") },
                     { keys: "Ctrl+Q", action: qsTr("Save and quit") }
                 ]

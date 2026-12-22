@@ -70,10 +70,11 @@ QString normalizeSectionBody(QString text) {
     return text;
 }
 
-JournalEntry emptyEntryForDate(const QDate &date) {
+JournalEntry emptyEntryForDate(const QDate &date, CalendarStyle style = CalendarStyle::RevisedJulian) {
     JournalEntry entry;
     entry.date = date;
-    const PatristicQuote quote = Patristics::quoteForDate(date);
+    const LiturgicalDay liturgical = Liturgical::dayInfo(date, style);
+    const PatristicQuote quote = Patristics::quoteForDate(date, liturgical);
     entry.quoteId = quote.id;
     entry.quoteText = quote.text;
     entry.quoteAuthor = quote.author;
@@ -81,6 +82,26 @@ JournalEntry emptyEntryForDate(const QDate &date) {
     entry.iconKey = quote.iconKey;
     entry.reflectionPrompt = Patristics::promptForDate(date);
     return entry;
+}
+
+bool isKnownH2(const QString &heading) {
+    return heading == QStringLiteral("Morning")
+        || heading == QStringLiteral("Evening")
+        || heading == QStringLiteral("Reflection");
+}
+
+bool isKnownH3For(const QString &h2, const QString &h3) {
+    if (h2 == QStringLiteral("Morning")) {
+        return h3 == QStringLiteral("Gratitude")
+            || h3 == QStringLiteral("Watchfulness")
+            || h3 == QStringLiteral("Intention");
+    }
+    if (h2 == QStringLiteral("Evening")) {
+        return h3 == QStringLiteral("Thanksgiving")
+            || h3 == QStringLiteral("Examination")
+            || h3 == QStringLiteral("Entrusting");
+    }
+    return false;
 }
 
 } // namespace
@@ -150,6 +171,10 @@ QString JournalEntry::toMarkdown() const {
     out += QStringLiteral("quote_author: ") + escapeYaml(quoteAuthor) + QStringLiteral("\n");
     out += QStringLiteral("quote_source: ") + escapeYaml(quoteSource) + QStringLiteral("\n");
     out += QStringLiteral("reflection_prompt: ") + escapeYaml(reflectionPrompt) + QStringLiteral("\n");
+    for (const QString &extra : extraFrontmatterLines) {
+        if (!extra.trimmed().isEmpty())
+            out += extra + QStringLiteral("\n");
+    }
     out += QStringLiteral("---\n\n");
 
     out += QStringLiteral("## Morning\n\n");
@@ -168,8 +193,8 @@ QString JournalEntry::toMarkdown() const {
     return out;
 }
 
-JournalEntry JournalEntry::fromMarkdown(const QDate &date, const QString &markdown) {
-    JournalEntry entry = emptyEntryForDate(date);
+JournalEntry JournalEntry::fromMarkdown(const QDate &date, const QString &markdown, CalendarStyle style) {
+    JournalEntry entry = emptyEntryForDate(date, style);
     QString text = markdown;
     text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
 
@@ -181,8 +206,11 @@ JournalEntry JournalEntry::fromMarkdown(const QDate &date, const QString &markdo
             body = text.mid(end + 5);
             for (const QString &line : front.split('\n')) {
                 const qsizetype colon = line.indexOf(':');
-                if (colon <= 0)
+                if (colon <= 0) {
+                    if (!line.trimmed().isEmpty())
+                        entry.extraFrontmatterLines << line;
                     continue;
+                }
                 const QString key = line.left(colon).trimmed();
                 const QString value = line.mid(colon + 1).trimmed();
                 if (key == QStringLiteral("date")) {
@@ -218,6 +246,8 @@ JournalEntry JournalEntry::fromMarkdown(const QDate &date, const QString &markdo
                     const QString val = unescapeYaml(value);
                     if (!val.isEmpty())
                         entry.reflectionPrompt = val;
+                } else {
+                    entry.extraFrontmatterLines << line;
                 }
             }
         }
@@ -250,16 +280,30 @@ JournalEntry JournalEntry::fromMarkdown(const QDate &date, const QString &markdo
     };
 
     for (const QString &line : body.split('\n')) {
-        if (line.startsWith(QStringLiteral("## "))) {
-            flushSection();
-            currentH2 = line.mid(3).trimmed();
-            currentH3.clear();
-        } else if (line.startsWith(QStringLiteral("### ")) && currentH2 != QStringLiteral("Reflection")) {
-            flushSection();
-            currentH3 = line.mid(4).trimmed();
-        } else {
+        // Reflection is always the final section, so any Markdown headings
+        // inside a user's reflection belong verbatim to reflectionBody.
+        if (currentH2 == QStringLiteral("Reflection")) {
             buffer << line;
+            continue;
         }
+
+        if (line.startsWith(QStringLiteral("## "))) {
+            const QString heading = line.mid(3).trimmed();
+            if (isKnownH2(heading)) {
+                flushSection();
+                currentH2 = heading;
+                currentH3.clear();
+                continue;
+            }
+        } else if (line.startsWith(QStringLiteral("### "))) {
+            const QString heading = line.mid(4).trimmed();
+            if (isKnownH3For(currentH2, heading)) {
+                flushSection();
+                currentH3 = heading;
+                continue;
+            }
+        }
+        buffer << line;
     }
     flushSection();
 
@@ -274,6 +318,16 @@ QString JournalStore::defaultDirectory() {
     return base + QStringLiteral("/entries");
 }
 
+QString JournalStore::metadataDirectory() const {
+    const QDir dir(m_directory);
+    if (dir.dirName() == QStringLiteral("entries")) {
+        QDir parent = dir;
+        if (parent.cdUp())
+            return parent.absolutePath();
+    }
+    return m_directory;
+}
+
 QString JournalStore::filePathForDate(const QDate &date) const {
     return m_directory + QStringLiteral("/") + date.toString(Qt::ISODate) + QStringLiteral(".md");
 }
@@ -282,12 +336,12 @@ bool JournalStore::exists(const QDate &date) const {
     return QFileInfo::exists(filePathForDate(date));
 }
 
-JournalEntry JournalStore::load(const QDate &date) const {
+JournalEntry JournalStore::load(const QDate &date, CalendarStyle style) const {
     const QString path = filePathForDate(date);
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
-        return emptyEntryForDate(date);
-    return JournalEntry::fromMarkdown(date, QString::fromUtf8(file.readAll()));
+        return emptyEntryForDate(date, style);
+    return JournalEntry::fromMarkdown(date, QString::fromUtf8(file.readAll()), style);
 }
 
 bool JournalStore::save(const JournalEntry &entry, QString *errorMessage) const {
@@ -335,7 +389,7 @@ bool JournalStore::save(const JournalEntry &entry, QString *errorMessage) const 
     return true;
 }
 
-QVector<JournalEntry> JournalStore::loadAll() const {
+QVector<JournalEntry> JournalStore::loadAll(CalendarStyle style) const {
     QVector<JournalEntry> entries;
     QDir dir(m_directory);
     if (!dir.exists())
@@ -349,7 +403,7 @@ QVector<JournalEntry> JournalStore::loadAll() const {
         const QDate date = QDate::fromString(match.captured(1), Qt::ISODate);
         if (!date.isValid())
             continue;
-        const JournalEntry entry = load(date);
+        const JournalEntry entry = load(date, style);
         if (entry.hasContent())
             entries.append(entry);
     }
@@ -378,4 +432,30 @@ int JournalStore::calculateStreak(const QVector<JournalEntry> &entries, const QD
         cursor = cursor.addDays(-1);
     }
     return streak;
+}
+
+int JournalStore::calculateLongestStreak(const QVector<JournalEntry> &entries) {
+    QList<QDate> dates;
+    QSet<QDate> seen;
+    for (const auto &entry : entries) {
+        if (entry.date.isValid() && entry.hasContent() && !seen.contains(entry.date)) {
+            seen.insert(entry.date);
+            dates.append(entry.date);
+        }
+    }
+    if (dates.isEmpty())
+        return 0;
+    std::sort(dates.begin(), dates.end());
+    int best = 1;
+    int run = 1;
+    for (int i = 1; i < dates.size(); ++i) {
+        if (dates[i - 1].daysTo(dates[i]) == 1) {
+            ++run;
+            if (run > best)
+                best = run;
+        } else {
+            run = 1;
+        }
+    }
+    return best;
 }

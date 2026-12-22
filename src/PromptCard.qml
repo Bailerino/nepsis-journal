@@ -14,6 +14,7 @@ Rectangle {
     property string actionLabel: ""
     signal edited(string value)
     signal actionClicked()
+    signal cursorViewportRequested(var editorItem, var cursorRect)
 
     property bool syncing: false
 
@@ -107,6 +108,14 @@ Rectangle {
                 onTextChanged: {
                     if (!root.syncing)
                         root.edited(text)
+                }
+                onCursorRectangleChanged: {
+                    if (activeFocus)
+                        root.cursorViewportRequested(editor, cursorRectangle)
+                }
+                onActiveFocusChanged: {
+                    if (activeFocus)
+                        root.cursorViewportRequested(editor, cursorRectangle)
                 }
 
                 Label {

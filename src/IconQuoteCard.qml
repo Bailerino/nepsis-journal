@@ -95,6 +95,45 @@ Rectangle {
                     color: root.winRoot.textMuted
                     elide: Text.ElideRight
                 }
+
+                Rectangle {
+                    objectName: "calendarStylePill"
+                    implicitWidth: calStyleLbl.implicitWidth + 12
+                    implicitHeight: 20
+                    radius: Math.min(4, theme.radius)
+                    color: calHover.hovered ? root.winRoot.goldSoft : "transparent"
+                    border.color: root.winRoot.borderSubtle
+                    border.width: 1
+
+                    Label {
+                        id: calStyleLbl
+                        anchors.centerIn: parent
+                        text: backend.calendarStyle === "julian" ? qsTr("Old Cal") : qsTr("New Cal")
+                        font.pixelSize: 10
+                        color: calHover.hovered ? root.winRoot.goldLeaf : root.winRoot.textMuted
+                    }
+
+                    HoverHandler { id: calHover }
+                    ToolTip.visible: calHover.hovered
+                    ToolTip.text: qsTr("Switch Orthodox calendar (Revised Julian / Old Calendar)")
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: backend.toggleCalendarStyle()
+                    }
+                }
+            }
+
+            // Subtle Orthodox liturgical season / feast / fasting indicator.
+            Label {
+                objectName: "liturgicalSummaryLabel"
+                Layout.fillWidth: true
+                visible: backend.liturgicalSummary.length > 0
+                text: backend.liturgicalSummary
+                font.pixelSize: 12
+                font.weight: Font.Medium
+                color: root.winRoot.goldLeaf
+                elide: Text.ElideRight
             }
 
             Label {

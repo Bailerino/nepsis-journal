@@ -5,10 +5,10 @@ import QtQuick.Layouts
 
 ApplicationWindow {
     id: win
-    width: 1120
-    height: 780
-    minimumWidth: 740
-    minimumHeight: 540
+    width: 1140
+    height: 800
+    minimumWidth: 780
+    minimumHeight: 560
     visible: true
     title: qsTr("Nepsis")
     color: theme.background
@@ -46,8 +46,34 @@ ApplicationWindow {
     readonly property color textMuted: Qt.alpha(theme.foreground, 0.48)
 
     // 0 = Morning, 1 = Evening, 2 = Reflection
-    property int mode: backend.defaultMode
+    property int mode: typeof initialMode !== "undefined" ? initialMode : backend.defaultMode
+    // "journal" | "pomyanik" | "confession" | "patterns"
+    property string activeView: typeof initialView !== "undefined" ? initialView : "journal"
     property bool sidebarOpen: true
+
+    function toggleSecondaryView(name) {
+        activeView = (activeView === name) ? "journal" : name
+        mainFlick.contentY = 0
+    }
+
+    function openJournalView() {
+        activeView = "journal"
+        mainFlick.contentY = 0
+    }
+
+    function ensureCursorVisible(editorItem, cursorRect) {
+        if (!editorItem || !mainFlick || mainFlick.height <= 0)
+            return
+        const mapped = editorItem.mapToItem(mainFlick.contentItem, cursorRect.x, cursorRect.y)
+        const top = mapped.y - 28
+        const bottom = mapped.y + cursorRect.height + 36
+        const maxY = Math.max(0, mainFlick.contentHeight - mainFlick.height)
+        if (top < mainFlick.contentY) {
+            mainFlick.contentY = Math.max(0, top)
+        } else if (bottom > mainFlick.contentY + mainFlick.height) {
+            mainFlick.contentY = Math.min(maxY, bottom - mainFlick.height)
+        }
+    }
 
     function formatLongDate(dateObj) {
         void(translator.language)
@@ -72,14 +98,29 @@ ApplicationWindow {
         }
     }
 
-    // Typing-safe shortcuts: every global shortcut uses Ctrl or F1 so bare
+    Connections {
+        target: backend
+        function onEntryReloaded() {
+            mainFlick.contentY = 0
+        }
+    }
+
+    // Typing-safe shortcuts: every global shortcut uses Ctrl, Alt, or F1 so bare
     // letters always go cleanly into the journal editors.
-    Shortcut { sequence: "Ctrl+1"; onActivated: win.mode = 0 }
-    Shortcut { sequence: "Ctrl+2"; onActivated: win.mode = 1 }
-    Shortcut { sequence: "Ctrl+3"; onActivated: win.mode = 2 }
-    Shortcut { sequence: "Alt+Left"; onActivated: backend.previousDay() }
-    Shortcut { sequence: "Alt+Right"; onActivated: backend.nextDay() }
-    Shortcut { sequence: "Ctrl+T"; onActivated: backend.goToToday() }
+    Shortcut { sequence: "Ctrl+1"; onActivated: { win.activeView = "journal"; win.mode = 0 } }
+    Shortcut { sequence: "Ctrl+2"; onActivated: { win.activeView = "journal"; win.mode = 1 } }
+    Shortcut { sequence: "Ctrl+3"; onActivated: { win.activeView = "journal"; win.mode = 2 } }
+    Shortcut { sequence: "Alt+Left"; onActivated: { win.activeView = "journal"; backend.previousDay() } }
+    Shortcut { sequence: "Alt+Right"; onActivated: { win.activeView = "journal"; backend.nextDay() } }
+    Shortcut { sequence: "Ctrl+T"; onActivated: { win.activeView = "journal"; backend.goToToday() } }
+    Shortcut { sequence: "Ctrl+P"; onActivated: win.toggleSecondaryView("pomyanik") }
+    Shortcut { sequence: "Ctrl+K"; onActivated: win.toggleSecondaryView("confession") }
+    Shortcut { sequence: "Ctrl+M"; onActivated: win.toggleSecondaryView("patterns") }
+    Shortcut {
+        sequence: "Escape"
+        enabled: win.activeView !== "journal" && !iconLightbox.opened && !helpOverlay.opened
+        onActivated: win.openJournalView()
+    }
     Shortcut { sequence: "Ctrl+B"; onActivated: win.sidebarOpen = !win.sidebarOpen }
     Shortcut {
         sequence: "Ctrl+F"
@@ -113,10 +154,11 @@ ApplicationWindow {
             HistorySidebar {
                 id: sidebar
                 objectName: "historySidebar"
-                Layout.preferredWidth: 276
+                Layout.preferredWidth: 282
                 Layout.fillHeight: true
                 visible: win.sidebarOpen
                 winRoot: win
+                onDateSelected: win.openJournalView()
             }
 
             // Crisp vertical hairline between sidebar and sanctuary canvas.
@@ -133,7 +175,7 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 spacing: 0
 
-                // Top header bar: quiet date navigation & controls.
+                // Top header bar: quiet date navigation & secondary sanctuary views.
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 58
@@ -143,7 +185,7 @@ ApplicationWindow {
                         anchors.fill: parent
                         anchors.leftMargin: 20
                         anchors.rightMargin: 20
-                        spacing: 10
+                        spacing: 8
 
                         ToolButton {
                             id: sidebarButton
@@ -174,7 +216,10 @@ ApplicationWindow {
                                 Material.roundedScale: theme.radius
                                 ToolTip.visible: hovered
                                 ToolTip.text: qsTr("Previous day (Alt+Left)")
-                                onClicked: backend.previousDay()
+                                onClicked: {
+                                    win.activeView = "journal"
+                                    backend.previousDay()
+                                }
                                 contentItem: Label {
                                     text: win.rightToLeft ? "›" : "‹"
                                     font.pixelSize: 20
@@ -191,6 +236,12 @@ ApplicationWindow {
                                 font.pixelSize: 17
                                 font.weight: Font.Medium
                                 color: theme.foreground
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: win.activeView !== "journal" ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    onClicked: if (win.activeView !== "journal") win.openJournalView()
+                                }
                             }
 
                             Rectangle {
@@ -220,7 +271,10 @@ ApplicationWindow {
                                 Material.roundedScale: theme.radius
                                 ToolTip.visible: hovered && enabled
                                 ToolTip.text: qsTr("Next day (Alt+Right)")
-                                onClicked: backend.nextDay()
+                                onClicked: {
+                                    win.activeView = "journal"
+                                    backend.nextDay()
+                                }
                                 contentItem: Label {
                                     text: win.rightToLeft ? "‹" : "›"
                                     font.pixelSize: 20
@@ -232,6 +286,47 @@ ApplicationWindow {
                         }
 
                         Item { Layout.fillWidth: true }
+
+                        // Quiet secondary view pills: Pomyanik, Confession, Patterns.
+                        Repeater {
+                            model: [
+                                { key: "pomyanik", objName: "navPomyanik", label: qsTr("Pomyanik"), tip: qsTr("Commemoration book (Ctrl+P)") },
+                                { key: "confession", objName: "navConfession", label: qsTr("Confession"), tip: qsTr("Confession preparation (Ctrl+K)") },
+                                { key: "patterns", objName: "navPatterns", label: qsTr("Patterns"), tip: qsTr("Looking Back patterns (Ctrl+M)") }
+                            ]
+
+                            delegate: Rectangle {
+                                required property var modelData
+                                readonly property bool active: win.activeView === modelData.key
+                                objectName: modelData.objName
+                                implicitWidth: navLbl.implicitWidth + 18
+                                implicitHeight: 28
+                                radius: Math.min(4, theme.radius)
+                                color: active
+                                    ? win.goldSoft
+                                    : (navHover.hovered ? Qt.alpha(theme.foreground, 0.06) : "transparent")
+                                border.color: active ? Qt.alpha(win.goldLeaf, 0.55) : "transparent"
+                                border.width: 1
+
+                                Label {
+                                    id: navLbl
+                                    anchors.centerIn: parent
+                                    text: modelData.label
+                                    font.pixelSize: 12
+                                    font.weight: active ? Font.DemiBold : Font.Medium
+                                    color: active ? win.goldLeaf : win.textSecondary
+                                }
+
+                                HoverHandler { id: navHover }
+                                ToolTip.visible: navHover.hovered
+                                ToolTip.text: modelData.tip
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: win.toggleSecondaryView(modelData.key)
+                                }
+                            }
+                        }
 
                         ToolButton {
                             objectName: "helpButton"
@@ -278,6 +373,45 @@ ApplicationWindow {
                     }
                 }
 
+                // Non-destructive external sync conflict banner.
+                Rectangle {
+                    objectName: "externalConflictBanner"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: conflictRow.implicitHeight + 14
+                    visible: backend.externalConflict
+                    color: win.goldSoft
+
+                    RowLayout {
+                        id: conflictRow
+                        anchors.fill: parent
+                        anchors.leftMargin: 20
+                        anchors.rightMargin: 20
+                        spacing: 12
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: qsTr("This entry changed on disk while you were editing.")
+                            font.pixelSize: 12
+                            color: theme.foreground
+                            wrapMode: Text.Wrap
+                        }
+
+                        Button {
+                            text: qsTr("Reload from disk")
+                            flat: true
+                            implicitHeight: 28
+                            onClicked: backend.reloadFromDisk()
+                        }
+
+                        Button {
+                            text: qsTr("Keep mine")
+                            flat: true
+                            implicitHeight: 28
+                            onClicked: backend.dismissExternalConflict()
+                        }
+                    }
+                }
+
                 // Scrollable editorial sanctuary column.
                 Flickable {
                     id: mainFlick
@@ -285,15 +419,25 @@ ApplicationWindow {
                     Layout.fillHeight: true
                     clip: true
                     contentWidth: width
-                    contentHeight: mainColumn.implicitHeight + 56
+                    contentHeight: {
+                        if (win.activeView === "pomyanik")
+                            return pomyanikView.implicitHeight + 56
+                        if (win.activeView === "confession")
+                            return confessionView.implicitHeight + 56
+                        if (win.activeView === "patterns")
+                            return patternsView.implicitHeight + 56
+                        return mainColumn.implicitHeight + 56
+                    }
                     boundsBehavior: Flickable.StopAtBounds
 
                     ScrollBar.vertical: ScrollBar {
                         policy: ScrollBar.AsNeeded
                     }
 
+                    // Primary Daily Journal canvas.
                     ColumnLayout {
                         id: mainColumn
+                        visible: win.activeView === "journal"
                         width: Math.min(parent.width - 48, 700)
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.top: parent.top
@@ -377,7 +521,51 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             winRoot: win
                             mode: win.mode
+                            onCursorViewportRequested: function(ed, rect) {
+                                win.ensureCursorVisible(ed, rect)
+                            }
                         }
+                    }
+
+                    // Commemoration Book (Pomyanik) canvas.
+                    PomyanikView {
+                        id: pomyanikView
+                        objectName: "pomyanikView"
+                        visible: win.activeView === "pomyanik"
+                        width: Math.min(parent.width - 48, 700)
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.top: parent.top
+                        anchors.topMargin: 28
+                        winRoot: win
+                        onBackRequested: win.openJournalView()
+                    }
+
+                    // Confession Preparation canvas.
+                    ConfessionPrepView {
+                        id: confessionView
+                        objectName: "confessionView"
+                        visible: win.activeView === "confession"
+                        width: Math.min(parent.width - 48, 700)
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.top: parent.top
+                        anchors.topMargin: 28
+                        winRoot: win
+                        onBackRequested: win.openJournalView()
+                        onOpenDateRequested: win.openJournalView()
+                    }
+
+                    // Looking Back Patterns canvas.
+                    PatternsView {
+                        id: patternsView
+                        objectName: "patternsView"
+                        visible: win.activeView === "patterns"
+                        width: Math.min(parent.width - 48, 700)
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.top: parent.top
+                        anchors.topMargin: 28
+                        winRoot: win
+                        onBackRequested: win.openJournalView()
+                        onOpenDateRequested: win.openJournalView()
                     }
                 }
 

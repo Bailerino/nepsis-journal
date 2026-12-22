@@ -1,19 +1,25 @@
 #pragma once
 
 #include "journalstore.h"
+#include "liturgical.h"
+#include "pomyanik.h"
 
+#include <QByteArray>
 #include <QDate>
+#include <QFileSystemWatcher>
 #include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
 #include <QVariantList>
+#include <QVariantMap>
 
 class Backend : public QObject {
     Q_OBJECT
 
     Q_PROPERTY(QDate currentDate READ currentDate NOTIFY entryChanged)
     Q_PROPERTY(QString currentDateIso READ currentDateIso NOTIFY entryChanged)
+    Q_PROPERTY(QDate todayDate READ todayDate NOTIFY todayChanged)
     Q_PROPERTY(bool isToday READ isToday NOTIFY entryChanged)
     Q_PROPERTY(bool canGoNext READ canGoNext NOTIFY entryChanged)
     Q_PROPERTY(int defaultMode READ defaultMode CONSTANT)
@@ -26,6 +32,13 @@ class Backend : public QObject {
     Q_PROPERTY(QString iconPath READ iconPath NOTIFY entryChanged)
     Q_PROPERTY(QString iconTitle READ iconTitle NOTIFY entryChanged)
     Q_PROPERTY(QString iconProvenance READ iconProvenance NOTIFY entryChanged)
+
+    Q_PROPERTY(QString calendarStyle READ calendarStyle WRITE setCalendarStyle NOTIFY liturgicalChanged)
+    Q_PROPERTY(QString liturgicalSummary READ liturgicalSummary NOTIFY liturgicalChanged)
+    Q_PROPERTY(QString liturgicalFeast READ liturgicalFeast NOTIFY liturgicalChanged)
+    Q_PROPERTY(QString liturgicalSeason READ liturgicalSeason NOTIFY liturgicalChanged)
+    Q_PROPERTY(QString liturgicalFasting READ liturgicalFasting NOTIFY liturgicalChanged)
+    Q_PROPERTY(bool isLiturgicalFast READ isLiturgicalFast NOTIFY liturgicalChanged)
 
     Q_PROPERTY(QStringList morningStates READ morningStates NOTIFY entryChanged)
     Q_PROPERTY(QStringList eveningStates READ eveningStates NOTIFY entryChanged)
@@ -48,21 +61,44 @@ class Backend : public QObject {
 
     Q_PROPERTY(QString saveStatus READ saveStatus NOTIFY saveStatusChanged)
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY saveStatusChanged)
+    Q_PROPERTY(bool externalConflict READ externalConflict NOTIFY externalConflictChanged)
 
     Q_PROPERTY(QVariantList entries READ entries NOTIFY historyChanged)
     Q_PROPERTY(QString searchQuery READ searchQuery WRITE setSearchQuery NOTIFY historyChanged)
     Q_PROPERTY(QString historyFilter READ historyFilter WRITE setHistoryFilter NOTIFY historyChanged)
+    Q_PROPERTY(QString stateFilter READ stateFilter WRITE setStateFilter NOTIFY historyChanged)
+    Q_PROPERTY(bool miniCalendarExpanded READ miniCalendarExpanded WRITE setMiniCalendarExpanded NOTIFY settingsChanged)
     Q_PROPERTY(int streakDays READ streakDays NOTIFY historyChanged)
+    Q_PROPERTY(int longestStreakDays READ longestStreakDays NOTIFY historyChanged)
     Q_PROPERTY(int totalEntries READ totalEntries NOTIFY historyChanged)
     Q_PROPERTY(QString storagePath READ storagePath CONSTANT)
 
+    // Pomyanik (Commemoration Book)
+    Q_PROPERTY(QVariantList livingList READ livingList NOTIFY pomyanikChanged)
+    Q_PROPERTY(QVariantList inNeedList READ inNeedList NOTIFY pomyanikChanged)
+    Q_PROPERTY(QVariantList departedList READ departedList NOTIFY pomyanikChanged)
+    Q_PROPERTY(int totalCommemorations READ totalCommemorations NOTIFY pomyanikChanged)
+
+    // Confession Preparation
+    Q_PROPERTY(QString lastConfessionDate READ lastConfessionDate NOTIFY confessionChanged)
+    Q_PROPERTY(QString confessionRange READ confessionRange WRITE setConfessionRange NOTIFY confessionChanged)
+    Q_PROPERTY(bool includeMorningWatchfulness READ includeMorningWatchfulness WRITE setIncludeMorningWatchfulness NOTIFY confessionChanged)
+    Q_PROPERTY(QString confessionNotes READ confessionNotes WRITE setConfessionNotes NOTIFY confessionNotesChanged)
+    Q_PROPERTY(QVariantList confessionItems READ confessionItems NOTIFY confessionChanged)
+    Q_PROPERTY(QVariantList confessionStateCounts READ confessionStateCounts NOTIFY confessionChanged)
+
+    // Looking Back Patterns
+    Q_PROPERTY(QString patternsRange READ patternsRange WRITE setPatternsRange NOTIFY patternsChanged)
+    Q_PROPERTY(QVariantMap patternsData READ patternsData NOTIFY patternsChanged)
+
 public:
     explicit Backend(const QString &storageDirectory = JournalStore::defaultDirectory(),
-                     const QDate &today = QDate::currentDate(),
+                     const QDate &today = QDate(),
                      QObject *parent = nullptr);
 
     QDate currentDate() const { return m_entry.date; }
     QString currentDateIso() const { return m_entry.date.toString(Qt::ISODate); }
+    QDate todayDate() const { return m_today; }
     bool isToday() const { return m_entry.date == m_today; }
     bool canGoNext() const { return m_entry.date < m_today; }
     int defaultMode() const;
@@ -75,6 +111,13 @@ public:
     QString iconPath() const;
     QString iconTitle() const;
     QString iconProvenance() const;
+
+    QString calendarStyle() const { return Liturgical::calendarStyleKey(m_calendarStyle); }
+    QString liturgicalSummary() const { return m_liturgical.summaryLine(); }
+    QString liturgicalFeast() const { return m_liturgical.feastName; }
+    QString liturgicalSeason() const { return m_liturgical.seasonName; }
+    QString liturgicalFasting() const { return m_liturgical.fastingLabel; }
+    bool isLiturgicalFast() const { return m_liturgical.isFastDay; }
 
     QStringList morningStates() const { return m_entry.morningStates; }
     QStringList eveningStates() const { return m_entry.eveningStates; }
@@ -95,18 +138,41 @@ public:
 
     QString saveStatus() const { return m_saveStatus; }
     QString errorMessage() const { return m_errorMessage; }
+    bool externalConflict() const { return m_externalConflict; }
 
     QVariantList entries() const;
     QString searchQuery() const { return m_searchQuery; }
     QString historyFilter() const { return m_historyFilter; }
+    QString stateFilter() const { return m_stateFilter; }
+    bool miniCalendarExpanded() const { return m_miniCalendarExpanded; }
     int streakDays() const { return m_streakDays; }
+    int longestStreakDays() const { return m_longestStreakDays; }
     int totalEntries() const { return m_allEntries.size(); }
     QString storagePath() const { return m_store.directory(); }
+
+    QVariantList livingList() const;
+    QVariantList inNeedList() const;
+    QVariantList departedList() const;
+    int totalCommemorations() const { return m_pomyanik.totalCount(); }
+
+    QString lastConfessionDate() const { return m_lastConfessionDate.isValid() ? m_lastConfessionDate.toString(Qt::ISODate) : QString(); }
+    QString confessionRange() const { return m_confessionRange; }
+    bool includeMorningWatchfulness() const { return m_includeMorningWatchfulness; }
+    QString confessionNotes() const { return m_confessionNotes; }
+    QVariantList confessionItems() const;
+    QVariantList confessionStateCounts() const;
+
+    QString patternsRange() const { return m_patternsRange; }
+    QVariantMap patternsData() const;
 
     Q_INVOKABLE void selectDate(const QString &isoDate);
     Q_INVOKABLE void previousDay();
     Q_INVOKABLE void nextDay();
     Q_INVOKABLE void goToToday();
+    Q_INVOKABLE void refreshToday(const QDate &now = QDate::currentDate());
+
+    Q_INVOKABLE void setCalendarStyle(const QString &styleKey);
+    Q_INVOKABLE void toggleCalendarStyle();
 
     Q_INVOKABLE void cycleQuote();
     Q_INVOKABLE void cycleIcon();
@@ -125,7 +191,33 @@ public:
 
     Q_INVOKABLE void setSearchQuery(const QString &query);
     Q_INVOKABLE void setHistoryFilter(const QString &filter);
+    Q_INVOKABLE void setStateFilter(const QString &stateKey);
+    Q_INVOKABLE void setMiniCalendarExpanded(bool expanded);
+
     Q_INVOKABLE bool saveNow();
+    Q_INVOKABLE void reloadFromDisk();
+    Q_INVOKABLE void dismissExternalConflict();
+
+    // Mini calendar helpers
+    Q_INVOKABLE QStringList calendarWeekdayHeaders() const;
+    Q_INVOKABLE QVariantList calendarMonthDays(int year, int month) const;
+    Q_INVOKABLE QString formatMonthYear(int year, int month) const;
+
+    // Pomyanik actions
+    Q_INVOKABLE void addCommemoration(const QString &category, const QString &name, const QString &note = {});
+    Q_INVOKABLE void removeCommemoration(const QString &category, int index);
+    Q_INVOKABLE void moveCommemoration(const QString &fromCategory, int index, const QString &toCategory);
+
+    // Confession Prep actions
+    Q_INVOKABLE void setConfessionRange(const QString &range);
+    Q_INVOKABLE void setIncludeMorningWatchfulness(bool include);
+    Q_INVOKABLE void setConfessionNotes(const QString &notes);
+    Q_INVOKABLE QString formatConfessionSummary() const;
+    Q_INVOKABLE bool copyConfessionSummary() const;
+    Q_INVOKABLE void markConfessedToday(bool clearNotes = true);
+
+    // Patterns actions
+    Q_INVOKABLE void setPatternsRange(const QString &range);
 
     Q_INVOKABLE QString formatLongDate(const QDate &date) const;
     Q_INVOKABLE QString formatShortDate(const QDate &date) const;
@@ -133,24 +225,69 @@ public:
 signals:
     void entryChanged();
     void entryReloaded();
+    void todayChanged();
+    void liturgicalChanged();
     void saveStatusChanged();
+    void externalConflictChanged();
     void historyChanged();
+    void settingsChanged();
+    void pomyanikChanged();
+    void confessionChanged();
+    void confessionNotesChanged();
+    void patternsChanged();
 
 private:
     void loadDate(const QDate &date);
     void scheduleSave();
     void updateHistoryCache();
     void setSaveState(const QString &status, const QString &error = {});
+    void updateLiturgical();
+
+    QString settingsFilePath() const;
+    QString confessionNotesFilePath() const;
+    void loadSettings();
+    void saveSettings() const;
+    void loadConfessionNotes();
+    bool saveConfessionNotesNow();
+
+    void setupFileWatchers();
+    void handleExternalFileChange();
+    QByteArray currentFileBytesOnDisk(const QDate &date) const;
+    QDate confessionWindowStart() const;
+    QVector<CommemorationEntry> *pomyanikListFor(const QString &category);
 
     JournalStore m_store;
+    PomyanikStore m_pomyanikStore;
     QDate m_today;
+    bool m_fixedToday = false;
+    CalendarStyle m_calendarStyle = CalendarStyle::RevisedJulian;
+    LiturgicalDay m_liturgical;
     JournalEntry m_entry;
     QVector<JournalEntry> m_allEntries;
+    PomyanikData m_pomyanik;
+
     QString m_searchQuery;
     QString m_historyFilter = QStringLiteral("all");
+    QString m_stateFilter;
+    bool m_miniCalendarExpanded = true;
+
+    QDate m_lastConfessionDate;
+    QString m_confessionRange = QStringLiteral("since_last");
+    bool m_includeMorningWatchfulness = false;
+    QString m_confessionNotes;
+    QTimer m_confessionNotesTimer;
+
+    QString m_patternsRange = QStringLiteral("30d");
+
     int m_streakDays = 0;
+    int m_longestStreakDays = 0;
     bool m_dirty = false;
+    bool m_externalConflict = false;
+    QByteArray m_lastKnownDiskBytes;
     QString m_saveStatus;
     QString m_errorMessage;
     QTimer m_saveTimer;
+    QTimer m_clockTimer;
+    QFileSystemWatcher m_watcher;
+    QTimer m_watchDebounce;
 };

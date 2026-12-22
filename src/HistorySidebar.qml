@@ -6,6 +6,9 @@ import QtQuick.Layouts
 Rectangle {
     id: root
     required property var winRoot
+    signal dateSelected(string dateIso)
+
+    property bool stateFilterOpen: false
 
     color: theme.background
 
@@ -148,6 +151,15 @@ Rectangle {
             }
         }
 
+        // Collapsible mini monthly calendar.
+        MiniCalendar {
+            id: miniCal
+            objectName: "miniCalendar"
+            Layout.fillWidth: true
+            winRoot: root.winRoot
+            onDatePicked: function(iso) { root.dateSelected(iso) }
+        }
+
         // Search box.
         Rectangle {
             Layout.fillWidth: true
@@ -203,23 +215,24 @@ Rectangle {
             }
         }
 
-        // Filter pills: All / Morning / Evening.
+        // Filter pills: All / Morning / Evening / Reflection.
         RowLayout {
             Layout.fillWidth: true
-            spacing: 6
+            spacing: 4
 
             Repeater {
                 model: [
                     { key: "all", label: qsTr("All") },
                     { key: "morning", label: qsTr("Morning") },
-                    { key: "evening", label: qsTr("Evening") }
+                    { key: "evening", label: qsTr("Evening") },
+                    { key: "reflection", label: qsTr("Notes") }
                 ]
 
                 delegate: Rectangle {
                     required property var modelData
                     readonly property bool active: backend.historyFilter === modelData.key
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 28
+                    Layout.preferredHeight: 26
                     radius: Math.min(4, theme.radius)
                     color: active ? root.winRoot.goldSoft : "transparent"
                     border.color: active ? Qt.alpha(root.winRoot.goldLeaf, 0.45) : root.winRoot.borderSubtle
@@ -228,7 +241,7 @@ Rectangle {
                     Label {
                         anchors.centerIn: parent
                         text: modelData.label
-                        font.pixelSize: 11
+                        font.pixelSize: 10
                         font.weight: active ? Font.DemiBold : Font.Normal
                         color: active ? root.winRoot.goldLeaf : root.winRoot.textSecondary
                     }
@@ -237,6 +250,87 @@ Rectangle {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
                         onClicked: backend.setHistoryFilter(modelData.key)
+                    }
+                }
+            }
+        }
+
+        // Compact state-of-the-heart filter toggle + pills.
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
+            Label {
+                text: backend.stateFilter.length > 0
+                    ? qsTr("Heart: %1").arg(root.winRoot.stateLabel(backend.stateFilter))
+                    : qsTr("Filter by state of heart")
+                font.pixelSize: 11
+                color: backend.stateFilter.length > 0 ? root.winRoot.goldLeaf : root.winRoot.textMuted
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.stateFilterOpen = !root.stateFilterOpen
+                }
+            }
+
+            Item { Layout.fillWidth: true }
+
+            Label {
+                visible: backend.stateFilter.length > 0
+                text: qsTr("Clear")
+                font.pixelSize: 11
+                color: clearStateHover.hovered ? theme.accent : root.winRoot.textMuted
+                HoverHandler { id: clearStateHover }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: backend.setStateFilter("")
+                }
+            }
+
+            Label {
+                text: root.stateFilterOpen ? "▴" : "▾"
+                font.pixelSize: 11
+                color: root.winRoot.textMuted
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -4
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.stateFilterOpen = !root.stateFilterOpen
+                }
+            }
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: 5
+            visible: root.stateFilterOpen
+
+            Repeater {
+                model: ["peaceful", "grateful", "watchful", "hopeful", "distracted", "restless", "heavy"]
+
+                delegate: Rectangle {
+                    required property string modelData
+                    readonly property bool active: backend.stateFilter === modelData
+                    implicitWidth: sfLbl.implicitWidth + 14
+                    implicitHeight: 22
+                    radius: Math.min(4, theme.radius)
+                    color: active ? theme.accent : "transparent"
+                    border.color: active ? theme.accent : root.winRoot.borderSubtle
+                    border.width: 1
+
+                    Label {
+                        id: sfLbl
+                        anchors.centerIn: parent
+                        text: root.winRoot.stateLabel(modelData)
+                        font.pixelSize: 10
+                        color: active ? theme.accentForeground : root.winRoot.textSecondary
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: backend.setStateFilter(active ? "" : modelData)
                     }
                 }
             }
@@ -312,7 +406,7 @@ Rectangle {
                                     elide: Text.ElideRight
                                 }
 
-                                // Completion dots for Morning & Evening.
+                                // Completion dots for Morning, Evening, and Reflection.
                                 Rectangle {
                                     Layout.preferredWidth: 6
                                     Layout.preferredHeight: 6
@@ -326,6 +420,13 @@ Rectangle {
                                     radius: 3
                                     visible: modelData.hasEvening
                                     color: theme.accent
+                                }
+                                Rectangle {
+                                    Layout.preferredWidth: 5
+                                    Layout.preferredHeight: 5
+                                    radius: 2.5
+                                    visible: modelData.hasReflection
+                                    color: root.winRoot.textSecondary
                                 }
                             }
 
@@ -353,7 +454,10 @@ Rectangle {
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: backend.selectDate(modelData.dateIso)
+                        onClicked: {
+                            backend.selectDate(modelData.dateIso)
+                            root.dateSelected(modelData.dateIso)
+                        }
                     }
                 }
             }
