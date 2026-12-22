@@ -1,8 +1,10 @@
 #pragma once
 
+#include "customquotes.h"
 #include "journalstore.h"
 #include "liturgical.h"
 #include "pomyanik.h"
+#include "reminders.h"
 
 #include <QByteArray>
 #include <QDate>
@@ -73,11 +75,21 @@ class Backend : public QObject {
     Q_PROPERTY(int totalEntries READ totalEntries NOTIFY historyChanged)
     Q_PROPERTY(QString storagePath READ storagePath CONSTANT)
 
-    // Pomyanik (Commemoration Book)
+    // Intercessions (formerly Pomyanik)
     Q_PROPERTY(QVariantList livingList READ livingList NOTIFY pomyanikChanged)
     Q_PROPERTY(QVariantList inNeedList READ inNeedList NOTIFY pomyanikChanged)
     Q_PROPERTY(QVariantList departedList READ departedList NOTIFY pomyanikChanged)
     Q_PROPERTY(int totalCommemorations READ totalCommemorations NOTIFY pomyanikChanged)
+
+    // Custom Prompts, Sayings & Opt-In Reminders
+    Q_PROPERTY(QVariantMap customPrompts READ customPrompts NOTIFY settingsChanged)
+    Q_PROPERTY(bool hasCustomPrompts READ hasCustomPrompts NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList customQuotes READ customQuotes NOTIFY customQuotesChanged)
+    Q_PROPERTY(bool morningReminderEnabled READ morningReminderEnabled NOTIFY remindersChanged)
+    Q_PROPERTY(QString morningReminderTime READ morningReminderTime NOTIFY remindersChanged)
+    Q_PROPERTY(bool eveningReminderEnabled READ eveningReminderEnabled NOTIFY remindersChanged)
+    Q_PROPERTY(QString eveningReminderTime READ eveningReminderTime NOTIFY remindersChanged)
+    Q_PROPERTY(QString reminderError READ reminderError NOTIFY remindersChanged)
 
     // Confession Preparation
     Q_PROPERTY(QString lastConfessionDate READ lastConfessionDate NOTIFY confessionChanged)
@@ -155,6 +167,15 @@ public:
     QVariantList departedList() const;
     int totalCommemorations() const { return m_pomyanik.totalCount(); }
 
+    QVariantMap customPrompts() const { return m_customPrompts; }
+    bool hasCustomPrompts() const;
+    QVariantList customQuotes() const;
+    bool morningReminderEnabled() const { return m_morningReminderEnabled; }
+    QString morningReminderTime() const { return m_morningReminderTime; }
+    bool eveningReminderEnabled() const { return m_eveningReminderEnabled; }
+    QString eveningReminderTime() const { return m_eveningReminderTime; }
+    QString reminderError() const { return m_reminders.errorMessage(); }
+
     QString lastConfessionDate() const { return m_lastConfessionDate.isValid() ? m_lastConfessionDate.toString(Qt::ISODate) : QString(); }
     QString confessionRange() const { return m_confessionRange; }
     bool includeMorningWatchfulness() const { return m_includeMorningWatchfulness; }
@@ -203,10 +224,19 @@ public:
     Q_INVOKABLE QVariantList calendarMonthDays(int year, int month) const;
     Q_INVOKABLE QString formatMonthYear(int year, int month) const;
 
-    // Pomyanik actions
+    // Intercessions actions
     Q_INVOKABLE void addCommemoration(const QString &category, const QString &name, const QString &note = {});
     Q_INVOKABLE void removeCommemoration(const QString &category, int index);
     Q_INVOKABLE void moveCommemoration(const QString &fromCategory, int index, const QString &toCategory);
+
+    // Custom Prompts, Sayings & Reminders actions
+    Q_INVOKABLE void setCustomPrompt(const QString &key, const QString &text);
+    Q_INVOKABLE void resetCustomPrompts();
+    Q_INVOKABLE void addCustomQuote(const QString &text, const QString &author, const QString &source = {});
+    Q_INVOKABLE void removeCustomQuote(int index);
+    Q_INVOKABLE bool setReminders(bool morningEnabled, const QString &morningTime,
+                                  bool eveningEnabled, const QString &eveningTime);
+    Q_INVOKABLE void testReminder(const QString &period);
 
     // Confession Prep actions
     Q_INVOKABLE void setConfessionRange(const QString &range);
@@ -232,6 +262,8 @@ signals:
     void historyChanged();
     void settingsChanged();
     void pomyanikChanged();
+    void customQuotesChanged();
+    void remindersChanged();
     void confessionChanged();
     void confessionNotesChanged();
     void patternsChanged();
@@ -258,6 +290,8 @@ private:
 
     JournalStore m_store;
     PomyanikStore m_pomyanikStore;
+    CustomQuoteStore m_customQuoteStore;
+    ReminderManager m_reminders;
     QDate m_today;
     bool m_fixedToday = false;
     CalendarStyle m_calendarStyle = CalendarStyle::RevisedJulian;
@@ -265,6 +299,13 @@ private:
     JournalEntry m_entry;
     QVector<JournalEntry> m_allEntries;
     PomyanikData m_pomyanik;
+    QVector<PatristicQuote> m_customQuotes;
+    QVariantMap m_customPrompts;
+
+    bool m_morningReminderEnabled = false;
+    QString m_morningReminderTime = QStringLiteral("07:30");
+    bool m_eveningReminderEnabled = false;
+    QString m_eveningReminderTime = QStringLiteral("21:00");
 
     QString m_searchQuery;
     QString m_historyFilter = QStringLiteral("all");

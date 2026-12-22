@@ -46,9 +46,13 @@ bool isPeacefulState(const QString &s) {
 Backend::Backend(const QString &storageDirectory, const QDate &today, QObject *parent)
     : QObject(parent)
     , m_store(storageDirectory)
-    , m_pomyanikStore(m_store.metadataDirectory() + QStringLiteral("/commemorations.md"))
+    , m_pomyanikStore(m_store.metadataDirectory() + QStringLiteral("/intercessions.md"))
+    , m_customQuoteStore(m_store.metadataDirectory() + QStringLiteral("/custom-quotes.md"))
+    , m_reminders({}, {}, {}, this)
     , m_today(today.isValid() ? today : QDate::currentDate())
     , m_fixedToday(today.isValid()) {
+    connect(&m_reminders, &ReminderManager::statusChanged, this, &Backend::remindersChanged);
+
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(600);
     connect(&m_saveTimer, &QTimer::timeout, this, &Backend::saveNow);
@@ -65,7 +69,14 @@ Backend::Backend(const QString &storageDirectory, const QDate &today, QObject *p
 
     loadSettings();
     loadConfessionNotes();
-    m_pomyanik = m_pomyanikStore.load();
+    if (QFileInfo::exists(m_pomyanikStore.filePath())) {
+        m_pomyanik = m_pomyanikStore.load();
+    } else {
+        const QString legacyPath = m_store.metadataDirectory() + QStringLiteral("/commemorations.md");
+        if (QFileInfo::exists(legacyPath))
+            m_pomyanik = PomyanikStore(legacyPath).load();
+    }
+    m_customQuotes = m_customQuoteStore.load();
     m_allEntries = m_store.loadAll(m_calendarStyle);
     m_streakDays = JournalStore::calculateStreak(m_allEntries, m_today);
     m_longestStreakDays = JournalStore::calculateLongestStreak(m_allEntries);
@@ -154,6 +165,28 @@ QVariantList Backend::entries() const {
 QVariantList Backend::livingList() const { return toCommemorationVariantList(m_pomyanik.living); }
 QVariantList Backend::inNeedList() const { return toCommemorationVariantList(m_pomyanik.inNeed); }
 QVariantList Backend::departedList() const { return toCommemorationVariantList(m_pomyanik.departed); }
+
+bool Backend::hasCustomPrompts() const {
+    for (auto it = m_customPrompts.constBegin(); it != m_customPrompts.constEnd(); ++it) {
+        if (!it.value().toString().trimmed().isEmpty())
+            return true;
+    }
+    return false;
+}
+
+QVariantList Backend::customQuotes() const {
+    QVariantList out;
+    out.reserve(m_customQuotes.size());
+    for (const auto &q : m_customQuotes) {
+        QVariantMap map;
+        map.insert(QStringLiteral("id"), q.id);
+        map.insert(QStringLiteral("text"), q.text);
+        map.insert(QStringLiteral("author"), q.author);
+        map.insert(QStringLiteral("source"), q.source);
+        out.append(map);
+    }
+    return out;
+}
 
 QDate Backend::confessionWindowStart() const {
     if (m_confessionRange == QStringLiteral("all"))
@@ -406,7 +439,20 @@ void Backend::toggleCalendarStyle() {
 }
 
 void Backend::cycleQuote() {
-    const PatristicQuote next = Patristics::nextQuote(m_entry.quoteId);
+    QVector<PatristicQuote> pool = Patristics::quotes();
+    for (const auto &q : m_customQuotes)
+        pool.append(q);
+    if (pool.isEmpty())
+        return;
+
+    int currentIdx = -1;
+    for (int i = 0; i < pool.size(); ++i) {
+        if (pool[i].id == m_entry.quoteId && pool[i].text == m_entry.quoteText) {
+            currentIdx = i;
+            break;
+        }
+    }
+    const PatristicQuote &next = pool[(currentIdx + 1) % pool.size()];
     m_entry.quoteId = next.id;
     m_entry.quoteText = next.text;
     m_entry.quoteAuthor = next.author;
@@ -687,6 +733,86 @@ void Backend::moveCommemoration(const QString &fromCategory, int index, const QS
     emit pomyanikChanged();
 }
 
+void Backend::setCustomPrompt(const QString &key, const QString &text) {
+    static const QStringList allowed = {
+        QStringLiteral("morningGratitude"),
+        QStringLiteral("morningWatchfulness"),
+        QStringLiteral("morningIntention"),
+        QStringLiteral("eveningThanksgiving"),
+        QStringLiteral("eveningExamination"),
+        QStringLiteral("eveningEntrusting"),
+    };
+    if (!allowed.contains(key))
+        return;
+    const QString cleaned = text.trimmed();
+    if (cleaned.isEmpty()) {
+        if (!m_customPrompts.contains(key))
+            return;
+        m_customPrompts.remove(key);
+    } else {
+        if (m_customPrompts.value(key).toString() == cleaned)
+            return;
+        m_customPrompts.insert(key, cleaned);
+    }
+    saveSettings();
+    emit settingsChanged();
+}
+
+void Backend::resetCustomPrompts() {
+    if (m_customPrompts.isEmpty())
+        return;
+    m_customPrompts.clear();
+    saveSettings();
+    emit settingsChanged();
+}
+
+void Backend::addCustomQuote(const QString &text, const QString &author, const QString &source) {
+    const QString cleanedText = text.simplified();
+    if (cleanedText.isEmpty())
+        return;
+    PatristicQuote quote;
+    quote.id = CustomQuoteStore::BaseQuoteId + m_customQuotes.size();
+    quote.text = cleanedText;
+    quote.author = author.simplified().isEmpty() ? QStringLiteral("Personal Note") : author.simplified();
+    quote.source = source.simplified();
+    quote.iconKey = QStringLiteral("pantocrator");
+    m_customQuotes.append(quote);
+    m_customQuoteStore.save(m_customQuotes);
+    setupFileWatchers();
+    emit customQuotesChanged();
+}
+
+void Backend::removeCustomQuote(int index) {
+    if (index < 0 || index >= m_customQuotes.size())
+        return;
+    m_customQuotes.removeAt(index);
+    for (int i = 0; i < m_customQuotes.size(); ++i)
+        m_customQuotes[i].id = CustomQuoteStore::BaseQuoteId + i;
+    m_customQuoteStore.save(m_customQuotes);
+    emit customQuotesChanged();
+}
+
+bool Backend::setReminders(bool morningEnabled, const QString &morningTime,
+                           bool eveningEnabled, const QString &eveningTime) {
+    const QString mTime = morningTime.trimmed().isEmpty() ? QStringLiteral("07:30") : morningTime.trimmed();
+    const QString eTime = eveningTime.trimmed().isEmpty() ? QStringLiteral("21:00") : eveningTime.trimmed();
+    if (!m_reminders.apply(morningEnabled, mTime, eveningEnabled, eTime)) {
+        emit remindersChanged();
+        return false;
+    }
+    m_morningReminderEnabled = morningEnabled;
+    m_morningReminderTime = mTime;
+    m_eveningReminderEnabled = eveningEnabled;
+    m_eveningReminderTime = eTime;
+    saveSettings();
+    emit remindersChanged();
+    return true;
+}
+
+void Backend::testReminder(const QString &period) {
+    m_reminders.sendTestNotification(period);
+}
+
 void Backend::setConfessionRange(const QString &range) {
     if (range != QStringLiteral("since_last")
         && range != QStringLiteral("30d")
@@ -885,6 +1011,26 @@ void Backend::loadSettings() {
     }
     if (obj.contains(QStringLiteral("miniCalendarExpanded")))
         m_miniCalendarExpanded = obj.value(QStringLiteral("miniCalendarExpanded")).toBool(true);
+    if (obj.value(QStringLiteral("customPrompts")).isObject()) {
+        const QJsonObject prompts = obj.value(QStringLiteral("customPrompts")).toObject();
+        m_customPrompts.clear();
+        for (auto it = prompts.constBegin(); it != prompts.constEnd(); ++it) {
+            const QString val = it.value().toString().trimmed();
+            if (!val.isEmpty())
+                m_customPrompts.insert(it.key(), val);
+        }
+    }
+    if (obj.value(QStringLiteral("reminders")).isObject()) {
+        const QJsonObject rem = obj.value(QStringLiteral("reminders")).toObject();
+        m_morningReminderEnabled = rem.value(QStringLiteral("morningEnabled")).toBool(false);
+        const QString mTime = rem.value(QStringLiteral("morningTime")).toString();
+        if (ReminderManager::isValidTime(mTime))
+            m_morningReminderTime = mTime;
+        m_eveningReminderEnabled = rem.value(QStringLiteral("eveningEnabled")).toBool(false);
+        const QString eTime = rem.value(QStringLiteral("eveningTime")).toString();
+        if (ReminderManager::isValidTime(eTime))
+            m_eveningReminderTime = eTime;
+    }
 }
 
 void Backend::saveSettings() const {
@@ -896,6 +1042,18 @@ void Backend::saveSettings() const {
     if (m_lastConfessionDate.isValid())
         obj.insert(QStringLiteral("lastConfessionDate"), m_lastConfessionDate.toString(Qt::ISODate));
     obj.insert(QStringLiteral("miniCalendarExpanded"), m_miniCalendarExpanded);
+    if (!m_customPrompts.isEmpty()) {
+        QJsonObject prompts;
+        for (auto it = m_customPrompts.constBegin(); it != m_customPrompts.constEnd(); ++it)
+            prompts.insert(it.key(), it.value().toString());
+        obj.insert(QStringLiteral("customPrompts"), prompts);
+    }
+    QJsonObject rem;
+    rem.insert(QStringLiteral("morningEnabled"), m_morningReminderEnabled);
+    rem.insert(QStringLiteral("morningTime"), m_morningReminderTime);
+    rem.insert(QStringLiteral("eveningEnabled"), m_eveningReminderEnabled);
+    rem.insert(QStringLiteral("eveningTime"), m_eveningReminderTime);
+    obj.insert(QStringLiteral("reminders"), rem);
 
     QSaveFile file(path);
     file.setDirectWriteFallback(false);
@@ -942,6 +1100,10 @@ void Backend::setupFileWatchers() {
     const QString pomFile = m_pomyanikStore.filePath();
     if (QFileInfo::exists(pomFile) && !m_watcher.files().contains(pomFile))
         m_watcher.addPath(pomFile);
+
+    const QString quotesFile = m_customQuoteStore.filePath();
+    if (QFileInfo::exists(quotesFile) && !m_watcher.files().contains(quotesFile))
+        m_watcher.addPath(quotesFile);
 }
 
 QByteArray Backend::currentFileBytesOnDisk(const QDate &date) const {
@@ -954,11 +1116,18 @@ QByteArray Backend::currentFileBytesOnDisk(const QDate &date) const {
 void Backend::handleExternalFileChange() {
     setupFileWatchers();
 
-    // Refresh Pomyanik if modified externally.
-    const PomyanikData freshPom = m_pomyanikStore.load();
-    if (freshPom.toMarkdown() != m_pomyanik.toMarkdown()) {
-        m_pomyanik = freshPom;
-        emit pomyanikChanged();
+    // Refresh Intercessions & Custom Sayings if modified externally.
+    if (QFileInfo::exists(m_pomyanikStore.filePath())) {
+        const PomyanikData freshPom = m_pomyanikStore.load();
+        if (freshPom.toMarkdown() != m_pomyanik.toMarkdown()) {
+            m_pomyanik = freshPom;
+            emit pomyanikChanged();
+        }
+    }
+    const QVector<PatristicQuote> freshQuotes = m_customQuoteStore.load();
+    if (CustomQuoteStore::toMarkdown(freshQuotes) != CustomQuoteStore::toMarkdown(m_customQuotes)) {
+        m_customQuotes = freshQuotes;
+        emit customQuotesChanged();
     }
 
     // Refresh entries list & streaks.

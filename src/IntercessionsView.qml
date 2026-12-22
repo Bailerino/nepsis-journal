@@ -19,7 +19,7 @@ ColumnLayout {
             spacing: 4
 
             Label {
-                text: qsTr("COMMEMORATION BOOK · POMYANIK")
+                text: qsTr("INTERCESSIONS")
                 font.pixelSize: 10
                 font.weight: Font.DemiBold
                 font.letterSpacing: 1.4
@@ -64,7 +64,7 @@ ColumnLayout {
     }
 
     // Reusable section component for Living, In Need, and Departed.
-    component CommemorationSection: Rectangle {
+    component IntercessionSection: Rectangle {
         id: sec
         required property string categoryKey
         required property string eyebrow
@@ -123,7 +123,7 @@ ColumnLayout {
                 }
             }
 
-            // Existing commemorations.
+            // Existing intercessions.
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 6
@@ -235,7 +235,7 @@ ColumnLayout {
 
                     TextInput {
                         id: nameField
-                        objectName: "pomyanikName_" + sec.categoryKey
+                        objectName: "intercessionName_" + sec.categoryKey
                         anchors.fill: parent
                         anchors.leftMargin: 10
                         anchors.rightMargin: 10
@@ -269,7 +269,7 @@ ColumnLayout {
 
                     TextInput {
                         id: noteField
-                        objectName: "pomyanikNote_" + sec.categoryKey
+                        objectName: "intercessionNote_" + sec.categoryKey
                         anchors.fill: parent
                         anchors.leftMargin: 10
                         anchors.rightMargin: 10
@@ -320,7 +320,7 @@ ColumnLayout {
         }
     }
 
-    CommemorationSection {
+    IntercessionSection {
         categoryKey: "living"
         eyebrow: qsTr("FOR THE LIVING")
         subtitle: qsTr("Health, peace, and salvation")
@@ -329,7 +329,7 @@ ColumnLayout {
         moveTargetLabel: qsTr("Move to In Need")
     }
 
-    CommemorationSection {
+    IntercessionSection {
         categoryKey: "in_need"
         eyebrow: qsTr("FOR THOSE IN NEED")
         subtitle: qsTr("Healing, trials, travel, or quiet struggle")
@@ -338,7 +338,7 @@ ColumnLayout {
         moveTargetLabel: qsTr("Move to Living")
     }
 
-    CommemorationSection {
+    IntercessionSection {
         categoryKey: "departed"
         eyebrow: qsTr("FOR THE DEPARTED")
         subtitle: qsTr("Memory eternal")

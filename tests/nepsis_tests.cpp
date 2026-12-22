@@ -15,10 +15,12 @@
 #include <QtTest>
 
 #include "backend.h"
+#include "customquotes.h"
 #include "journalstore.h"
 #include "liturgical.h"
 #include "patristics.h"
 #include "pomyanik.h"
+#include "reminders.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -439,6 +441,100 @@ private slots:
         QCOMPARE(reloaded.totalCommemorations(), 2);
     }
 
+    void intercessionsMigratesLegacyCommemorationsFile() {
+        QTemporaryDir dir;
+        const QDate today(2026, 12, 21);
+        QVERIFY(write(dir.path() + "/commemorations.md",
+                      "# Commemorations (Pomyanik)\n\n## For the Living\n- Sophia — peace\n"));
+
+        Backend backend(dir.path(), today);
+        QCOMPARE(backend.livingList().size(), 1);
+        QCOMPARE(backend.livingList().first().toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("Sophia"));
+
+        backend.addCommemoration(QStringLiteral("departed"), QStringLiteral("Peter"), QString());
+        QVERIFY(QFileInfo::exists(dir.path() + "/intercessions.md"));
+        Backend reloaded(dir.path(), today);
+        QCOMPARE(reloaded.livingList().size(), 1);
+        QCOMPARE(reloaded.departedList().size(), 1);
+    }
+
+    void customPromptsOverrideAndResetCleanly() {
+        QTemporaryDir dir;
+        const QDate today(2026, 12, 21);
+        Backend backend(dir.path(), today);
+        QVERIFY(!backend.hasCustomPrompts());
+
+        backend.setCustomPrompt(QStringLiteral("morningGratitude"), QStringLiteral("Name three blessings this morning."));
+        QVERIFY(backend.hasCustomPrompts());
+        QCOMPARE(backend.customPrompts().value(QStringLiteral("morningGratitude")).toString(),
+                 QStringLiteral("Name three blessings this morning."));
+
+        Backend reloaded(dir.path(), today);
+        QCOMPARE(reloaded.customPrompts().value(QStringLiteral("morningGratitude")).toString(),
+                 QStringLiteral("Name three blessings this morning."));
+
+        reloaded.resetCustomPrompts();
+        QVERIFY(!reloaded.hasCustomPrompts());
+    }
+
+    void customQuotesRoundTripAndCycleWithPatristics() {
+        QTemporaryDir dir;
+        const QDate today(2026, 12, 21);
+        Backend backend(dir.path(), today);
+        backend.addCustomQuote(QStringLiteral("Refuse to hurry past a quiet moment."),
+                               QStringLiteral("Fr. Nicholas"),
+                               QStringLiteral("Parish Homily"));
+        QCOMPARE(backend.customQuotes().size(), 1);
+        QVERIFY(QFileInfo::exists(dir.path() + "/custom-quotes.md"));
+
+        Backend reloaded(dir.path(), today);
+        QCOMPARE(reloaded.customQuotes().size(), 1);
+
+        bool reachedCustom = false;
+        for (int i = 0; i < Patristics::quotes().size() + 2; ++i) {
+            reloaded.cycleQuote();
+            if (reloaded.quoteText() == QStringLiteral("Refuse to hurry past a quiet moment.")) {
+                reachedCustom = true;
+                break;
+            }
+        }
+        QVERIFY(reachedCustom);
+
+        reloaded.removeCustomQuote(0);
+        QCOMPARE(reloaded.customQuotes().size(), 0);
+    }
+
+    void remindersWriteAndRemoveSystemdUnits() {
+        QTemporaryDir dir;
+        const QString fakeSystemctl = dir.path() + "/systemctl";
+        QVERIFY(write(fakeSystemctl, "#!/bin/bash\necho \"$@\" >> '" + dir.path().toUtf8() + "/calls'\n"));
+        QFile::setPermissions(fakeSystemctl, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+
+        const QString fakeNotify = dir.path() + "/notify-send";
+        QVERIFY(write(fakeNotify, "#!/bin/bash\necho \"$@\" >> '" + dir.path().toUtf8() + "/notifies'\n"));
+        QFile::setPermissions(fakeNotify, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+
+        ReminderManager mgr(dir.path() + "/units", fakeSystemctl, fakeNotify);
+        QVERIFY(!mgr.apply(true, QStringLiteral("25:99"), false, QStringLiteral("21:00")));
+        QVERIFY(!mgr.errorMessage().isEmpty());
+
+        QVERIFY(mgr.apply(true, QStringLiteral("07:30"), true, QStringLiteral("21:00")));
+        QVERIFY(QFileInfo::exists(dir.path() + "/units/nepsis-morning.timer"));
+        QVERIFY(QFileInfo::exists(dir.path() + "/units/nepsis-morning.service"));
+        QVERIFY(QFileInfo::exists(dir.path() + "/units/nepsis-evening.timer"));
+        QVERIFY(QFileInfo::exists(dir.path() + "/units/nepsis-evening.service"));
+        QTRY_VERIFY(lines(dir.path() + "/calls") >= 3);
+
+        mgr.sendTestNotification(QStringLiteral("morning"));
+        QTRY_COMPARE(lines(dir.path() + "/notifies"), 1);
+
+        QVERIFY(mgr.apply(false, QStringLiteral("07:30"), false, QStringLiteral("21:00")));
+        QVERIFY(!QFileInfo::exists(dir.path() + "/units/nepsis-morning.timer"));
+        QVERIFY(!QFileInfo::exists(dir.path() + "/units/nepsis-evening.timer"));
+        QTRY_VERIFY(lines(dir.path() + "/calls") >= 6);
+    }
+
     void confessionPrepAggregationAndMarkConfessed() {
         QTemporaryDir dir;
         const QDate today(2026, 12, 21);
@@ -766,13 +862,15 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!lightbox->property("visible").toBool());
 
-        // Switch through secondary sanctuary views (Pomyanik, Confession, Patterns) and back with Esc.
+        // Switch through secondary sanctuary views (Intercessions, Confession, Patterns, Settings) and back with Esc.
         QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier);
-        QCOMPARE(window->property("activeView").toString(), QStringLiteral("pomyanik"));
+        QCOMPARE(window->property("activeView").toString(), QStringLiteral("intercessions"));
         QTest::keyClick(window, Qt::Key_K, Qt::ControlModifier);
         QCOMPARE(window->property("activeView").toString(), QStringLiteral("confession"));
         QTest::keyClick(window, Qt::Key_M, Qt::ControlModifier);
         QCOMPARE(window->property("activeView").toString(), QStringLiteral("patterns"));
+        QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);
+        QCOMPARE(window->property("activeView").toString(), QStringLiteral("settings"));
         QTest::keyClick(window, Qt::Key_Escape);
         QCOMPARE(window->property("activeView").toString(), QStringLiteral("journal"));
 

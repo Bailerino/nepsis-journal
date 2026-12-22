@@ -55,7 +55,7 @@ Item {
                     Layout.fillWidth: true
                     winRoot: root.winRoot
                     eyebrow: qsTr("GRATITUDE")
-                    question: qsTr("What gift from God are you thankful for as this day begins?")
+                    question: backend.customPrompts.morningGratitude || qsTr("What gift from God are you thankful for as this day begins?")
                     placeholder: qsTr("Name a blessing, small or large, with a thankful heart…")
                     initialText: backend.morningGratitude
                     editorObjectName: "morningGratitudeEditor"
@@ -68,7 +68,7 @@ Item {
                     Layout.fillWidth: true
                     winRoot: root.winRoot
                     eyebrow: qsTr("WATCHFULNESS · NEPSIS")
-                    question: qsTr("What thought, passion, or distraction do you need to guard your heart against today?")
+                    question: backend.customPrompts.morningWatchfulness || qsTr("What thought, passion, or distraction do you need to guard your heart against today?")
                     placeholder: qsTr("Notice where impatience, anxiety, or pride may knock…")
                     initialText: backend.morningWatchfulness
                     editorObjectName: "morningWatchfulnessEditor"
@@ -81,7 +81,7 @@ Item {
                     Layout.fillWidth: true
                     winRoot: root.winRoot
                     eyebrow: qsTr("SERVICE & INTENTION")
-                    question: qsTr("How can you show patience, humility, or love to someone God places in your path today?")
+                    question: backend.customPrompts.morningIntention || qsTr("How can you show patience, humility, or love to someone God places in your path today?")
                     placeholder: qsTr("Set one quiet, concrete intention for the day ahead…")
                     initialText: backend.morningIntention
                     editorObjectName: "morningIntentionEditor"
@@ -114,7 +114,7 @@ Item {
                     Layout.fillWidth: true
                     winRoot: root.winRoot
                     eyebrow: qsTr("THANKSGIVING")
-                    question: qsTr("Where did you notice God's grace, beauty, or mercy today?")
+                    question: backend.customPrompts.eveningThanksgiving || qsTr("Where did you notice God's grace, beauty, or mercy today?")
                     placeholder: qsTr("Recall the quiet mercies of this day…")
                     initialText: backend.eveningThanksgiving
                     editorObjectName: "eveningThanksgivingEditor"
@@ -127,7 +127,7 @@ Item {
                     Layout.fillWidth: true
                     winRoot: root.winRoot
                     eyebrow: qsTr("EXAMINATION OF CONSCIENCE")
-                    question: qsTr("Where did you lose watchfulness, speak hastily, or turn away from peace today?")
+                    question: backend.customPrompts.eveningExamination || qsTr("Where did you lose watchfulness, speak hastily, or turn away from peace today?")
                     placeholder: qsTr("Be honest and gentle—bring each failing quietly before God…")
                     initialText: backend.eveningExamination
                     editorObjectName: "eveningExaminationEditor"
@@ -140,7 +140,7 @@ Item {
                     Layout.fillWidth: true
                     winRoot: root.winRoot
                     eyebrow: qsTr("ENTRUSTING TO GOD")
-                    question: qsTr("What burden or worry can you lay down in prayer before you rest tonight?")
+                    question: backend.customPrompts.eveningEntrusting || qsTr("What burden or worry can you lay down in prayer before you rest tonight?")
                     placeholder: qsTr("Release what you cannot carry and commend the night to Christ…")
                     initialText: backend.eveningEntrusting
                     editorObjectName: "eveningEntrustingEditor"

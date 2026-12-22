@@ -115,6 +115,7 @@ ColumnLayout {
         rowSpacing: 12
 
         component MetricTile: Rectangle {
+            id: tile
             required property string valueText
             required property string caption
             property color valueColor: theme.foreground
@@ -132,16 +133,16 @@ ColumnLayout {
 
                 Label {
                     Layout.alignment: Qt.AlignHCenter
-                    text: parent.parent.valueText
+                    text: tile.valueText
                     font.family: root.winRoot.serifFont
                     font.pixelSize: 22
                     font.weight: Font.DemiBold
-                    color: parent.parent.valueColor
+                    color: tile.valueColor
                 }
 
                 Label {
                     Layout.alignment: Qt.AlignHCenter
-                    text: parent.parent.caption
+                    text: tile.caption
                     font.pixelSize: 11
                     color: root.winRoot.textMuted
                 }

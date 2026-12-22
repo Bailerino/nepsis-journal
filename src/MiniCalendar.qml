@@ -201,22 +201,22 @@ Rectangle {
                             visible: modelData.hasMorning || modelData.hasEvening || modelData.hasReflection
 
                             Rectangle {
-                                width: 3
-                                height: 3
+                                Layout.preferredWidth: 3
+                                Layout.preferredHeight: 3
                                 radius: 1.5
                                 visible: modelData.hasMorning
                                 color: modelData.isSelected ? theme.accentForeground : root.winRoot.goldLeaf
                             }
                             Rectangle {
-                                width: 3
-                                height: 3
+                                Layout.preferredWidth: 3
+                                Layout.preferredHeight: 3
                                 radius: 1.5
                                 visible: modelData.hasEvening
                                 color: modelData.isSelected ? theme.accentForeground : theme.accent
                             }
                             Rectangle {
-                                width: 3
-                                height: 3
+                                Layout.preferredWidth: 3
+                                Layout.preferredHeight: 3
                                 radius: 1.5
                                 visible: modelData.hasReflection && !modelData.hasMorning && !modelData.hasEvening
                                 color: modelData.isSelected ? theme.accentForeground : root.winRoot.textSecondary

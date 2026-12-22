@@ -23,7 +23,7 @@
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("nepsis");
-    app.setApplicationVersion("0.2.0");
+    app.setApplicationVersion("0.3.0");
 
     // Matches the window to nepsis.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers
@@ -38,7 +38,7 @@ int main(int argc, char *argv[]) {
     QCommandLineOption dateOpt(QStringList{"d", "date"}, "Open journal on a specific date (YYYY-MM-DD).", "date");
     QCommandLineOption modeOpt(
         QStringList{"m", "mode"},
-        "Initial mode or view (morning, evening, reflection, pomyanik, confession, patterns).",
+        "Initial mode or view (morning, evening, reflection, intercessions, confession, patterns, settings).",
         "mode");
     parser.addOption(dateOpt);
     parser.addOption(modeOpt);
@@ -85,8 +85,13 @@ int main(int argc, char *argv[]) {
         initialMode = 1;
     } else if (modeArg == QStringLiteral("reflection")) {
         initialMode = 2;
-    } else if (modeArg == QStringLiteral("pomyanik")
-               || modeArg == QStringLiteral("confession")
+    } else if (modeArg == QStringLiteral("intercessions")
+               || modeArg == QStringLiteral("pomyanik")) {
+        initialView = QStringLiteral("intercessions");
+    } else if (modeArg == QStringLiteral("settings")
+               || modeArg == QStringLiteral("rule")) {
+        initialView = QStringLiteral("settings");
+    } else if (modeArg == QStringLiteral("confession")
                || modeArg == QStringLiteral("patterns")) {
         initialView = modeArg;
     }

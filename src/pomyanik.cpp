@@ -25,7 +25,7 @@ void appendSection(QString &out, const QString &heading, const QVector<Commemora
 } // namespace
 
 QString PomyanikData::toMarkdown() const {
-    QString out = QStringLiteral("# Commemorations (Pomyanik)\n\n");
+    QString out = QStringLiteral("# Intercessions\n\n");
     appendSection(out, QStringLiteral("For the Living"), living);
     appendSection(out, QStringLiteral("For Those in Need"), inNeed);
     appendSection(out, QStringLiteral("For the Departed"), departed);

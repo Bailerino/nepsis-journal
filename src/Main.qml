@@ -47,7 +47,7 @@ ApplicationWindow {
 
     // 0 = Morning, 1 = Evening, 2 = Reflection
     property int mode: typeof initialMode !== "undefined" ? initialMode : backend.defaultMode
-    // "journal" | "pomyanik" | "confession" | "patterns"
+    // "journal" | "intercessions" | "confession" | "patterns" | "settings"
     property string activeView: typeof initialView !== "undefined" ? initialView : "journal"
     property bool sidebarOpen: true
 
@@ -113,9 +113,10 @@ ApplicationWindow {
     Shortcut { sequence: "Alt+Left"; onActivated: { win.activeView = "journal"; backend.previousDay() } }
     Shortcut { sequence: "Alt+Right"; onActivated: { win.activeView = "journal"; backend.nextDay() } }
     Shortcut { sequence: "Ctrl+T"; onActivated: { win.activeView = "journal"; backend.goToToday() } }
-    Shortcut { sequence: "Ctrl+P"; onActivated: win.toggleSecondaryView("pomyanik") }
+    Shortcut { sequence: "Ctrl+P"; onActivated: win.toggleSecondaryView("intercessions") }
     Shortcut { sequence: "Ctrl+K"; onActivated: win.toggleSecondaryView("confession") }
     Shortcut { sequence: "Ctrl+M"; onActivated: win.toggleSecondaryView("patterns") }
+    Shortcut { sequence: "Ctrl+,"; onActivated: win.toggleSecondaryView("settings") }
     Shortcut {
         sequence: "Escape"
         enabled: win.activeView !== "journal" && !iconLightbox.opened && !helpOverlay.opened
@@ -287,12 +288,13 @@ ApplicationWindow {
 
                         Item { Layout.fillWidth: true }
 
-                        // Quiet secondary view pills: Pomyanik, Confession, Patterns.
+                        // Quiet secondary view pills: Intercessions, Confession, Patterns, Rule.
                         Repeater {
                             model: [
-                                { key: "pomyanik", objName: "navPomyanik", label: qsTr("Pomyanik"), tip: qsTr("Commemoration book (Ctrl+P)") },
+                                { key: "intercessions", objName: "navIntercessions", label: qsTr("Intercessions"), tip: qsTr("Intercessions (Ctrl+P)") },
                                 { key: "confession", objName: "navConfession", label: qsTr("Confession"), tip: qsTr("Confession preparation (Ctrl+K)") },
-                                { key: "patterns", objName: "navPatterns", label: qsTr("Patterns"), tip: qsTr("Looking Back patterns (Ctrl+M)") }
+                                { key: "patterns", objName: "navPatterns", label: qsTr("Patterns"), tip: qsTr("Looking Back patterns (Ctrl+M)") },
+                                { key: "settings", objName: "navSettings", label: qsTr("Rule"), tip: qsTr("Personal rule & settings (Ctrl+,)") }
                             ]
 
                             delegate: Rectangle {
@@ -420,12 +422,14 @@ ApplicationWindow {
                     clip: true
                     contentWidth: width
                     contentHeight: {
-                        if (win.activeView === "pomyanik")
-                            return pomyanikView.implicitHeight + 56
+                        if (win.activeView === "intercessions")
+                            return intercessionsView.implicitHeight + 56
                         if (win.activeView === "confession")
                             return confessionView.implicitHeight + 56
                         if (win.activeView === "patterns")
                             return patternsView.implicitHeight + 56
+                        if (win.activeView === "settings")
+                            return settingsView.implicitHeight + 56
                         return mainColumn.implicitHeight + 56
                     }
                     boundsBehavior: Flickable.StopAtBounds
@@ -527,11 +531,24 @@ ApplicationWindow {
                         }
                     }
 
-                    // Commemoration Book (Pomyanik) canvas.
-                    PomyanikView {
-                        id: pomyanikView
-                        objectName: "pomyanikView"
-                        visible: win.activeView === "pomyanik"
+                    // Intercessions canvas.
+                    IntercessionsView {
+                        id: intercessionsView
+                        objectName: "intercessionsView"
+                        visible: win.activeView === "intercessions"
+                        width: Math.min(parent.width - 48, 700)
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.top: parent.top
+                        anchors.topMargin: 28
+                        winRoot: win
+                        onBackRequested: win.openJournalView()
+                    }
+
+                    // Personal Rule & Settings canvas.
+                    SettingsView {
+                        id: settingsView
+                        objectName: "settingsView"
+                        visible: win.activeView === "settings"
                         width: Math.min(parent.width - 48, 700)
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.top: parent.top
