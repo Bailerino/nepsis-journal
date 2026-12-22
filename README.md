@@ -6,7 +6,7 @@
 
 ## What it does
 
-- **Daily Iconography, Liturgical Rhythm & Patristic Sayings**: Pairs 36 curated sayings from the Desert Fathers, Philokalia, St. John Chrysostom, St. Basil the Great, St. Isaac the Syrian, St. John Climacus, St. Seraphim of Sarov, St. Silouan, St. Paisios, and more with 8 authentic public-domain historical Orthodox icons. Includes a 100% offline Orthodox liturgical calendar (Pascha Computus, Great Feasts, fasting seasons, and Revised Julian / Old Calendar toggle) that subtly pairs seasonal icons and sayings. Press `Ctrl+I` (or click the icon) to contemplate it alone, filling the window; `Space` brings the next icon and `Esc` returns to the page.
+- **Daily Iconography, Liturgical Rhythm & Patristic Sayings**: Pairs 36 curated sayings from the Desert Fathers, Philokalia, St. John Chrysostom, St. Basil the Great, St. Isaac the Syrian, St. John Climacus, St. Seraphim of Sarov, St. Silouan, St. Paisios, and more with 8 authentic public-domain historical Orthodox icons. Includes a 100% offline Orthodox calendar, New or Old, that names each day's feast or season and its fast as the Antiochian or the Greek Archdiocese keeps it, and pairs seasonal icons and sayings. Press `Ctrl+I` (or click the icon) to contemplate it alone, filling the window; `Space` brings the next icon and `Esc` returns to the page.
 - **Morning & Evening Check-ins**:
   - **Morning**: Inner-state check-in (*Peaceful, Grateful, Watchful, Hopeful, Distracted, Restless, Heavy*) plus guided reflections on *Gratitude*, *Watchfulness (Nepsis)*, and *Service & Intention*.
   - **Evening**: Evening inner-state check-in plus *Thanksgiving*, *Examination of Conscience*, and *Entrusting to God*.

@@ -1,5 +1,4 @@
 #include "backend.h"
-#include "patristics.h"
 
 #include <QClipboard>
 #include <QDir>
@@ -11,6 +10,7 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QPromise>
+#include <QRegularExpression>
 #include <QSet>
 #include <QThreadPool>
 #include <QTime>
@@ -451,6 +451,23 @@ void Backend::toggleCalendarStyle() {
                          : QStringLiteral("revised_julian"));
 }
 
+void Backend::setArchdiocese(const QString &key) {
+    const Archdiocese next = ChurchYear::archdioceseFromKey(key);
+    if (m_archdiocese == next)
+        return;
+    m_archdiocese = next;
+    saveSettings();
+    updateLiturgical();
+}
+
+void Backend::setShowStreaks(bool show) {
+    if (m_showStreaks == show)
+        return;
+    m_showStreaks = show;
+    saveSettings();
+    emit settingsChanged();
+}
+
 void Backend::cycleQuote() {
     QVector<PatristicQuote> pool = Patristics::quotes();
     for (const auto &q : m_customQuotes)
@@ -857,9 +874,8 @@ QVariantList Backend::calendarMonthDays(int year, int month) const {
         cell.insert(QStringLiteral("hasMorning"), entry && entry->hasMorning());
         cell.insert(QStringLiteral("hasEvening"), entry && entry->hasEvening());
         cell.insert(QStringLiteral("hasReflection"), entry && entry->hasReflection());
-        cell.insert(QStringLiteral("isFastDay"), lit.isFastDay);
         cell.insert(QStringLiteral("isGreatFeast"), lit.isGreatFeast);
-        cell.insert(QStringLiteral("tooltip"), lit.summaryLine());
+        cell.insert(QStringLiteral("tooltip"), summaryOf(lit));
         cells.append(cell);
     }
     return cells;
@@ -1125,10 +1141,20 @@ QString Backend::formatLongDate(const QDate &date) const {
     return QLocale().toString(date, QLocale::LongFormat);
 }
 
-QString Backend::formatShortDate(const QDate &date) const {
+// The language's own way of writing a day, with its names cut short:
+// "Mon, Dec 21", or "man. den 21. dec." in Danish.
+QString Backend::formatShortDate(const QDate &date, bool withYear) const {
     if (!date.isValid())
         return {};
-    return QLocale().toString(date, QStringLiteral("ddd, MMM d"));
+    QString format = QLocale().dateFormat(QLocale::LongFormat);
+    format.replace(QStringLiteral("dddd"), QStringLiteral("ddd")).replace(QStringLiteral("MMMM"), QStringLiteral("MMM"));
+    if (!withYear) {
+        // The year, with the comma or the words that tie it to the rest.
+        static const QRegularExpression year(QStringLiteral("(?:[\\s,\u060c]|'[^']*')*y+(?:\\s*(?:'[^']*'|\u5e74))?"));
+        static const QRegularExpression leftAtTheStart(QStringLiteral("^[\\s.,]+"));
+        format.remove(year).remove(leftAtTheStart);
+    }
+    return QLocale().toString(date, format);
 }
 
 void Backend::loadDate(const QDate &date) {
@@ -1227,6 +1253,25 @@ void Backend::updateLiturgical() {
     emit liturgicalChanged();
 }
 
+QString Backend::summaryOf(const LiturgicalDay &day) const {
+    QStringList parts = day.feastNames();
+    if (parts.isEmpty())
+        parts << day.seasonName();
+    // The fast's few words stay together when a narrow window breaks the line.
+    if (const auto fast = ChurchYear::fast(day, m_calendarStyle, m_archdiocese))
+        parts << ChurchYear::label(day, *fast).replace(' ', QChar(QChar::Nbsp));
+    parts.removeAll(QString());
+    return parts.join(QStringLiteral("  ·  "));
+}
+
+QString Backend::fastNote() const {
+    const auto fast = ChurchYear::fast(m_liturgical, m_calendarStyle, m_archdiocese);
+    if (!fast || ChurchYear::label(m_liturgical, *fast).isEmpty())
+        return {};
+    const QString reason = ChurchYear::reason(m_liturgical, *fast);
+    return *fast == Fast::None ? reason : ChurchYear::allowance(*fast) + ' ' + reason;
+}
+
 QString Backend::metadataPath(const QString &fileName) const {
     return m_store.metadataDirectory() + '/' + fileName;
 }
@@ -1240,6 +1285,8 @@ void Backend::loadSettings() {
         return;
 
     m_calendarStyle = Liturgical::calendarStyleFromKey(saved.value(QStringLiteral("calendarStyle")).toString());
+    m_archdiocese = ChurchYear::archdioceseFromKey(saved.value(QStringLiteral("archdiocese")).toString());
+    m_showStreaks = saved.value(QStringLiteral("showStreaks")).toBool(false);
     m_lastConfessionDate = QDate::fromString(saved.value(QStringLiteral("lastConfessionDate")).toString(), Qt::ISODate);
     m_miniCalendarExpanded = saved.value(QStringLiteral("miniCalendarExpanded")).toBool(true);
     m_customPrompts.clear();
@@ -1268,6 +1315,8 @@ void Backend::saveSettings() {
     QString problem;
     const bool saved = m_settings.save([this](QJsonObject &settings) {
         settings.insert(QStringLiteral("calendarStyle"), Liturgical::calendarStyleKey(m_calendarStyle));
+        settings.insert(QStringLiteral("archdiocese"), ChurchYear::archdioceseKey(m_archdiocese));
+        settings.insert(QStringLiteral("showStreaks"), m_showStreaks);
         if (m_lastConfessionDate.isValid())
             settings.insert(QStringLiteral("lastConfessionDate"), m_lastConfessionDate.toString(Qt::ISODate));
         settings.insert(QStringLiteral("miniCalendarExpanded"), m_miniCalendarExpanded);

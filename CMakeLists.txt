@@ -39,3 +39,4 @@ install(FILES share/nepsis.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applicat
 install(FILES share/nepsis.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/nepsis)
 install(FILES src/fonts/OFL.txt DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/nepsis RENAME EBGaramond-OFL.txt)
+install(DIRECTORY licenses/ DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/nepsis)

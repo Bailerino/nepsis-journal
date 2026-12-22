@@ -17,6 +17,7 @@
 
 #include "backend.h"
 #include "backups.h"
+#include "churchyear.h"
 #include "customquotes.h"
 #include "journalstore.h"
 #include "liturgical.h"
@@ -144,10 +145,11 @@ QStringList placeholders(const QString &text) {
     return found;
 }
 
-// Every text the sources hand to qsTr() or tr(), and whether a call passes it
-// a count. It walks the code a token at a time, so a string never hides a
-// comment or the other way round, C++'s adjacent literals join, and QML's
-// single quotes count. A text that isn't a literal can't be in a catalog.
+// Every text the sources hand to qsTr() or tr(), or mark for later with
+// QT_TR_NOOP(), and whether a call passes it a count. It walks the code a token
+// at a time, so a string never hides a comment or the other way round, C++'s
+// adjacent literals join, and QML's single quotes count. A text that isn't a
+// literal can't be in a catalog.
 QMap<QString, bool> translatables(const QString &folder, QStringList *problems) {
     QMap<QString, bool> found;
     for (const QFileInfo &info : QDir(folder).entryInfoList({"*.qml", "*.js", "*.cpp", "*.h"}, QDir::Files)) {
@@ -200,7 +202,7 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
                     ++i;
                 const QString word = code.mid(start, i - start);
                 skipSpace();
-                if ((word != "qsTr" && word != "tr") || i >= code.size() || code[i] != '(')
+                if ((word != "qsTr" && word != "tr" && word != "QT_TR_NOOP") || i >= code.size() || code[i] != '(')
                     continue;
                 ++i;
                 skipSpace();
@@ -922,41 +924,167 @@ private slots:
         QCOMPARE(backend.morningGratitude(), QStringLiteral("Conflicting remote edit"));
     }
 
-    void liturgicalComputusFeastsAndFastingRules() {
+    void feastsAndSeasonsFollowTheChurchsYear() {
         // Known Orthodox Pascha dates (Gregorian).
         QCOMPARE(Liturgical::orthodoxPascha(2025), QDate(2025, 4, 20));
         QCOMPARE(Liturgical::orthodoxPascha(2026), QDate(2026, 4, 12));
         QCOMPARE(Liturgical::orthodoxPascha(2027), QDate(2027, 5, 2));
 
-        // 2026 Pascha & Bright Week (Fast-Free).
-        const LiturgicalDay pascha2026 = Liturgical::dayInfo(QDate(2026, 4, 12));
-        QCOMPARE(pascha2026.feastName, QStringLiteral("Holy Pascha"));
-        QVERIFY(!pascha2026.isFastDay);
-        QCOMPARE(pascha2026.fastingLevel, QStringLiteral("fast_free"));
+        struct Day {
+            QDate date;
+            QStringList feasts;
+            QString season;
+            QString icon;
+        };
+        const QVector<Day> newCalendar = {
+            {{2026, 1, 31}, {}, "", ""},
+            {{2026, 2, 1}, {"Sunday of the Publican & the Pharisee"}, "Triodion", ""},
+            {{2026, 2, 15}, {"Judgment Sunday (Meatfare)"}, "Triodion", ""},
+            {{2026, 2, 16}, {}, "Cheesefare Week", ""},
+            {{2026, 2, 22}, {"Forgiveness Sunday (Cheesefare)"}, "Cheesefare Week", ""},
+            {{2026, 2, 23}, {}, "Great Lent · Week 1", ""},
+            {{2026, 3, 22}, {"Sunday of St. John Climacus"}, "Great Lent · Week 4", "ladder"},
+            {{2026, 3, 25}, {"Annunciation of the Theotokos"}, "Great Lent · Week 5", "vladimirskaya"},
+            {{2026, 4, 4}, {"Lazarus Saturday"}, "Great Lent", ""},
+            {{2026, 4, 6}, {"Great & Holy Monday"}, "Holy Week", "pantocrator"},
+            {{2026, 4, 12}, {"Holy Pascha"}, "Bright Week", "pantocrator"},
+            {{2026, 4, 15}, {}, "Bright Week", "pantocrator"},
+            {{2026, 4, 19}, {"Thomas Sunday"}, "Paschaltide", ""},
+            {{2026, 5, 6}, {"Mid-Pentecost"}, "Paschaltide", ""},
+            {{2026, 5, 31}, {"Holy Pentecost"}, "Paschaltide", "trinity"},
+            {{2026, 6, 1}, {}, "Trinity Week", "trinity"},
+            {{2026, 6, 7}, {"Sunday of All Saints"}, "", ""},
+            {{2026, 6, 8}, {}, "Apostles' Fast", ""},
+            {{2026, 6, 29}, {"Sts. Peter & Paul"}, "", "pantocrator"},
+            {{2026, 8, 6}, {"Transfiguration of the Lord"}, "Dormition Fast", "pantocrator"},
+            {{2026, 11, 14}, {}, "", ""},
+            {{2026, 11, 15}, {}, "Nativity Fast", ""},
+            {{2026, 12, 25}, {"Nativity of Christ"}, "Christmastide", "vladimirskaya"},
+            {{2027, 1, 5}, {"Eve of Theophany"}, "", ""},
+            // Pascha so late that the Apostles' Fast is over before it begins.
+            {{2024, 7, 1}, {}, "", ""},
+            // Two feasts on one day, the greater one first.
+            {{2029, 3, 25}, {"Annunciation of the Theotokos", "Sunday of St. Mary of Egypt"}, "Great Lent · Week 5",
+             "vladimirskaya"},
+        };
+        const QVector<Day> oldCalendar = {
+            {{2026, 1, 7}, {"Nativity of Christ"}, "Christmastide", "vladimirskaya"},
+            {{2026, 4, 7}, {"Great & Holy Tuesday", "Annunciation of the Theotokos"}, "Holy Week", "pantocrator"},
+            {{2026, 7, 11}, {}, "Apostles' Fast", ""},
+            {{2026, 7, 12}, {"Sts. Peter & Paul"}, "", "pantocrator"},
+            {{2026, 12, 25}, {}, "Nativity Fast", ""},
+            {{2027, 1, 18}, {"Eve of Theophany"}, "", ""},
+            {{2075, 4, 7}, {"Holy Pascha", "Annunciation of the Theotokos"}, "Bright Week", "pantocrator"},
+        };
+        const auto check = [](const QVector<Day> &days, CalendarStyle style) {
+            for (const Day &expected : days) {
+                const LiturgicalDay day = Liturgical::dayInfo(expected.date, style);
+                const auto describe = [&](const QStringList &feasts, const QString &season, const QString &icon) {
+                    return expected.date.toString(Qt::ISODate) + ": " + (feasts + QStringList{season, icon}).join(" | ");
+                };
+                QCOMPARE(describe(day.feastNames(), day.seasonName(), day.suggestedIconKey),
+                         describe(expected.feasts, expected.season, expected.icon));
+            }
+        };
+        check(newCalendar, CalendarStyle::RevisedJulian);
+        check(oldCalendar, CalendarStyle::OldCalendar);
 
-        const LiturgicalDay brightWed = Liturgical::dayInfo(QDate(2026, 4, 15));
-        QCOMPARE(brightWed.seasonName, QStringLiteral("Bright Week"));
-        QVERIFY(!brightWed.isFastDay);
+        const LiturgicalDay climacus = Liturgical::dayInfo(QDate(2026, 3, 22));
+        QCOMPARE(Patristics::quoteForDate(climacus.date, climacus).iconKey, QStringLiteral("ladder"));
+    }
 
-        // Great Lent 2026: Clean Monday is Feb 23, Climacus Sunday is March 22 (delta = -21).
-        const LiturgicalDay cleanMon = Liturgical::dayInfo(QDate(2026, 2, 23));
-        QVERIFY(cleanMon.seasonName.startsWith(QStringLiteral("Great Lent")));
-        QVERIFY(cleanMon.isFastDay);
-        QCOMPARE(cleanMon.fastingLevel, QStringLiteral("strict"));
+    void fastsMatchThePublishedCalendars() {
+        // The days on which Antioch's own calendar differs from what the app
+        // shows, each departing from its rule in that year alone.
+        const QStringList known = {
+            "2023-02-17", "2023-07-26", "2024-04-18", "2024-12-17", "2025-06-04", "2025-07-11", "2025-12-17",
+            "2026-01-14", "2026-02-27", "2026-03-23", "2026-03-26", "2026-06-24", "2026-07-10", "2026-11-11",
+        };
+        QMap<QByteArray, int> compared;
+        QMap<QByteArray, QStringList> misses;
+        const QString path = QFINDTESTDATA("data/published-fasts.txt");
+        for (const QByteArray &line : read(path).split('\n')) {
+            const QList<QByteArray> words = line.split(' ');
+            if (line.startsWith('#') || words.size() != 3)
+                continue;
+            const Archdiocese archdiocese = ChurchYear::archdioceseFromKey(QString::fromLatin1(words[0]));
+            const QDate first = QDate::fromString(QString::fromLatin1(words[1] + "-01"), Qt::ISODate);
+            for (int i = 0; i < words[2].size(); ++i) {
+                if (words[2][i] == '.')
+                    continue;
+                const LiturgicalDay day = Liturgical::dayInfo(first.addDays(i));
+                const auto fast = ChurchYear::fast(day, CalendarStyle::RevisedJulian, archdiocese);
+                ++compared[words[0]];
+                if (!fast || "NDFWVS"[int(*fast)] != words[2][i])
+                    misses[words[0]] << day.date.toString(Qt::ISODate);
+            }
+        }
+        QCOMPARE(compared.value("greek"), 3683);
+        QCOMPARE(misses.value("greek"), QStringList());
+        QCOMPARE(compared.value("antiochian"), 971);
+        QCOMPARE(misses.value("antiochian"), known);
+    }
 
-        const LiturgicalDay climacusSun = Liturgical::dayInfo(QDate(2026, 3, 22));
-        QCOMPARE(climacusSun.feastName, QStringLiteral("Sunday of St. John Climacus"));
-        QCOMPARE(climacusSun.suggestedIconKey, QStringLiteral("ladder"));
-        QCOMPARE(Patristics::quoteForDate(QDate(2026, 3, 22), climacusSun).iconKey, QStringLiteral("ladder"));
+    void everyFastSaysWhatAndWhy() {
+        const QString weekly("Wednesdays and Fridays are fasts through most of the year.");
+        const QString untilAscension("The Antiochian Archdiocese keeps no fasts from Pascha to Ascension.");
+        QStringList wrong;
+        for (const CalendarStyle style : {CalendarStyle::RevisedJulian, CalendarStyle::OldCalendar}) {
+            for (const Archdiocese archdiocese : {Archdiocese::Antiochian, Archdiocese::Greek}) {
+                for (QDate date(2000, 1, 1); date.year() < 2100; date = date.addDays(1)) {
+                    const LiturgicalDay day = Liturgical::dayInfo(date, style);
+                    const auto fast = ChurchYear::fast(day, style, archdiocese);
+                    const bool weekday = date.dayOfWeek() == Qt::Wednesday || date.dayOfWeek() == Qt::Friday;
+                    const QString label = fast ? ChurchYear::label(day, *fast) : QString();
+                    const QString reason = fast ? ChurchYear::reason(day, *fast) : QString();
+                    if (!fast || ((*fast != Fast::None || weekday) && (label.isEmpty() || reason.isEmpty()))
+                        || (reason == weekly && !weekday)
+                        || (reason == untilAscension && archdiocese == Archdiocese::Greek))
+                        wrong << date.toString(Qt::ISODate) + ' ' + ChurchYear::archdioceseKey(archdiocese) + ' '
+                                + Liturgical::calendarStyleKey(style) + ": " + label + " / " + reason;
+                }
+            }
+        }
+        QCOMPARE(wrong.mid(0, 20), QStringList());
 
-        // Revised Julian vs Old Calendar Nativity (Dec 25 vs Jan 7).
-        const LiturgicalDay newCalNativity = Liturgical::dayInfo(QDate(2026, 12, 25), CalendarStyle::RevisedJulian);
-        QCOMPARE(newCalNativity.feastName, QStringLiteral("Nativity of Christ"));
-        QVERIFY(!newCalNativity.isFastDay);
+        // Outside the table's years it says nothing rather than guess.
+        for (const QDate &date : {QDate(1999, 12, 31), QDate(2100, 1, 1), QDate()}) {
+            const LiturgicalDay day = Liturgical::dayInfo(date);
+            QVERIFY(!ChurchYear::fast(day, CalendarStyle::RevisedJulian, Archdiocese::Antiochian));
+        }
+    }
 
-        const LiturgicalDay oldCalNativity = Liturgical::dayInfo(QDate(2026, 1, 7), CalendarStyle::OldCalendar);
-        QCOMPARE(oldCalNativity.feastName, QStringLiteral("Nativity of Christ"));
-        QVERIFY(!oldCalNativity.isFastDay);
+    void theGoldLineTellsTheFastOfTheChosenArchdiocese() {
+        QTemporaryDir dir;
+        const auto said = [&](const QDate &date) {
+            Backend backend(dir.path() + "/entries", date);
+            return (backend.liturgicalSummary() + " / " + backend.fastNote()).replace(QChar(QChar::Nbsp), ' ');
+        };
+        // Both of these were called fasts before.
+        QCOMPARE(said({2027, 1, 6}), QStringLiteral("Theophany of the Lord  ·  No fast / The feast of Theophany is never a fast."));
+        QCOMPARE(said({2027, 3, 7}), QStringLiteral("Judgment Sunday (Meatfare) / "));
+        QCOMPARE(said({2026, 12, 22}), QStringLiteral("Nativity Fast  ·  Strict fast / "
+                                                     "No meat, fish, dairy, eggs, wine, or oil. Part of the Nativity Fast."));
+        // An ordinary Thursday has nothing to say.
+        QCOMPARE(said({2026, 7, 9}), QStringLiteral(" / "));
+
+        const QDate holyThursday(2027, 4, 29);
+        QVERIFY(said(holyThursday).startsWith("Great & Holy Thursday  ·  Wine allowed / "));
+        QVERIFY(said({2027, 5, 12}).contains("keeps no fasts from Pascha to Ascension"));
+        {
+            Backend backend(dir.path() + "/entries", holyThursday);
+            QCOMPARE(backend.archdiocese(), QStringLiteral("antiochian"));
+            QVERIFY(!backend.showStreaks());
+            QSignalSpy changed(&backend, &Backend::liturgicalChanged);
+            backend.setArchdiocese(QStringLiteral("greek"));
+            backend.setShowStreaks(true);
+            QCOMPARE(changed.count(), 1);
+        }
+        QVERIFY(said(holyThursday).startsWith("Great & Holy Thursday  ·  Wine and oil allowed / "));
+        QVERIFY(said({2027, 5, 12}).startsWith("Paschaltide  ·  Wine and oil allowed / "));
+        Backend backend(dir.path() + "/entries", holyThursday);
+        QCOMPARE(backend.archdiocese(), QStringLiteral("greek"));
+        QVERIFY(backend.showStreaks());
     }
 
     void pomyanikRoundTripAndMutations() {
@@ -1438,6 +1566,54 @@ private slots:
         QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
     }
 
+    // The settings page's new choices, and what follows from them.
+    void windowFollowsTheFastsStreaksAndLanguage() {
+        QTemporaryDir dir;
+        const QString entries = dir.path() + "/entries";
+        QVERIFY(QDir().mkpath(entries));
+        QVERIFY(write(entries + "/2027-04-28.md", "## Morning\n\n### Gratitude\nRain.\n"));
+        QVERIFY(write(entries + "/2027-04-29.md", "## Morning\n\n### Gratitude\nBread.\n"));
+        TestWindow app(dir.path(), QDate(2027, 4, 29));
+        QVERIFY(app.isReady());
+        const auto text = [&](const char *name) {
+            return app.find(name)->property("text").toString().replace(QChar(QChar::Nbsp), ' ');
+        };
+        QCOMPARE(text("liturgicalSummaryLabel"), QStringLiteral("Great & Holy Thursday  ·  Wine allowed"));
+        QCOMPARE(app.backend.formatShortDate(QDate(2027, 4, 29)), QStringLiteral("Thu, Apr 29"));
+
+        // Streaks stay out of sight until they are asked for.
+        QCOMPARE(text("streakLabel"), QStringLiteral("Daily Watchfulness"));
+        app.press(Qt::Key_M, Qt::ControlModifier);
+        QVERIFY(!app.find("longestStreak")->isVisible());
+        app.press(Qt::Key_Comma, Qt::ControlModifier);
+        app.click(app.find("fastsOf_greek"));
+        QCOMPARE(app.backend.archdiocese(), QStringLiteral("greek"));
+        auto *streaks = app.find("showStreaks");
+        QVERIFY(!streaks->property("checked").toBool());
+        streaks->forceActiveFocus();
+        app.press(Qt::Key_Space);
+        QVERIFY(app.backend.showStreaks());
+        QCOMPARE(text("streakLabel"), QStringLiteral("2 day streak"));
+        app.press(Qt::Key_M, Qt::ControlModifier);
+        QVERIFY(app.find("longestStreak")->isVisible());
+        app.press(Qt::Key_Escape);
+        QCOMPARE(text("liturgicalSummaryLabel"), QStringLiteral("Great & Holy Thursday  ·  Wine and oil allowed"));
+
+        // Feasts, fasts and questions change with the desktop's language; the
+        // day's file keeps its question in English.
+        const QString question = app.backend.reflectionPrompt();
+        QVERIFY(Patristics::reflectionPrompts().contains(question));
+        QVERIFY(write(dir.path() + "/language", "da\n"));
+        QTRY_COMPARE(text("liturgicalSummaryLabel"),
+                     QStringLiteral("Den store og hellige torsdag  ·  Vin og olie tilladt"));
+        QVERIFY(app.backend.reflectionPrompt() != question);
+        QCOMPARE(app.backend.formatShortDate(QDate(2027, 4, 29)), QStringLiteral("tors. den 29. apr."));
+        app.backend.setReflectionBody(QStringLiteral("Stille."));
+        QVERIFY(app.backend.saveNow());
+        QVERIFY(read(entries + "/2027-04-29.md").contains(question.toUtf8()));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
     void windowShowsWhatASecondStartAskedFor() {
         QTemporaryDir dir;
         TestWindow app(dir.path(), QDate(2026, 12, 22));
@@ -1621,6 +1797,12 @@ private slots:
         QVERIFY(sidebar && sidebar->isVisible());
         window->resize(window->minimumWidth(), 800);
         QTRY_VERIFY(!sidebar->isVisible());
+        // The longest date leaves the way to the next day clear.
+        backend.selectDate(QStringLiteral("2026-09-23"));
+        auto *next = app.find("nextDayButton"), *back = app.find("todayButton");
+        QVERIFY(back->isVisible());
+        QTRY_VERIFY(next->mapToScene({next->width(), 0}).x() <= back->mapToScene({}).x());
+        backend.goToToday();
         for (const QString name : {"Intercessions", "Confession", "Patterns", "Settings", "Journal"}) {
             QTest::keyClick(window, Qt::Key_B, Qt::ControlModifier);
             QVERIFY(sidebar->isVisible());

@@ -36,6 +36,7 @@
         <file alias="icons/palamas.jpg">icons/palamas.jpg</file>
         <file alias="fonts/EBGaramond.ttf">fonts/EBGaramond.ttf</file>
         <file alias="fonts/EBGaramond-Italic.ttf">fonts/EBGaramond-Italic.ttf</file>
+        <file alias="data/church-year.txt">data/church-year.txt</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/da.json">i18n/da.json</file>
     </qresource>

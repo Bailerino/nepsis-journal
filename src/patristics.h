@@ -37,6 +37,9 @@ PatristicQuote nextQuote(int currentId);
 const QStringList &reflectionPrompts();
 QString promptForDate(const QDate &date);
 QString nextPrompt(const QString &currentPrompt);
+// A question in the desktop's language. One that isn't the app's own, kept in
+// a day's file, comes back as it is.
+QString promptInWords(const QString &prompt);
 
 const QStringList &canonicalStates();
 

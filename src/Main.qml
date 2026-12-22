@@ -122,9 +122,9 @@ ApplicationWindow {
         return backend.formatLongDate(dateObj)
     }
 
-    function formatShortDate(dateObj) {
+    function formatShortDate(dateObj, withYear) {
         void(translator.language)
-        return backend.formatShortDate(dateObj)
+        return backend.formatShortDate(dateObj, withYear === true)
     }
 
     function stateLabel(key) {
@@ -262,8 +262,21 @@ ApplicationWindow {
 
                 // The day being read, and the way to its neighbors.
                 Item {
+                    id: header
                     Layout.fillWidth: true
                     Layout.preferredHeight: win.px(56)
+
+                    // What the buttons at both ends leave between them.
+                    readonly property real roomStart: win.rightToLeft ? endButtons.x + endButtons.width
+                                                                      : sidebarButton.x + sidebarButton.width
+                    readonly property real roomEnd: win.rightToLeft ? sidebarButton.x : endButtons.x
+
+                    TextMetrics {
+                        id: longDate
+                        font.family: win.serifFont
+                        font.pixelSize: win.textQuestion
+                        text: win.formatLongDate(backend.currentDate)
+                    }
 
                     ToolButton {
                         id: sidebarButton
@@ -291,11 +304,15 @@ ApplicationWindow {
                     }
 
                     Row {
-                        anchors.centerIn: parent
+                        id: dayRow
+                        // In the middle of the page, or as near it as the buttons allow.
+                        x: Math.max(header.roomStart, Math.min((parent.width - width) / 2, header.roomEnd - width))
+                        anchors.verticalCenter: parent.verticalCenter
                         visible: win.activeView === "journal"
                         spacing: win.px(4)
 
                         ToolButton {
+                            id: prevDay
                             objectName: "prevDayButton"
                             anchors.verticalCenter: parent.verticalCenter
                             focusPolicy: Qt.NoFocus
@@ -315,13 +332,15 @@ ApplicationWindow {
                         Label {
                             objectName: "dateHeading"
                             anchors.verticalCenter: parent.verticalCenter
-                            text: win.formatLongDate(backend.currentDate)
-                            font.family: win.serifFont
-                            font.pixelSize: win.textQuestion
+                            text: longDate.advanceWidth + prevDay.width + nextDay.width + 2 * dayRow.spacing
+                                  <= header.roomEnd - header.roomStart
+                                ? longDate.text : win.formatShortDate(backend.currentDate, true)
+                            font: longDate.font
                             color: theme.foreground
                         }
 
                         ToolButton {
+                            id: nextDay
                             objectName: "nextDayButton"
                             anchors.verticalCenter: parent.verticalCenter
                             focusPolicy: Qt.NoFocus
@@ -342,6 +361,7 @@ ApplicationWindow {
                     }
 
                     Row {
+                        id: endButtons
                         anchors.right: parent.right
                         anchors.rightMargin: win.px(12)
                         anchors.verticalCenter: parent.verticalCenter

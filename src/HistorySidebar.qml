@@ -64,7 +64,7 @@ Rectangle {
                 Label {
                     objectName: "streakLabel"
                     Layout.maximumWidth: root.width - root.winRoot.px(80)
-                    text: backend.streakDays > 0
+                    text: backend.showStreaks && backend.streakDays > 0
                         ? qsTr("%Ln day streak", "", backend.streakDays)
                         : qsTr("Daily Watchfulness")
                     font.pixelSize: root.winRoot.textCaption

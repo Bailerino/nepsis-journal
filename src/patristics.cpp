@@ -1,5 +1,7 @@
 #include "patristics.h"
 
+#include <QCoreApplication>
+
 namespace Patristics {
 
 const QVector<SacredIcon> &sacredIcons() {
@@ -171,11 +173,11 @@ PatristicQuote quoteForDate(const QDate &date, const LiturgicalDay &liturgical) 
     const qint64 jd = date.isValid() ? date.toJulianDay() : QDate::currentDate().toJulianDay();
 
     // Pair signature feasts and seasons with matching Patristic quotes & icons.
-    if (liturgical.feastName == QStringLiteral("Sunday of St. Gregory Palamas"))
+    if (liturgical.pascha == -35 && liturgical.suggestedIconKey == QStringLiteral("palamas"))
         return quoteById(26); // St. Gregory Palamas
-    if (liturgical.feastName == QStringLiteral("Sunday of St. John Climacus"))
+    if (liturgical.pascha == -21 && liturgical.suggestedIconKey == QStringLiteral("ladder"))
         return quoteById(7); // St. John Climacus + Ladder icon
-    if (liturgical.feastName == QStringLiteral("Holy Pentecost"))
+    if (liturgical.pascha == 49)
         return quoteById(25); // St. Dorotheus + Trinity icon
 
     if (!liturgical.suggestedIconKey.isEmpty()) {
@@ -191,8 +193,7 @@ PatristicQuote quoteForDate(const QDate &date, const LiturgicalDay &liturgical) 
     }
 
     // During Great Lent or Holy Week, favor repentance, stillness, and fasting sayings.
-    if (liturgical.seasonName.startsWith(QStringLiteral("Great Lent"))
-        || liturgical.seasonName == QStringLiteral("Holy Week")) {
+    if (liturgical.season == Season::GreatLent || liturgical.season == Season::HolyWeek) {
         static const QVector<int> lentIds = {1, 7, 8, 9, 17, 19, 20, 21, 27, 29, 31};
         const int pick = lentIds[static_cast<int>(qAbs(jd) % lentIds.size())];
         return quoteById(pick);
@@ -209,34 +210,39 @@ PatristicQuote nextQuote(int currentId) {
     return list[next < 0 ? 0 : next];
 }
 
+// In English, as a day's file keeps its question; marked for the catalogs.
 const QStringList &reflectionPrompts() {
     static const QStringList prompts = {
-        QStringLiteral("Where did you sense inner stillness today, even for a brief moment?"),
-        QStringLiteral("What recurring thought keeps pulling your attention away from the present hour?"),
-        QStringLiteral("Who in your life could use quiet patience or unspoken prayer today?"),
-        QStringLiteral("If you practiced fasting of the tongue today, what words would you leave unsaid?"),
-        QStringLiteral("What small, ordinary duty in front of you can be offered to God with care?"),
-        QStringLiteral("Where is pride subtly disguising itself as frustration or urgency?"),
-        QStringLiteral("What memory or blessing from this week fills your heart with quiet gratitude?"),
-        QStringLiteral("When you felt hurried or anxious today, what helped bring your mind back to your heart?"),
-        QStringLiteral("Is there someone you are still holding a quiet resentment toward—and what would mercy look like?"),
-        QStringLiteral("How can you make a small sanctuary of silence in your schedule tomorrow?"),
-        QStringLiteral("What did today's Patristic saying reveal about a habit you are trying to heal?"),
-        QStringLiteral("Where did you choose comfort or distraction over watchfulness today?"),
-        QStringLiteral("What fear are you carrying that you have not yet placed into God's hands?"),
-        QStringLiteral("Recall a moment of beauty you noticed today—light, a voice, a kindness, creation."),
-        QStringLiteral("How did you treat the people closest to you when you were tired?"),
-        QStringLiteral("What does 'beginning again today' mean for your spiritual rule right now?"),
-        QStringLiteral("Which sense—sight, speech, or consumption of news—needs gentler guarding this week?"),
-        QStringLiteral("Write a short, honest prayer in your own words for someone who is struggling."),
-        QStringLiteral("Where did you notice humility or grace in another person today?"),
-        QStringLiteral("What unnecessary burden are you trying to control that belongs to God alone?"),
-        QStringLiteral("How does your inner state right now compare with how you felt this morning?"),
-        QStringLiteral("What is one concrete act of hidden kindness you can offer tomorrow?"),
-        QStringLiteral("If your heart were a quiet cell today, what would you clear out to restore peace?"),
-        QStringLiteral("End the day in thanksgiving: name three quiet mercies that might easily go unnoticed."),
+        QT_TR_NOOP("Where did you sense inner stillness today, even for a brief moment?"),
+        QT_TR_NOOP("What recurring thought keeps pulling your attention away from the present hour?"),
+        QT_TR_NOOP("Who in your life could use quiet patience or unspoken prayer today?"),
+        QT_TR_NOOP("If you practiced fasting of the tongue today, what words would you leave unsaid?"),
+        QT_TR_NOOP("What small, ordinary duty in front of you can be offered to God with care?"),
+        QT_TR_NOOP("Where is pride subtly disguising itself as frustration or urgency?"),
+        QT_TR_NOOP("What memory or blessing from this week fills your heart with quiet gratitude?"),
+        QT_TR_NOOP("When you felt hurried or anxious today, what helped bring your mind back to your heart?"),
+        QT_TR_NOOP("Is there someone you are still holding a quiet resentment toward—and what would mercy look like?"),
+        QT_TR_NOOP("How can you make a small sanctuary of silence in your schedule tomorrow?"),
+        QT_TR_NOOP("What did today's Patristic saying reveal about a habit you are trying to heal?"),
+        QT_TR_NOOP("Where did you choose comfort or distraction over watchfulness today?"),
+        QT_TR_NOOP("What fear are you carrying that you have not yet placed into God's hands?"),
+        QT_TR_NOOP("Recall a moment of beauty you noticed today—light, a voice, a kindness, creation."),
+        QT_TR_NOOP("How did you treat the people closest to you when you were tired?"),
+        QT_TR_NOOP("What does 'beginning again today' mean for your spiritual rule right now?"),
+        QT_TR_NOOP("Which sense—sight, speech, or consumption of news—needs gentler guarding this week?"),
+        QT_TR_NOOP("Write a short, honest prayer in your own words for someone who is struggling."),
+        QT_TR_NOOP("Where did you notice humility or grace in another person today?"),
+        QT_TR_NOOP("What unnecessary burden are you trying to control that belongs to God alone?"),
+        QT_TR_NOOP("How does your inner state right now compare with how you felt this morning?"),
+        QT_TR_NOOP("What is one concrete act of hidden kindness you can offer tomorrow?"),
+        QT_TR_NOOP("If your heart were a quiet cell today, what would you clear out to restore peace?"),
+        QT_TR_NOOP("End the day in thanksgiving: name three quiet mercies that might easily go unnoticed."),
     };
     return prompts;
+}
+
+QString promptInWords(const QString &prompt) {
+    return QCoreApplication::translate("Patristics", prompt.toUtf8().constData());
 }
 
 QString promptForDate(const QDate &date) {

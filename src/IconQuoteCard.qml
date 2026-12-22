@@ -48,6 +48,8 @@ Item {
                 // A tall icon loses its foot, never the face.
                 verticalAlignment: Image.AlignTop
                 asynchronous: false
+                // Read at about the size it is shown, so it is smooth on any display.
+                sourceSize.width: root.winRoot.px(116) * 3
                 mipmap: true
                 smooth: true
             }
@@ -74,11 +76,22 @@ Item {
         Label {
             objectName: "liturgicalSummaryLabel"
             Layout.fillWidth: true
-            visible: !root.compact && backend.liturgicalSummary.length > 0
-            text: backend.liturgicalSummary
+            visible: !root.compact && text.length > 0
+            text: {
+                void(translator.language)
+                return backend.liturgicalSummary
+            }
             font.pixelSize: root.winRoot.textUi
             color: root.winRoot.goldLeaf
             wrapMode: Text.Wrap
+
+            // What may be eaten today, and why.
+            HoverHandler { id: summaryHover }
+            ToolTip.visible: summaryHover.hovered && ToolTip.text.length > 0
+            ToolTip.text: {
+                void(translator.language)
+                return backend.fastNote
+            }
         }
 
         Label {

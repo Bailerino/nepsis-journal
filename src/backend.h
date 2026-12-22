@@ -1,10 +1,12 @@
 #pragma once
 
 #include "backups.h"
+#include "churchyear.h"
 #include "customquotes.h"
 #include "journalstore.h"
 #include "liturgical.h"
 #include "notesfile.h"
+#include "patristics.h"
 #include "pomyanik.h"
 #include "reminders.h"
 #include "settingsfile.h"
@@ -41,11 +43,11 @@ class Backend : public QObject {
     Q_PROPERTY(QString iconProvenance READ iconProvenance NOTIFY entryChanged)
 
     Q_PROPERTY(QString calendarStyle READ calendarStyle WRITE setCalendarStyle NOTIFY liturgicalChanged)
+    Q_PROPERTY(QString archdiocese READ archdiocese WRITE setArchdiocese NOTIFY liturgicalChanged)
+    // The day's feast or season with its fast, and what that fast allows and
+    // why. In the desktop's language: read translator.language beside them.
     Q_PROPERTY(QString liturgicalSummary READ liturgicalSummary NOTIFY liturgicalChanged)
-    Q_PROPERTY(QString liturgicalFeast READ liturgicalFeast NOTIFY liturgicalChanged)
-    Q_PROPERTY(QString liturgicalSeason READ liturgicalSeason NOTIFY liturgicalChanged)
-    Q_PROPERTY(QString liturgicalFasting READ liturgicalFasting NOTIFY liturgicalChanged)
-    Q_PROPERTY(bool isLiturgicalFast READ isLiturgicalFast NOTIFY liturgicalChanged)
+    Q_PROPERTY(QString fastNote READ fastNote NOTIFY liturgicalChanged)
 
     Q_PROPERTY(QStringList morningStates READ morningStates NOTIFY entryChanged)
     Q_PROPERTY(QStringList eveningStates READ eveningStates NOTIFY entryChanged)
@@ -84,6 +86,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString historyFilter READ historyFilter WRITE setHistoryFilter NOTIFY historyChanged)
     Q_PROPERTY(QString stateFilter READ stateFilter WRITE setStateFilter NOTIFY historyChanged)
     Q_PROPERTY(bool miniCalendarExpanded READ miniCalendarExpanded WRITE setMiniCalendarExpanded NOTIFY settingsChanged)
+    Q_PROPERTY(bool showStreaks READ showStreaks WRITE setShowStreaks NOTIFY settingsChanged)
     Q_PROPERTY(int streakDays READ streakDays NOTIFY historyChanged)
     Q_PROPERTY(int longestStreakDays READ longestStreakDays NOTIFY historyChanged)
     Q_PROPERTY(int totalEntries READ totalEntries NOTIFY historyChanged)
@@ -140,11 +143,9 @@ public:
     QString iconProvenance() const;
 
     QString calendarStyle() const { return Liturgical::calendarStyleKey(m_calendarStyle); }
-    QString liturgicalSummary() const { return m_liturgical.summaryLine(); }
-    QString liturgicalFeast() const { return m_liturgical.feastName; }
-    QString liturgicalSeason() const { return m_liturgical.seasonName; }
-    QString liturgicalFasting() const { return m_liturgical.fastingLabel; }
-    bool isLiturgicalFast() const { return m_liturgical.isFastDay; }
+    QString archdiocese() const { return ChurchYear::archdioceseKey(m_archdiocese); }
+    QString liturgicalSummary() const { return summaryOf(m_liturgical); }
+    QString fastNote() const;
 
     QStringList morningStates() const { return m_entry.morningStates; }
     QStringList eveningStates() const { return m_entry.eveningStates; }
@@ -155,7 +156,7 @@ public:
     QString eveningThanksgiving() const { return m_entry.eveningThanksgiving; }
     QString eveningExamination() const { return m_entry.eveningExamination; }
     QString eveningEntrusting() const { return m_entry.eveningEntrusting; }
-    QString reflectionPrompt() const { return m_entry.reflectionPrompt; }
+    QString reflectionPrompt() const { return Patristics::promptInWords(m_entry.reflectionPrompt); }
     QString reflectionBody() const { return m_entry.reflectionBody; }
 
     bool hasMorning() const { return m_entry.hasMorning(); }
@@ -177,6 +178,7 @@ public:
     QString historyFilter() const { return m_historyFilter; }
     QString stateFilter() const { return m_stateFilter; }
     bool miniCalendarExpanded() const { return m_miniCalendarExpanded; }
+    bool showStreaks() const { return m_showStreaks; }
     int streakDays() const { return m_streakDays; }
     int longestStreakDays() const { return m_longestStreakDays; }
     int totalEntries() const { return m_allEntries.size(); }
@@ -215,6 +217,8 @@ public:
 
     Q_INVOKABLE void setCalendarStyle(const QString &styleKey);
     Q_INVOKABLE void toggleCalendarStyle();
+    Q_INVOKABLE void setArchdiocese(const QString &key);
+    Q_INVOKABLE void setShowStreaks(bool show);
 
     Q_INVOKABLE void cycleQuote();
     Q_INVOKABLE void cycleIcon();
@@ -291,7 +295,7 @@ public:
     Q_INVOKABLE void setPatternsRange(const QString &range);
 
     Q_INVOKABLE QString formatLongDate(const QDate &date) const;
-    Q_INVOKABLE QString formatShortDate(const QDate &date) const;
+    Q_INVOKABLE QString formatShortDate(const QDate &date, bool withYear = false) const;
 
 signals:
     void entryChanged();
@@ -336,6 +340,7 @@ private:
     void replaceEntry(const JournalEntry &entry);
     void historyHasChanged();
     void updateLiturgical();
+    QString summaryOf(const LiturgicalDay &day) const;
 
     QString metadataPath(const QString &fileName) const;
     void loadSettings();
@@ -361,6 +366,7 @@ private:
     QDate m_today;
     bool m_fixedToday = false;
     CalendarStyle m_calendarStyle = CalendarStyle::RevisedJulian;
+    Archdiocese m_archdiocese = Archdiocese::Antiochian;
     LiturgicalDay m_liturgical;
     JournalEntry m_entry;
     QVector<JournalEntry> m_allEntries;
@@ -381,6 +387,7 @@ private:
     QString m_historyFilter = QStringLiteral("all");
     QString m_stateFilter;
     bool m_miniCalendarExpanded = true;
+    bool m_showStreaks = false;
 
     QDate m_lastConfessionDate;
     QString m_confessionRange = QStringLiteral("since_last");

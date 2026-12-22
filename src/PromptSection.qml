@@ -179,7 +179,10 @@ Item {
                     Layout.fillWidth: true
                     winRoot: root.winRoot
                     eyebrow: qsTr("QUIET REFLECTION")
-                    question: backend.reflectionPrompt
+                    question: {
+                        void(translator.language)
+                        return backend.reflectionPrompt
+                    }
                     placeholder: qsTr("Write freely in stillness…")
                     initialText: backend.reflectionBody
                     editorObjectName: "reflectionEditor"

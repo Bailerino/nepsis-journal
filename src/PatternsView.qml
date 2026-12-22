@@ -54,7 +54,7 @@ ColumnLayout {
     // The figures, plainly.
     GridLayout {
         Layout.fillWidth: true
-        columns: root.width >= root.winRoot.px(520) ? 4 : 2
+        columns: root.width < root.winRoot.px(520) ? 2 : backend.showStreaks ? 4 : 3
         columnSpacing: root.winRoot.px(16)
         rowSpacing: root.winRoot.px(16)
 
@@ -91,6 +91,8 @@ ColumnLayout {
             caption: qsTr("Morning / Evening")
         }
         Figure {
+            objectName: "longestStreak"
+            visible: backend.showStreaks
             value: String(root.summary.longestStreak || 0)
             caption: qsTr("Longest streak")
         }
