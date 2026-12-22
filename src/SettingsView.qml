@@ -361,4 +361,13 @@ ColumnLayout {
             }
         }
     }
+
+    Hairline { winRoot: root.winRoot }
+
+    // 5. The way back from a mistake.
+    BackupsSection {
+        objectName: "backupsSection"
+        Layout.fillWidth: true
+        winRoot: root.winRoot
+    }
 }

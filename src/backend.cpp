@@ -6,11 +6,13 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QFuture>
 #include <QHash>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
-#include <QSaveFile>
+#include <QPromise>
+#include <QSet>
+#include <QThreadPool>
 #include <QTime>
 #include <algorithm>
 
@@ -34,6 +36,12 @@ bool isUnsettledState(const QString &s) {
         || s == QStringLiteral("heavy");
 }
 
+bool sameSayings(const QVector<PatristicQuote> &a, const QVector<PatristicQuote> &b) {
+    return std::equal(a.cbegin(), a.cend(), b.cbegin(), b.cend(), [](const PatristicQuote &x, const PatristicQuote &y) {
+        return x.text == y.text && x.author == y.author && x.source == y.source;
+    });
+}
+
 bool isPeacefulState(const QString &s) {
     return s == QStringLiteral("peaceful")
         || s == QStringLiteral("grateful")
@@ -46,8 +54,11 @@ bool isPeacefulState(const QString &s) {
 Backend::Backend(const QString &storageDirectory, const QDate &today, QObject *parent)
     : QObject(parent)
     , m_store(storageDirectory)
-    , m_pomyanikStore(m_store.metadataDirectory() + QStringLiteral("/intercessions.md"))
-    , m_customQuoteStore(m_store.metadataDirectory() + QStringLiteral("/custom-quotes.md"))
+    , m_pomyanikStore(metadataPath(QStringLiteral("intercessions.md")), metadataPath(QStringLiteral("commemorations.md")))
+    , m_customQuoteStore(metadataPath(QStringLiteral("custom-quotes.md")))
+    , m_settings(metadataPath(QStringLiteral("nepsis.json")))
+    , m_notes(metadataPath(QStringLiteral("confession-prep.md")))
+    , m_backups(m_store.metadataDirectory(), m_store.directory(), this)
     , m_reminders({}, {}, {}, this)
     , m_today(today.isValid() ? today : QDate::currentDate())
     , m_fixedToday(today.isValid()) {
@@ -59,29 +70,33 @@ Backend::Backend(const QString &storageDirectory, const QDate &today, QObject *p
 
     m_confessionNotesTimer.setSingleShot(true);
     m_confessionNotesTimer.setInterval(600);
-    connect(&m_confessionNotesTimer, &QTimer::timeout, this, &Backend::saveConfessionNotesNow);
+    connect(&m_confessionNotesTimer, &QTimer::timeout, this, &Backend::saveConfessionNotes);
 
     m_watchDebounce.setSingleShot(true);
     m_watchDebounce.setInterval(250);
-    connect(&m_watchDebounce, &QTimer::timeout, this, &Backend::handleExternalFileChange);
+    connect(&m_watchDebounce, &QTimer::timeout, this, &Backend::readChanges);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_watchDebounce.start(); });
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] { m_watchDebounce.start(); });
 
-    loadSettings();
-    loadConfessionNotes();
-    if (QFileInfo::exists(m_pomyanikStore.filePath())) {
-        m_pomyanik = m_pomyanikStore.load();
-    } else {
-        const QString legacyPath = m_store.metadataDirectory() + QStringLiteral("/commemorations.md");
-        if (QFileInfo::exists(legacyPath))
-            m_pomyanik = PomyanikStore(legacyPath).load();
+    // Watching folders doesn't show every change: some editors write a file in
+    // place. What was missed is found when the user comes back to the window.
+    if (auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
+        connect(app, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+            if (state != Qt::ApplicationActive)
+                return;
+            if (m_saveStatus == QStringLiteral("error"))
+                saveNow();
+            m_watchDebounce.start();
+        });
     }
-    m_customQuotes = m_customQuoteStore.load();
-    m_allEntries = m_store.loadAll(m_calendarStyle);
-    m_streakDays = JournalStore::calculateStreak(m_allEntries, m_today);
-    m_longestStreakDays = JournalStore::calculateLongestStreak(m_allEntries);
+
+    loadSettings();
+    report(m_notes.path(), false, m_notes.problem());
+    loadIntercessions();
+    loadSayings();
+    applyChanges(m_store.changesSince({}, m_calendarStyle));
+    findWaitingDays();
     loadDate(m_today);
-    setupFileWatchers();
 
     if (!m_fixedToday) {
         m_clockTimer.setInterval(30000);
@@ -141,6 +156,7 @@ QVariantList Backend::entries() const {
                 item.eveningExamination,
                 item.eveningEntrusting,
                 item.reflectionBody,
+                item.otherText(),
             }.join(' ').toLower();
             if (!haystack.contains(needle))
                 continue;
@@ -371,31 +387,28 @@ void Backend::selectDate(const QString &isoDate) {
     const QDate target = QDate::fromString(isoDate, Qt::ISODate);
     if (!target.isValid() || target > m_today || target == m_entry.date)
         return;
-    if (m_dirty)
-        saveNow();
-    loadDate(target);
+    if (leaveDay())
+        loadDate(target);
 }
 
 void Backend::previousDay() {
-    if (m_dirty)
-        saveNow();
-    loadDate(m_entry.date.addDays(-1));
+    if (leaveDay())
+        loadDate(m_entry.date.addDays(-1));
 }
 
 void Backend::nextDay() {
-    if (!canGoNext())
-        return;
-    if (m_dirty)
-        saveNow();
-    loadDate(m_entry.date.addDays(1));
+    if (canGoNext() && leaveDay())
+        loadDate(m_entry.date.addDays(1));
 }
 
 void Backend::goToToday() {
-    if (m_entry.date == m_today)
-        return;
-    if (m_dirty)
-        saveNow();
-    loadDate(m_today);
+    if (m_entry.date != m_today && leaveDay())
+        loadDate(m_today);
+}
+
+// A page that couldn't be saved stays open, since leaving it would lose it.
+bool Backend::leaveDay() {
+    return saveNow() || (m_externalConflict && m_saveStatus == QStringLiteral("waiting"));
 }
 
 void Backend::refreshToday(const QDate &now) {
@@ -403,11 +416,10 @@ void Backend::refreshToday(const QDate &now) {
         return;
     const bool wasViewingOldToday = (m_entry.date == m_today);
     m_today = now;
-    m_streakDays = JournalStore::calculateStreak(m_allEntries, m_today);
     emit todayChanged();
-    emit historyChanged();
-    emit confessionChanged();
-    emit patternsChanged();
+    historyHasChanged();
+    if (m_backsUp)
+        m_backups.makeIfDue(QDateTime::currentDateTime());
 
     if (wasViewingOldToday && !m_dirty && !m_entry.hasContent()) {
         loadDate(m_today);
@@ -427,6 +439,7 @@ void Backend::setCalendarStyle(const QString &styleKey) {
     // If current day has no saved content yet, refresh its season-aware default quote/icon.
     if (!m_entry.hasContent() && !m_store.exists(m_entry.date)) {
         m_entry = m_store.load(m_entry.date, m_calendarStyle);
+        m_savedEntry = m_entry.toMarkdown();
         emit entryChanged();
     }
     emit historyChanged();
@@ -478,80 +491,33 @@ void Backend::cycleReflectionPrompt() {
         scheduleSave();
 }
 
-void Backend::toggleMorningState(const QString &stateKey) {
-    if (!Patristics::canonicalStates().contains(stateKey))
+void Backend::toggleMorningState(const QString &stateKey) { toggleState(&JournalEntry::morningStates, stateKey); }
+void Backend::toggleEveningState(const QString &stateKey) { toggleState(&JournalEntry::eveningStates, stateKey); }
+
+void Backend::toggleState(QStringList JournalEntry::*states, const QString &stateKey) {
+    if (!m_entry.fileProblem.isEmpty() || !Patristics::canonicalStates().contains(stateKey))
         return;
-    if (m_entry.morningStates.contains(stateKey))
-        m_entry.morningStates.removeAll(stateKey);
-    else
-        m_entry.morningStates.append(stateKey);
+    if ((m_entry.*states).removeAll(stateKey) == 0)
+        (m_entry.*states).append(stateKey);
     emit entryChanged();
+    scheduleSave();
     saveNow();
 }
 
-void Backend::toggleEveningState(const QString &stateKey) {
-    if (!Patristics::canonicalStates().contains(stateKey))
-        return;
-    if (m_entry.eveningStates.contains(stateKey))
-        m_entry.eveningStates.removeAll(stateKey);
-    else
-        m_entry.eveningStates.append(stateKey);
-    emit entryChanged();
-    saveNow();
-}
+void Backend::setMorningGratitude(const QString &text) { setAnswer(&JournalEntry::morningGratitude, text); }
+void Backend::setMorningWatchfulness(const QString &text) { setAnswer(&JournalEntry::morningWatchfulness, text); }
+void Backend::setMorningIntention(const QString &text) { setAnswer(&JournalEntry::morningIntention, text); }
+void Backend::setEveningThanksgiving(const QString &text) { setAnswer(&JournalEntry::eveningThanksgiving, text); }
+void Backend::setEveningExamination(const QString &text) { setAnswer(&JournalEntry::eveningExamination, text); }
+void Backend::setEveningEntrusting(const QString &text) { setAnswer(&JournalEntry::eveningEntrusting, text); }
+void Backend::setReflectionBody(const QString &text) { setAnswer(&JournalEntry::reflectionBody, text); }
 
-void Backend::setMorningGratitude(const QString &text) {
-    if (m_entry.morningGratitude == text)
+// A day whose file can't be read takes no writing: it couldn't be saved
+// without destroying what is in the file.
+void Backend::setAnswer(QString JournalEntry::*answer, const QString &text) {
+    if (!m_entry.fileProblem.isEmpty() || m_entry.*answer == text)
         return;
-    m_entry.morningGratitude = text;
-    emit entryChanged();
-    scheduleSave();
-}
-
-void Backend::setMorningWatchfulness(const QString &text) {
-    if (m_entry.morningWatchfulness == text)
-        return;
-    m_entry.morningWatchfulness = text;
-    emit entryChanged();
-    scheduleSave();
-}
-
-void Backend::setMorningIntention(const QString &text) {
-    if (m_entry.morningIntention == text)
-        return;
-    m_entry.morningIntention = text;
-    emit entryChanged();
-    scheduleSave();
-}
-
-void Backend::setEveningThanksgiving(const QString &text) {
-    if (m_entry.eveningThanksgiving == text)
-        return;
-    m_entry.eveningThanksgiving = text;
-    emit entryChanged();
-    scheduleSave();
-}
-
-void Backend::setEveningExamination(const QString &text) {
-    if (m_entry.eveningExamination == text)
-        return;
-    m_entry.eveningExamination = text;
-    emit entryChanged();
-    scheduleSave();
-}
-
-void Backend::setEveningEntrusting(const QString &text) {
-    if (m_entry.eveningEntrusting == text)
-        return;
-    m_entry.eveningEntrusting = text;
-    emit entryChanged();
-    scheduleSave();
-}
-
-void Backend::setReflectionBody(const QString &text) {
-    if (m_entry.reflectionBody == text)
-        return;
-    m_entry.reflectionBody = text;
+    m_entry.*answer = text;
     emit entryChanged();
     scheduleSave();
 }
@@ -592,46 +558,259 @@ void Backend::setMiniCalendarExpanded(bool expanded) {
     emit settingsChanged();
 }
 
+bool Backend::unsaved() const {
+    return m_dirty && m_entry.toMarkdown() != m_savedEntry;
+}
+
+void Backend::setSavePace(int pauseMs, int atMostMs) {
+    m_saveTimer.setInterval(pauseMs);
+    m_saveAtMost = atMostMs;
+}
+
+void Backend::scheduleSave() {
+    if (!m_dirty)
+        m_unsavedSince.start();
+    m_dirty = true;
+    if (!m_externalConflict)
+        setSaveState(QStringLiteral("saving"));
+    // Every key puts the save off, so someone who never pauses would never be
+    // saved. The first unsaved word waits only so long.
+    const int left = int(std::max<qint64>(0, m_saveAtMost - m_unsavedSince.elapsed()));
+    if (!m_saveTimer.isActive() || m_saveTimer.remainingTime() < left)
+        m_saveTimer.start(std::min(m_saveTimer.interval(), left));
+}
+
 bool Backend::saveNow() {
     m_saveTimer.stop();
     if (m_confessionNotesTimer.isActive())
-        saveConfessionNotesNow();
+        saveConfessionNotes();
 
+    if (!unsaved()) {
+        m_dirty = false;
+        setSaveState(m_entry.hasContent() ? QStringLiteral("saved") : QString());
+        return true;
+    }
+    // The watcher tells of a change a moment later, so the file is looked at
+    // again right before it is written over.
+    if (!m_externalConflict && !TextFile::read(m_store.filePathForDate(m_entry.date)).sameOnDisk(m_onDisk))
+        setExternalConflict(true);
+    if (m_externalConflict) {
+        setAside();
+        return false;
+    }
+    return writeEntry();
+}
+
+bool Backend::settle() {
+    const bool notesSaved = saveConfessionNotes();
+    return leaveDay() && notesSaved;
+}
+
+bool Backend::writeEntry() {
     QString error;
     if (!m_store.save(m_entry, &error)) {
+        m_unsavedSince.start();
         setSaveState(QStringLiteral("error"), error);
         return false;
     }
+    m_onDisk = JournalStore::fileFor(m_entry);
+    m_savedEntry = m_entry.toMarkdown();
     m_dirty = false;
-    m_lastKnownDiskBytes = currentFileBytesOnDisk(m_entry.date);
-    if (m_externalConflict) {
-        m_externalConflict = false;
-        emit externalConflictChanged();
-    }
-    setupFileWatchers();
-    updateHistoryCache();
+    forgetSetAside();
+    watchFiles();
+    replaceEntry(m_entry);
     setSaveState(m_entry.hasContent() ? QStringLiteral("saved") : QString());
     return true;
 }
 
 void Backend::reloadFromDisk() {
-    m_externalConflict = false;
-    emit externalConflictChanged();
+    QString problem;
+    if (unsaved()
+        && !m_backups.store().keepReplaced(m_entry.date, m_entry.toMarkdown().toUtf8(), QDateTime::currentDateTime(), &problem)) {
+        setSaveState(QStringLiteral("error"), problem);
+        return;
+    }
+    forgetSetAside();
+    m_stamps.remove(m_entry.date);
     loadDate(m_entry.date);
-    m_allEntries = m_store.loadAll(m_calendarStyle);
-    m_streakDays = JournalStore::calculateStreak(m_allEntries, m_today);
-    m_longestStreakDays = JournalStore::calculateLongestStreak(m_allEntries);
-    emit historyChanged();
-    emit confessionChanged();
-    emit patternsChanged();
+    refreshEntries();
 }
 
 void Backend::dismissExternalConflict() {
     if (!m_externalConflict)
         return;
-    m_externalConflict = false;
+    const TextFile theirs = TextFile::read(m_store.filePathForDate(m_entry.date));
+    QString problem = theirs.bytes.isEmpty() ? theirs.problem : QString();
+    if (problem.isEmpty() && theirs.state != TextFile::Missing)
+        m_backups.store().keepReplaced(m_entry.date, theirs.bytes, QDateTime::currentDateTime(), &problem);
+    if (!problem.isEmpty()) {
+        setSaveState(QStringLiteral("error"), problem);
+        return;
+    }
+    m_onDisk = theirs;
+    setExternalConflict(false);
+    writeEntry();
+}
+
+void Backend::setExternalConflict(bool conflict) {
+    if (m_externalConflict == conflict)
+        return;
+    m_externalConflict = conflict;
     emit externalConflictChanged();
-    saveNow();
+}
+
+QString Backend::setAsidePath(const QDate &date) const {
+    return metadataPath(QStringLiteral("unsaved/")) + date.toString(Qt::ISODate) + QStringLiteral(".md");
+}
+
+bool Backend::setAside() {
+    const QByteArray ours = m_entry.toMarkdown().toUtf8();
+    const QString path = setAsidePath(m_entry.date);
+    QString problem;
+    if (TextFile::read(path).bytes != ours && !TextFile::write(path, ours, &problem)) {
+        setSaveState(QStringLiteral("error"), problem);
+        return false;
+    }
+    setSaveState(QStringLiteral("waiting"));
+    findWaitingDays();
+    return true;
+}
+
+// Opens the version set aside, with the question it was waiting for. While the
+// day's file can't be read there is nothing to choose between yet.
+bool Backend::resumeSetAside() {
+    if (!m_waitingDays.contains(m_entry.date) || !m_entry.fileProblem.isEmpty())
+        return false;
+    const TextFile aside = TextFile::read(setAsidePath(m_entry.date));
+    if (aside.state != TextFile::Readable)
+        return false;
+    const JournalEntry ours = JournalStore::entryIn(aside, m_entry.date, m_calendarStyle);
+    if (ours.toMarkdown() == m_savedEntry) {
+        forgetSetAside();
+        return false;
+    }
+    m_entry = ours;
+    m_dirty = true;
+    m_unsavedSince.start();
+    return true;
+}
+
+void Backend::forgetSetAside() {
+    if (!m_waitingDays.contains(m_entry.date))
+        return;
+    QFile::remove(setAsidePath(m_entry.date));
+    QDir().rmdir(metadataPath(QStringLiteral("unsaved"))); // only when it is empty
+    findWaitingDays();
+}
+
+void Backend::findWaitingDays() {
+    QList<QDate> days;
+    const QDir folder(metadataPath(QStringLiteral("unsaved")));
+    for (const QString &name : folder.entryList({QStringLiteral("*.md")}, QDir::Files, QDir::Name)) {
+        if (const QDate day = JournalStore::dayOf(name); day.isValid())
+            days.append(day);
+    }
+    if (days == m_waitingDays)
+        return;
+    m_waitingDays = days;
+    emit noticeChanged();
+}
+
+QDate Backend::waitingDay() const {
+    for (const QDate &day : m_waitingDays) {
+        if (day != m_entry.date)
+            return day;
+    }
+    return {};
+}
+
+void Backend::openWaitingDay() {
+    if (const QDate day = waitingDay(); day.isValid())
+        selectDate(day.toString(Qt::ISODate));
+}
+
+bool Backend::copyWriting() const {
+    QClipboard *clipboard = QGuiApplication::clipboard();
+    if (clipboard)
+        clipboard->setText(m_entry.toMarkdown());
+    return clipboard != nullptr;
+}
+
+QString Backend::notice() const {
+    QStringList lines;
+    for (auto it = m_problems.cbegin(); it != m_problems.cend(); ++it) {
+        if (it->dismissed)
+            continue;
+        const QString name = QFileInfo(it.key()).fileName();
+        lines << (it->saving ? tr("%1 couldn't be saved: %2").arg(name, it->why)
+                             : tr("%1 can't be read, so Nepsis is leaving it alone: %2").arg(name, it->why));
+    }
+    return lines.join('\n');
+}
+
+void Backend::dismissNotice() {
+    for (Problem &problem : m_problems)
+        problem.dismissed = true;
+    emit noticeChanged();
+}
+
+// Without a reason, there is no longer a problem. One the user has dismissed
+// stays dismissed while it is still the same.
+void Backend::report(const QString &path, bool saving, const QString &why) {
+    const auto known = m_problems.constFind(path);
+    if (why.isEmpty()) {
+        if (known == m_problems.cend())
+            return;
+        m_problems.remove(path);
+    } else {
+        if (known != m_problems.cend() && known->saving == saving && known->why == why)
+            return;
+        m_problems.insert(path, {saving, why, false});
+    }
+    emit noticeChanged();
+}
+
+// The user asked for a change and it didn't happen, so say why, even when it
+// was said before. That the file can't be read says more than the failed save.
+void Backend::reportFailure(const QString &path, const QString &why) {
+    if (m_problems.contains(path))
+        m_problems[path].dismissed = false;
+    else if (!why.isEmpty())
+        m_problems.insert(path, {true, why, false});
+    emit noticeChanged();
+}
+
+void Backend::startBackups() {
+    m_backsUp = true;
+    m_backups.makeIfDue(QDateTime::currentDateTime());
+}
+
+void Backend::backUpNow() {
+    if (settle())
+        m_backups.makeNow(QDateTime::currentDateTime());
+}
+
+void Backend::restoreBackup(const QString &name) {
+    if (m_backups.busy() || !settle())
+        return;
+    // Noted now, since the watcher may read the older settings back before the
+    // copy is all in place.
+    const QDate confessed = m_lastConfessionDate;
+    const auto reminders = [this] {
+        return QVariantList{m_morningReminderEnabled, m_morningReminderTime, m_eveningReminderEnabled, m_eveningReminderTime};
+    };
+    connect(&m_backups, &Backups::restored, this, [this, confessed, reminders, before = reminders()] {
+        readChanges();
+        // Older settings don't undo a confession, and the timers follow them.
+        if (confessed.isValid() && !(m_lastConfessionDate >= confessed)) {
+            m_lastConfessionDate = confessed;
+            saveSettings();
+            emit confessionChanged();
+        }
+        if (reminders() != before)
+            setReminders(m_morningReminderEnabled, m_morningReminderTime, m_eveningReminderEnabled, m_eveningReminderTime);
+    }, Qt::SingleShotConnection);
+    m_backups.restore(name, QDateTime::currentDateTime());
 }
 
 QStringList Backend::calendarWeekdayHeaders() const {
@@ -674,6 +853,7 @@ QVariantList Backend::calendarMonthDays(int year, int month) const {
         cell.insert(QStringLiteral("isToday"), d == m_today);
         cell.insert(QStringLiteral("isSelected"), d == m_entry.date);
         cell.insert(QStringLiteral("isFuture"), d > m_today);
+        cell.insert(QStringLiteral("written"), entry != nullptr);
         cell.insert(QStringLiteral("hasMorning"), entry && entry->hasMorning());
         cell.insert(QStringLiteral("hasEvening"), entry && entry->hasEvening());
         cell.insert(QStringLiteral("hasReflection"), entry && entry->hasReflection());
@@ -692,7 +872,7 @@ QString Backend::formatMonthYear(int year, int month) const {
     return QLocale().toString(d, QStringLiteral("MMM yyyy"));
 }
 
-QVector<CommemorationEntry> *Backend::pomyanikListFor(const QString &category) {
+const QVector<CommemorationEntry> *Backend::pomyanikListFor(const QString &category) const {
     if (category == QStringLiteral("living"))
         return &m_pomyanik.living;
     if (category == QStringLiteral("in_need"))
@@ -703,33 +883,48 @@ QVector<CommemorationEntry> *Backend::pomyanikListFor(const QString &category) {
 }
 
 void Backend::addCommemoration(const QString &category, const QString &name, const QString &note) {
-    auto *list = pomyanikListFor(category);
-    const QString cleanedName = name.simplified();
-    if (!list || cleanedName.isEmpty())
+    const CommemorationEntry entry{name.simplified(), note.simplified()};
+    if (!pomyanikListFor(category) || entry.name.isEmpty())
         return;
-    list->append({cleanedName, note.simplified()});
-    m_pomyanikStore.save(m_pomyanik);
-    setupFileWatchers();
-    emit pomyanikChanged();
+    QString problem;
+    const bool added = m_pomyanikStore.add(category, entry, &problem);
+    loadIntercessions();
+    if (!added)
+        reportFailure(m_pomyanikStore.filePath(), problem);
 }
 
 void Backend::removeCommemoration(const QString &category, int index) {
-    auto *list = pomyanikListFor(category);
+    const auto *list = pomyanikListFor(category);
     if (!list || index < 0 || index >= list->size())
         return;
-    list->removeAt(index);
-    m_pomyanikStore.save(m_pomyanik);
-    emit pomyanikChanged();
+    QString problem;
+    const bool removed = m_pomyanikStore.remove(category, index, list->at(index), &problem);
+    loadIntercessions();
+    if (!removed)
+        reportFailure(m_pomyanikStore.filePath(), problem);
 }
 
 void Backend::moveCommemoration(const QString &fromCategory, int index, const QString &toCategory) {
-    auto *src = pomyanikListFor(fromCategory);
-    auto *dst = pomyanikListFor(toCategory);
-    if (!src || !dst || src == dst || index < 0 || index >= src->size())
+    const auto *from = pomyanikListFor(fromCategory);
+    const auto *to = pomyanikListFor(toCategory);
+    if (!from || !to || from == to || index < 0 || index >= from->size())
         return;
-    const CommemorationEntry item = src->takeAt(index);
-    dst->append(item);
-    m_pomyanikStore.save(m_pomyanik);
+    QString problem;
+    const bool moved = m_pomyanikStore.move(fromCategory, index, from->at(index), toCategory, &problem);
+    loadIntercessions();
+    if (!moved)
+        reportFailure(m_pomyanikStore.filePath(), problem);
+}
+
+// Shows what the file holds now, whoever changed it.
+void Backend::loadIntercessions() {
+    QString problem;
+    const PomyanikData fresh = m_pomyanikStore.load(&problem);
+    report(m_pomyanikStore.filePath(), false, problem);
+    watchFiles();
+    if (fresh == m_pomyanik)
+        return;
+    m_pomyanik = fresh;
     emit pomyanikChanged();
 }
 
@@ -767,28 +962,37 @@ void Backend::resetCustomPrompts() {
 }
 
 void Backend::addCustomQuote(const QString &text, const QString &author, const QString &source) {
-    const QString cleanedText = text.simplified();
-    if (cleanedText.isEmpty())
-        return;
     PatristicQuote quote;
-    quote.id = CustomQuoteStore::BaseQuoteId + m_customQuotes.size();
-    quote.text = cleanedText;
-    quote.author = author.simplified().isEmpty() ? QStringLiteral("Personal Note") : author.simplified();
+    quote.text = text.simplified();
+    quote.author = author.simplified();
     quote.source = source.simplified();
-    quote.iconKey = QStringLiteral("pantocrator");
-    m_customQuotes.append(quote);
-    m_customQuoteStore.save(m_customQuotes);
-    setupFileWatchers();
-    emit customQuotesChanged();
+    if (quote.text.isEmpty())
+        return;
+    QString problem;
+    const bool added = m_customQuoteStore.add(quote, &problem);
+    loadSayings();
+    if (!added)
+        reportFailure(m_customQuoteStore.filePath(), problem);
 }
 
 void Backend::removeCustomQuote(int index) {
     if (index < 0 || index >= m_customQuotes.size())
         return;
-    m_customQuotes.removeAt(index);
-    for (int i = 0; i < m_customQuotes.size(); ++i)
-        m_customQuotes[i].id = CustomQuoteStore::BaseQuoteId + i;
-    m_customQuoteStore.save(m_customQuotes);
+    QString problem;
+    const bool removed = m_customQuoteStore.remove(index, m_customQuotes.at(index), &problem);
+    loadSayings();
+    if (!removed)
+        reportFailure(m_customQuoteStore.filePath(), problem);
+}
+
+void Backend::loadSayings() {
+    QString problem;
+    const QVector<PatristicQuote> fresh = m_customQuoteStore.load(&problem);
+    report(m_customQuoteStore.filePath(), false, problem);
+    watchFiles();
+    if (sameSayings(fresh, m_customQuotes))
+        return;
+    m_customQuotes = fresh;
     emit customQuotesChanged();
 }
 
@@ -833,9 +1037,8 @@ void Backend::setIncludeMorningWatchfulness(bool include) {
 }
 
 void Backend::setConfessionNotes(const QString &notes) {
-    if (m_confessionNotes == notes)
+    if (!m_notes.setText(notes))
         return;
-    m_confessionNotes = notes;
     emit confessionNotesChanged();
     m_confessionNotesTimer.start();
 }
@@ -862,9 +1065,9 @@ QString Backend::formatConfessionSummary() const {
         out += QStringLiteral("Recurring states: ") + parts.join(QStringLiteral(", ")) + QStringLiteral("\n\n");
     }
 
-    if (!m_confessionNotes.trimmed().isEmpty()) {
+    if (!m_notes.text().trimmed().isEmpty()) {
         out += QStringLiteral("## Personal Notes\n")
-            + m_confessionNotes.trimmed()
+            + m_notes.text().trimmed()
             + QStringLiteral("\n\n");
     }
 
@@ -898,10 +1101,8 @@ void Backend::markConfessedToday(bool clearNotes) {
     m_lastConfessionDate = m_today;
     m_confessionRange = QStringLiteral("since_last");
     saveSettings();
-    if (clearNotes && !m_confessionNotes.isEmpty()) {
-        m_confessionNotes.clear();
-        m_confessionNotesTimer.stop();
-        saveConfessionNotesNow();
+    if (clearNotes && m_notes.setText(QString())) {
+        saveConfessionNotes();
         emit confessionNotesChanged();
     }
     emit confessionChanged();
@@ -933,42 +1134,79 @@ QString Backend::formatShortDate(const QDate &date) const {
 void Backend::loadDate(const QDate &date) {
     m_saveTimer.stop();
     m_dirty = false;
-    if (m_externalConflict) {
-        m_externalConflict = false;
-        emit externalConflictChanged();
-    }
-    m_entry = m_store.load(date, m_calendarStyle);
-    m_lastKnownDiskBytes = currentFileBytesOnDisk(date);
+    m_onDisk = TextFile::read(m_store.filePathForDate(date));
+    m_entry = JournalStore::entryIn(m_onDisk, date, m_calendarStyle);
+    m_savedEntry = m_entry.toMarkdown();
+    const bool waiting = resumeSetAside();
+    setExternalConflict(waiting);
+    setSaveState(waiting ? QStringLiteral("waiting") : m_entry.hasContent() ? QStringLiteral("saved") : QString());
+    watchFiles();
     updateLiturgical();
-    setSaveState(m_entry.hasContent() ? QStringLiteral("saved") : QString());
     emit entryChanged();
     emit entryReloaded();
+    emit noticeChanged(); // the day waiting for an answer may be this one
 }
 
-void Backend::scheduleSave() {
-    m_dirty = true;
-    setSaveState(QStringLiteral("saving"));
-    m_saveTimer.start();
-}
-
-void Backend::updateHistoryCache() {
-    auto it = std::find_if(m_allEntries.begin(), m_allEntries.end(), [&](const JournalEntry &e) {
-        return e.date == m_entry.date;
-    });
-    if (m_entry.hasContent()) {
-        if (it != m_allEntries.end()) {
-            *it = m_entry;
-        } else {
-            m_allEntries.append(m_entry);
-            std::sort(m_allEntries.begin(), m_allEntries.end(),
-                      [](const JournalEntry &a, const JournalEntry &b) {
-                          return a.date > b.date;
-                      });
-        }
-    } else if (it != m_allEntries.end()) {
-        m_allEntries.erase(it);
+void Backend::replaceEntry(const JournalEntry &entry) {
+    ++m_entriesVersion;
+    m_allEntries.removeIf([&](const JournalEntry &old) { return old.date == entry.date; });
+    if (entry.hasContent()) {
+        const auto newer = [](const JournalEntry &a, const JournalEntry &b) { return a.date > b.date; };
+        m_allEntries.insert(std::lower_bound(m_allEntries.begin(), m_allEntries.end(), entry, newer), entry);
     }
+    if (m_onDisk.state == TextFile::Missing)
+        m_stamps.remove(entry.date);
+    else
+        m_stamps.insert(entry.date, m_store.stamp(entry.date));
+    historyHasChanged();
+}
 
+// Looks for changes to the days without holding up the window. Reading a
+// journal of many years takes a while, so only what changed is read.
+void Backend::refreshEntries() {
+    if (m_refreshing) {
+        m_refreshAgain = true;
+        return;
+    }
+    m_refreshing = true;
+    QPromise<JournalChanges> promise;
+    promise.future().then(this, [this, version = m_entriesVersion](const JournalChanges &changes) {
+        m_refreshing = false;
+        // A day saved in the meantime may have been read before it was.
+        const bool stale = version != m_entriesVersion;
+        if (!stale)
+            applyChanges(changes);
+        if (stale || std::exchange(m_refreshAgain, false))
+            refreshEntries();
+    });
+    QThreadPool::globalInstance()->start(
+        [promise = std::move(promise), store = m_store, known = m_stamps, style = m_calendarStyle]() mutable {
+            promise.start();
+            promise.addResult(store.changesSince(known, style));
+            promise.finish();
+        });
+}
+
+void Backend::applyChanges(const JournalChanges &changes) {
+    QSet<QDate> reread;
+    for (const JournalEntry &entry : changes.entries)
+        reread.insert(entry.date);
+    const auto removed = m_allEntries.removeIf([&](const JournalEntry &old) {
+        return reread.contains(old.date) || !changes.stamps.contains(old.date);
+    });
+    m_stamps = changes.stamps;
+    if (removed == 0 && reread.isEmpty())
+        return;
+    for (const JournalEntry &entry : changes.entries) {
+        if (entry.hasContent())
+            m_allEntries.append(entry);
+    }
+    std::sort(m_allEntries.begin(), m_allEntries.end(),
+              [](const JournalEntry &a, const JournalEntry &b) { return a.date > b.date; });
+    historyHasChanged();
+}
+
+void Backend::historyHasChanged() {
     m_streakDays = JournalStore::calculateStreak(m_allEntries, m_today);
     m_longestStreakDays = JournalStore::calculateLongestStreak(m_allEntries);
     emit historyChanged();
@@ -989,168 +1227,129 @@ void Backend::updateLiturgical() {
     emit liturgicalChanged();
 }
 
-QString Backend::settingsFilePath() const {
-    return m_store.metadataDirectory() + QStringLiteral("/nepsis.json");
+QString Backend::metadataPath(const QString &fileName) const {
+    return m_store.metadataDirectory() + '/' + fileName;
 }
 
-QString Backend::confessionNotesFilePath() const {
-    return m_store.metadataDirectory() + QStringLiteral("/confession-prep.md");
-}
-
+// Reads the settings, at the start and when another hand changed them. A file
+// that can't be understood changes nothing.
 void Backend::loadSettings() {
-    QFile file(settingsFilePath());
-    if (!file.open(QIODevice::ReadOnly))
+    const QJsonObject saved = m_settings.load();
+    report(m_settings.path(), false, m_settings.problem());
+    if (!m_settings.problem().isEmpty())
         return;
-    const QJsonObject obj = QJsonDocument::fromJson(file.readAll()).object();
-    if (obj.contains(QStringLiteral("calendarStyle")))
-        m_calendarStyle = Liturgical::calendarStyleFromKey(obj.value(QStringLiteral("calendarStyle")).toString());
-    if (obj.contains(QStringLiteral("lastConfessionDate"))) {
-        const QDate parsed = QDate::fromString(obj.value(QStringLiteral("lastConfessionDate")).toString(), Qt::ISODate);
-        if (parsed.isValid())
-            m_lastConfessionDate = parsed;
+
+    m_calendarStyle = Liturgical::calendarStyleFromKey(saved.value(QStringLiteral("calendarStyle")).toString());
+    m_lastConfessionDate = QDate::fromString(saved.value(QStringLiteral("lastConfessionDate")).toString(), Qt::ISODate);
+    m_miniCalendarExpanded = saved.value(QStringLiteral("miniCalendarExpanded")).toBool(true);
+    m_customPrompts.clear();
+    const QJsonObject prompts = saved.value(QStringLiteral("customPrompts")).toObject();
+    for (auto it = prompts.constBegin(); it != prompts.constEnd(); ++it) {
+        const QString prompt = it.value().toString().trimmed();
+        if (!prompt.isEmpty())
+            m_customPrompts.insert(it.key(), prompt);
     }
-    if (obj.contains(QStringLiteral("miniCalendarExpanded")))
-        m_miniCalendarExpanded = obj.value(QStringLiteral("miniCalendarExpanded")).toBool(true);
-    if (obj.value(QStringLiteral("customPrompts")).isObject()) {
-        const QJsonObject prompts = obj.value(QStringLiteral("customPrompts")).toObject();
-        m_customPrompts.clear();
-        for (auto it = prompts.constBegin(); it != prompts.constEnd(); ++it) {
-            const QString val = it.value().toString().trimmed();
-            if (!val.isEmpty())
-                m_customPrompts.insert(it.key(), val);
-        }
-    }
-    if (obj.value(QStringLiteral("reminders")).isObject()) {
-        const QJsonObject rem = obj.value(QStringLiteral("reminders")).toObject();
-        m_morningReminderEnabled = rem.value(QStringLiteral("morningEnabled")).toBool(false);
-        const QString mTime = rem.value(QStringLiteral("morningTime")).toString();
-        if (ReminderManager::isValidTime(mTime))
-            m_morningReminderTime = mTime;
-        m_eveningReminderEnabled = rem.value(QStringLiteral("eveningEnabled")).toBool(false);
-        const QString eTime = rem.value(QStringLiteral("eveningTime")).toString();
-        if (ReminderManager::isValidTime(eTime))
-            m_eveningReminderTime = eTime;
-    }
-}
+    const QJsonObject reminders = saved.value(QStringLiteral("reminders")).toObject();
+    m_morningReminderEnabled = reminders.value(QStringLiteral("morningEnabled")).toBool(false);
+    m_eveningReminderEnabled = reminders.value(QStringLiteral("eveningEnabled")).toBool(false);
+    if (const QString time = reminders.value(QStringLiteral("morningTime")).toString(); ReminderManager::isValidTime(time))
+        m_morningReminderTime = time;
+    if (const QString time = reminders.value(QStringLiteral("eveningTime")).toString(); ReminderManager::isValidTime(time))
+        m_eveningReminderTime = time;
 
-void Backend::saveSettings() const {
-    const QString path = settingsFilePath();
-    if (!QDir().mkpath(QFileInfo(path).absolutePath()))
-        return;
-    QJsonObject obj;
-    obj.insert(QStringLiteral("calendarStyle"), Liturgical::calendarStyleKey(m_calendarStyle));
-    if (m_lastConfessionDate.isValid())
-        obj.insert(QStringLiteral("lastConfessionDate"), m_lastConfessionDate.toString(Qt::ISODate));
-    obj.insert(QStringLiteral("miniCalendarExpanded"), m_miniCalendarExpanded);
-    if (!m_customPrompts.isEmpty()) {
-        QJsonObject prompts;
-        for (auto it = m_customPrompts.constBegin(); it != m_customPrompts.constEnd(); ++it)
-            prompts.insert(it.key(), it.value().toString());
-        obj.insert(QStringLiteral("customPrompts"), prompts);
-    }
-    QJsonObject rem;
-    rem.insert(QStringLiteral("morningEnabled"), m_morningReminderEnabled);
-    rem.insert(QStringLiteral("morningTime"), m_morningReminderTime);
-    rem.insert(QStringLiteral("eveningEnabled"), m_eveningReminderEnabled);
-    rem.insert(QStringLiteral("eveningTime"), m_eveningReminderTime);
-    obj.insert(QStringLiteral("reminders"), rem);
-
-    QSaveFile file(path);
-    file.setDirectWriteFallback(false);
-    if (file.open(QIODevice::WriteOnly)) {
-        file.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
-        file.commit();
-    }
-}
-
-void Backend::loadConfessionNotes() {
-    QFile file(confessionNotesFilePath());
-    if (!file.open(QIODevice::ReadOnly))
-        return;
-    m_confessionNotes = QString::fromUtf8(file.readAll());
-}
-
-bool Backend::saveConfessionNotesNow() {
-    m_confessionNotesTimer.stop();
-    const QString path = confessionNotesFilePath();
-    if (m_confessionNotes.trimmed().isEmpty()) {
-        if (QFileInfo::exists(path))
-            QFile::remove(path);
-        return true;
-    }
-    if (!QDir().mkpath(QFileInfo(path).absolutePath()))
-        return false;
-    QSaveFile file(path);
-    file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly))
-        return false;
-    const QByteArray bytes = m_confessionNotes.toUtf8();
-    return file.write(bytes) == bytes.size() && file.commit();
-}
-
-void Backend::setupFileWatchers() {
-    const QString dir = m_store.directory();
-    if (QFileInfo::exists(dir) && !m_watcher.directories().contains(dir))
-        m_watcher.addPath(dir);
-
-    const QString metaDir = m_store.metadataDirectory();
-    if (QFileInfo::exists(metaDir) && !m_watcher.directories().contains(metaDir))
-        m_watcher.addPath(metaDir);
-
-    const QString pomFile = m_pomyanikStore.filePath();
-    if (QFileInfo::exists(pomFile) && !m_watcher.files().contains(pomFile))
-        m_watcher.addPath(pomFile);
-
-    const QString quotesFile = m_customQuoteStore.filePath();
-    if (QFileInfo::exists(quotesFile) && !m_watcher.files().contains(quotesFile))
-        m_watcher.addPath(quotesFile);
-}
-
-QByteArray Backend::currentFileBytesOnDisk(const QDate &date) const {
-    QFile file(m_store.filePathForDate(date));
-    if (!file.open(QIODevice::ReadOnly))
-        return {};
-    return file.readAll();
-}
-
-void Backend::handleExternalFileChange() {
-    setupFileWatchers();
-
-    // Refresh Intercessions & Custom Sayings if modified externally.
-    if (QFileInfo::exists(m_pomyanikStore.filePath())) {
-        const PomyanikData freshPom = m_pomyanikStore.load();
-        if (freshPom.toMarkdown() != m_pomyanik.toMarkdown()) {
-            m_pomyanik = freshPom;
-            emit pomyanikChanged();
-        }
-    }
-    const QVector<PatristicQuote> freshQuotes = m_customQuoteStore.load();
-    if (CustomQuoteStore::toMarkdown(freshQuotes) != CustomQuoteStore::toMarkdown(m_customQuotes)) {
-        m_customQuotes = freshQuotes;
-        emit customQuotesChanged();
-    }
-
-    // Refresh entries list & streaks.
-    m_allEntries = m_store.loadAll(m_calendarStyle);
-    m_streakDays = JournalStore::calculateStreak(m_allEntries, m_today);
-    m_longestStreakDays = JournalStore::calculateLongestStreak(m_allEntries);
-    emit historyChanged();
+    if (m_entry.date.isValid())
+        updateLiturgical();
+    emit settingsChanged();
+    emit remindersChanged();
     emit confessionChanged();
-    emit patternsChanged();
+}
 
-    // Check if the currently viewed day changed on disk compared to our last snapshot.
-    const QByteArray diskBytes = currentFileBytesOnDisk(m_entry.date);
-    if (diskBytes == m_lastKnownDiskBytes)
-        return;
+void Backend::saveSettings() {
+    QString problem;
+    const bool saved = m_settings.save([this](QJsonObject &settings) {
+        settings.insert(QStringLiteral("calendarStyle"), Liturgical::calendarStyleKey(m_calendarStyle));
+        if (m_lastConfessionDate.isValid())
+            settings.insert(QStringLiteral("lastConfessionDate"), m_lastConfessionDate.toString(Qt::ISODate));
+        settings.insert(QStringLiteral("miniCalendarExpanded"), m_miniCalendarExpanded);
+        if (m_customPrompts.isEmpty())
+            settings.remove(QStringLiteral("customPrompts"));
+        else
+            settings.insert(QStringLiteral("customPrompts"), QJsonObject::fromVariantMap(m_customPrompts));
+        QJsonObject reminders = settings.value(QStringLiteral("reminders")).toObject();
+        reminders.insert(QStringLiteral("morningEnabled"), m_morningReminderEnabled);
+        reminders.insert(QStringLiteral("morningTime"), m_morningReminderTime);
+        reminders.insert(QStringLiteral("eveningEnabled"), m_eveningReminderEnabled);
+        reminders.insert(QStringLiteral("eveningTime"), m_eveningReminderTime);
+        settings.insert(QStringLiteral("reminders"), reminders);
+    }, &problem);
+    report(m_settings.path(), false, m_settings.problem());
+    if (!saved)
+        reportFailure(m_settings.path(), problem);
+    watchFiles();
+}
 
-    if (!m_dirty) {
-        m_lastKnownDiskBytes = diskBytes;
-        m_entry = m_store.load(m_entry.date, m_calendarStyle);
-        setSaveState(m_entry.hasContent() ? QStringLiteral("saved") : QString());
-        emit entryChanged();
-        emit entryReloaded();
-    } else if (!m_externalConflict) {
-        m_externalConflict = true;
-        emit externalConflictChanged();
+void Backend::refreshConfessionNotes() {
+    const bool wasLocked = confessionNotesLocked();
+    const bool changed = m_notes.refresh();
+    report(m_notes.path(), false, m_notes.problem());
+    if (changed || confessionNotesLocked() != wasLocked)
+        emit confessionNotesChanged();
+}
+
+bool Backend::saveConfessionNotes() {
+    m_confessionNotesTimer.stop();
+    const QString before = m_notes.text();
+    QString problem;
+    const bool saved = m_notes.save(&problem);
+    report(m_notes.path(), false, m_notes.problem());
+    if (!saved)
+        reportFailure(m_notes.path(), problem);
+    if (m_notes.text() != before) // joined with what another hand wrote
+        emit confessionNotesChanged();
+    watchFiles();
+    return saved;
+}
+
+void Backend::watchFiles() {
+    QStringList wanted = {
+        m_store.directory(),
+        m_store.metadataDirectory(),
+        m_store.filePathForDate(m_entry.date),
+        m_pomyanikStore.filePath(),
+        m_customQuoteStore.filePath(),
+        m_settings.path(),
+        m_notes.path(),
+    };
+    wanted.removeDuplicates();
+    // A file that is replaced drops out of the watcher, so this runs again
+    // after every save and every change.
+    const QStringList watched = m_watcher.directories() + m_watcher.files();
+    for (const QString &path : watched) {
+        if (!wanted.contains(path))
+            m_watcher.removePath(path);
     }
+    for (const QString &path : std::as_const(wanted)) {
+        if (!watched.contains(path) && QFileInfo::exists(path))
+            m_watcher.addPath(path);
+    }
+}
+
+void Backend::readChanges() {
+    if (m_settings.changedOnDisk())
+        loadSettings();
+    loadIntercessions();
+    loadSayings();
+    refreshConfessionNotes();
+
+    if (!TextFile::read(m_store.filePathForDate(m_entry.date)).sameOnDisk(m_onDisk)) {
+        m_stamps.remove(m_entry.date); // so that the list of days reads it again too
+        if (!unsaved()) {
+            loadDate(m_entry.date);
+        } else if (!m_externalConflict) {
+            setExternalConflict(true);
+            setAside();
+        }
+    }
+    watchFiles();
+    refreshEntries();
 }

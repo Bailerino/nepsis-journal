@@ -12,15 +12,18 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QtTest>
 
 #include "backend.h"
+#include "backups.h"
 #include "customquotes.h"
 #include "journalstore.h"
 #include "liturgical.h"
 #include "patristics.h"
 #include "pomyanik.h"
 #include "reminders.h"
+#include "singleinstance.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -29,6 +32,22 @@ namespace {
 bool write(const QString &path, const QByteArray &contents) {
     QFile file(path);
     return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size();
+}
+
+QByteArray read(const QString &path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+// The user's own lines that are no longer anywhere in the file.
+QStringList linesGone(const QByteArray &before, const QByteArray &after) {
+    const QList<QByteArray> kept = after.split('\n');
+    QStringList gone;
+    for (const QByteArray &line : before.split('\n')) {
+        if (!line.trimmed().isEmpty() && !kept.contains(line))
+            gone << QString::fromUtf8(line);
+    }
+    return gone;
 }
 
 int lines(const QString &path) {
@@ -48,6 +67,58 @@ QQuickItem *item(QQuickItem *from, const QString &name) {
     }
     return nullptr;
 }
+
+// The app's real window, on a journal in a folder of its own.
+struct TestWindow {
+    TestWindow(const QString &folder, const QDate &today)
+        : translator(folder + "/language")
+        , theme(folder)
+        , backend(folder + "/entries", today) {
+        QCoreApplication::installTranslator(&translator);
+        QObject::connect(&engine, &QQmlEngine::warnings, &engine, [this](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        if (!engine.rootObjects().isEmpty())
+            window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    }
+    ~TestWindow() { QCoreApplication::removeTranslator(&translator); }
+
+    bool isReady() {
+        if (!window || !QTest::qWaitForWindowExposed(window))
+            return false;
+        window->requestActivate();
+        return QTest::qWaitForWindowActive(window);
+    }
+    QQuickItem *find(const QString &name) { return item(window->contentItem(), name); }
+    void press(int key, Qt::KeyboardModifiers modifiers = {}) { QTest::keyClick(window, Qt::Key(key), modifiers); }
+    void type(const QByteArray &text) {
+        for (const char ch : text)
+            QTest::keyClick(window, ch);
+    }
+    // Keeps a picture of a state only reached by hand, to look at, when
+    // NEPSIS_SHOTS names a folder for it.
+    void picture(const QString &name) {
+        if (const QString folder = qEnvironmentVariable("NEPSIS_SHOTS"); !folder.isEmpty()) {
+            QTest::qWait(300);
+            window->grabWindow().save(folder + '/' + name + ".png");
+        }
+    }
+    void click(QQuickItem *on) {
+        QTest::mouseClick(window, Qt::LeftButton, {}, on->mapToScene(QPointF(on->width() / 2, on->height() / 2)).toPoint());
+    }
+
+    Translator translator;
+    Theme theme;
+    Backend backend;
+    QStringList warnings;
+    QQmlApplicationEngine engine;
+    QQuickWindow *window = nullptr;
+};
 
 // A hyprctl that answers with response.json beside it and counts its calls.
 QString fakeHyprctl(const QString &directory) {
@@ -323,6 +394,481 @@ private slots:
         QCOMPARE(reloaded.reflectionBody, parsed.reflectionBody);
         QCOMPARE(reloaded.morningWatchfulness, parsed.morningWatchfulness);
         QCOMPARE(reloaded.extraFrontmatterLines, parsed.extraFrontmatterLines);
+    }
+
+    // Files people write or edit by hand, outside what the app itself writes.
+    void handWritingIsNeverLost_data() {
+        QTest::addColumn<QByteArray>("before");
+        QTest::newRow("straight under Morning") << QByteArray("## Morning\n\nWoke early. Snow on the roof.\n");
+        QTest::newRow("a note with no headings") << QByteArray("Father Thomas said to begin again every day.\n");
+        QTest::newRow("above the first heading")
+            << QByteArray("# Tuesday\n\nA line at the top.\n\n## Morning\n\n### Gratitude\n\nThe quiet house.\n");
+        QTest::newRow("a section of their own")
+            << QByteArray("## Dreams\n\nI was walking by the sea.\n\n## Morning\n\n### Gratitude\n\nThe quiet house.\n");
+        QTest::newRow("a heading written twice")
+            << QByteArray("## Morning\n\n### Gratitude\n\nFirst thing.\n\n### Gratitude\n\nSecond thing.\n");
+        QTest::newRow("under Evening, after an answer")
+            << QByteArray("## Evening\nA long day.\n\n### Thanksgiving\nSoup.\n\n### My own heading\nMore.\n");
+        QTest::newRow("a feeling of their own")
+            << QByteArray("---\nmorning_states: [peaceful, joyful]\n---\n\n## Morning\n\n### Gratitude\nSun.\n");
+        QTest::newRow("front matter left open") << QByteArray("---\nJust a line under a rule.\n");
+        QTest::newRow("only tags") << QByteArray("---\ntags: [lent]\n---\n");
+    }
+
+    void handWritingIsNeverLost() {
+        QFETCH(QByteArray, before);
+        QTemporaryDir dir;
+        const QDate today(2026, 12, 22);
+        const QString path = dir.path() + "/2026-12-22.md";
+        QVERIFY(write(path, before));
+
+        // Opening the day and quitting leaves the file exactly as it was.
+        {
+            Backend backend(dir.path(), today);
+            QVERIFY(backend.settle());
+        }
+        QCOMPARE(read(path), before);
+
+        // Writing in the app adds to the file and takes nothing away.
+        {
+            Backend backend(dir.path(), today);
+            backend.setEveningEntrusting(QStringLiteral("Tomorrow is Yours."));
+            QVERIFY(backend.saveNow());
+        }
+        QByteArray after = read(path);
+        QVERIFY(after.contains("Tomorrow is Yours."));
+        if (before.contains("joyful"))
+            QVERIFY2(after.contains("joyful"), after.constData());
+        else
+            QCOMPARE(linesGone(before, after), QStringList());
+
+        // And clearing it again doesn't delete what they wrote themselves.
+        {
+            Backend backend(dir.path(), today);
+            backend.setEveningEntrusting(QString());
+            QVERIFY(backend.saveNow());
+        }
+        after = read(path);
+        QVERIFY(!after.contains("Tomorrow is Yours."));
+        if (!before.contains("joyful"))
+            QCOMPARE(linesGone(before, after), QStringList());
+    }
+
+    void openingAndQuittingChangesNothing() {
+        QTemporaryDir dir;
+        QDir().mkpath(dir.path() + "/entries");
+        const QMap<QString, QByteArray> files = {
+            {"entries/2026-12-22.md", "## Morning\n\n### Gratitude\n\nThe quiet house.\n"},
+            {"entries/2026-12-21.md", "An older note.\n"},
+            {"intercessions.md", "# Our family\n\n## The living\n- Nicholas\n  - his new job\n\nPrayed on Fridays.\n"},
+            {"custom-quotes.md", "# Sayings\n\nFrom Fr. Thomas:\n- \"Begin again.\" \u2014 Fr. Thomas\n"},
+            {"confession-prep.md", "Impatience.\n"},
+            {"nepsis.json", "{\"calendarStyle\": \"julian\", \"fromTheFuture\": 7}\n"},
+        };
+        for (auto it = files.cbegin(); it != files.cend(); ++it)
+            QVERIFY(write(dir.path() + "/" + it.key(), it.value()));
+        {
+            Backend backend(dir.path() + "/entries", QDate(2026, 12, 22));
+            backend.previousDay();
+            backend.goToToday();
+            QVERIFY(backend.settle());
+        }
+        for (auto it = files.cbegin(); it != files.cend(); ++it)
+            QCOMPARE(read(dir.path() + "/" + it.key()), it.value());
+    }
+
+    // Not UTF-8, a link to a file that isn't there, and a folder in the way:
+    // the test may run as root, whom no permission stops.
+    void aFileThatCannotBeReadIsLeftAlone() {
+        QTemporaryDir dir;
+        const QDate today(2026, 12, 22);
+        const QByteArray latin1("## Morning\n\nCaf\xe9 with Fr. Thomas.\n");
+        QVERIFY(write(dir.path() + "/2026-12-22.md", latin1));
+        QVERIFY(QFile::link(dir.path() + "/unplugged/2026-12-21.md", dir.path() + "/2026-12-21.md"));
+        QVERIFY(QDir().mkpath(dir.path() + "/2026-12-20.md"));
+
+        Backend backend(dir.path(), today);
+        for (int day = 0; day < 3; ++day) {
+            QVERIFY(!backend.property("fileProblem").toString().isEmpty());
+            // Nothing written on such a page could be saved, so nothing is taken.
+            backend.setMorningGratitude(QStringLiteral("Typed over it"));
+            backend.toggleMorningState(QStringLiteral("peaceful"));
+            QVERIFY(backend.morningGratitude().isEmpty());
+            QVERIFY(backend.morningStates().isEmpty());
+            backend.saveNow();
+            backend.previousDay();
+        }
+        QVERIFY(backend.property("fileProblem").toString().isEmpty());
+        QCOMPARE(read(dir.path() + "/2026-12-22.md"), latin1);
+        QVERIFY(QFileInfo(dir.path() + "/2026-12-21.md").isSymLink());
+        QVERIFY(QFileInfo(dir.path() + "/2026-12-20.md").isDir());
+    }
+
+    // Someone who copies one day's file to start another leaves the old date
+    // inside it. The file's name says which day it is.
+    void theFileNameDecidesTheDay() {
+        QTemporaryDir dir;
+        const QByteArray original("---\ndate: 2026-12-20\n---\n\n## Morning\n\n### Gratitude\nThe first day.\n");
+        QVERIFY(write(dir.path() + "/2026-12-20.md", original));
+        QVERIFY(write(dir.path() + "/2026-12-21.md", original));
+
+        Backend backend(dir.path(), QDate(2026, 12, 21));
+        QCOMPARE(backend.currentDateIso(), QStringLiteral("2026-12-21"));
+        backend.setMorningGratitude(QStringLiteral("The second day."));
+        QVERIFY(backend.saveNow());
+        QCOMPARE(read(dir.path() + "/2026-12-20.md"), original);
+        QVERIFY(read(dir.path() + "/2026-12-21.md").contains("The second day."));
+    }
+
+    void aFailedSaveKeepsTheWriting() {
+        QTemporaryDir dir;
+        const QString folder = dir.path() + "/entries";
+        Backend backend(folder, QDate(2026, 12, 22));
+        backend.setMorningGratitude(QStringLiteral("Not saved yet."));
+        // A file where the folder should be, so no save can work.
+        QVERIFY(write(folder, "in the way"));
+        QVERIFY(!backend.saveNow());
+        QCOMPARE(backend.saveStatus(), QStringLiteral("error"));
+
+        // Leaving the day would lose it, so the app stays.
+        backend.previousDay();
+        QCOMPARE(backend.currentDateIso(), QStringLiteral("2026-12-22"));
+        backend.selectDate(QStringLiteral("2026-12-01"));
+        QCOMPARE(backend.morningGratitude(), QStringLiteral("Not saved yet."));
+
+        QVERIFY(QFile::remove(folder));
+        backend.previousDay();
+        QCOMPARE(backend.currentDateIso(), QStringLiteral("2026-12-21"));
+        QVERIFY(read(folder + "/2026-12-22.md").contains("Not saved yet."));
+    }
+
+    // The question "keep mine, or reload?" is the user's to answer: autosave,
+    // changing days and quitting all leave it standing, with both versions.
+    void aChangeOnDiskWaitsForAnAnswer() {
+        QTemporaryDir dir;
+        const QDate today(2026, 12, 22);
+        const QString folder = dir.path() + "/entries";
+        const QString path = folder + "/2026-12-22.md";
+        const QByteArray theirs("## Morning\n\n### Gratitude\nWritten in another editor.\n");
+        {
+            Backend backend(folder, today);
+            backend.setMorningGratitude(QStringLiteral("First."));
+            QVERIFY(backend.saveNow());
+            backend.setMorningGratitude(QStringLiteral("Written here."));
+            QVERIFY(write(path, theirs));
+            QTRY_VERIFY_WITH_TIMEOUT(backend.externalConflict(), 3000);
+            QTest::qWait(900); // longer than the autosave's pause
+            QCOMPARE(read(path), theirs);
+            backend.previousDay();
+            QCOMPARE(read(path), theirs);
+            // Another day still says that this one waits.
+            QCOMPARE(backend.waitingDay(), today);
+            backend.openWaitingDay();
+            QVERIFY(backend.externalConflict());
+            QCOMPARE(backend.morningGratitude(), QStringLiteral("Written here."));
+            QVERIFY(backend.settle());
+        }
+        QCOMPARE(read(path), theirs);
+        {
+            Backend backend(folder, today);
+            QVERIFY(backend.externalConflict());
+            QCOMPARE(backend.morningGratitude(), QStringLiteral("Written here."));
+            backend.dismissExternalConflict();
+            QVERIFY(!backend.externalConflict());
+            QVERIFY(read(path).contains("Written here."));
+        }
+        // The version not chosen is still there, whichever one it was.
+        const QDir replaced(dir.path() + "/backups/replaced");
+        QStringList kept = replaced.entryList(QDir::Files);
+        QCOMPARE(kept.size(), 1);
+        QCOMPARE(read(replaced.filePath(kept.first())), theirs);
+        QVERIFY(!QFileInfo::exists(dir.path() + "/unsaved"));
+
+        Backend backend(folder, today);
+        QVERIFY(!backend.externalConflict());
+        QCOMPARE(backend.morningGratitude(), QStringLiteral("Written here."));
+        backend.setMorningGratitude(QStringLiteral("Given up later."));
+        QVERIFY(write(path, theirs));
+        QVERIFY(!backend.saveNow());
+        backend.reloadFromDisk();
+        QCOMPARE(backend.morningGratitude(), QStringLiteral("Written in another editor."));
+        QCOMPARE(read(path), theirs);
+        kept = replaced.entryList(QDir::Files);
+        QCOMPARE(kept.size(), 2);
+        QVERIFY(std::any_of(kept.cbegin(), kept.cend(), [&](const QString &name) {
+            return read(replaced.filePath(name)).contains("Given up later.");
+        }));
+    }
+
+    // Each key puts the save off, but not for ever.
+    void typingWithoutAPauseIsSaved() {
+        QTemporaryDir dir;
+        Backend backend(dir.path(), QDate(2026, 12, 22));
+        backend.setSavePace(200, 500);
+        QElapsedTimer clock;
+        clock.start();
+        QString text;
+        while (clock.elapsed() < 900) {
+            text += 'a';
+            backend.setMorningGratitude(text);
+            QTest::qWait(20);
+        }
+        QVERIFY(read(dir.path() + "/2026-12-22.md").contains("aaaaa"));
+    }
+
+    // Another program changes other days: the list follows, and reads only them.
+    void theListFollowsChangesToOtherDays() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/2026-12-19.md", "Three days ago.\n"));
+        QVERIFY(write(dir.path() + "/2026-12-20.md", "Two days ago.\n"));
+        Backend backend(dir.path(), QDate(2026, 12, 22));
+        QCOMPARE(backend.totalEntries(), 2);
+
+        QVERIFY(write(dir.path() + "/2026-12-21.md", "Yesterday.\n"));
+        QTRY_COMPARE(backend.totalEntries(), 3);
+        QVERIFY(QFile::remove(dir.path() + "/2026-12-19.md"));
+        QTRY_COMPARE(backend.totalEntries(), 2);
+        // Written in place, which no folder watch tells of, and then noticed
+        // together with something else.
+        QVERIFY(write(dir.path() + "/2026-12-20.md", "Two days ago, at length.\n"));
+        QVERIFY(write(dir.path() + "/2026-12-18.md", "Earlier still.\n"));
+        QTRY_COMPARE(backend.totalEntries(), 3);
+        backend.setSearchQuery(QStringLiteral("at length"));
+        QCOMPARE(backend.entries().size(), 1);
+
+        JournalStore store(dir.path());
+        const JournalStamps known = store.changesSince({}, CalendarStyle::RevisedJulian).stamps;
+        QCOMPARE(known.size(), 3);
+        QVERIFY(store.changesSince(known, CalendarStyle::RevisedJulian).entries.isEmpty());
+        QVERIFY(write(dir.path() + "/2026-12-18.md", "Earlier still, longer.\n"));
+        const auto changes = store.changesSince(known, CalendarStyle::RevisedJulian);
+        QCOMPARE(changes.entries.size(), 1);
+        QCOMPARE(changes.entries.first().date, QDate(2026, 12, 18));
+        // Qt reads these as dates too, but they aren't names Nepsis gives.
+        QVERIFY(!JournalStore::dayOf(QStringLiteral("2026.12.22.md")).isValid());
+        QVERIFY(!JournalStore::dayOf(QStringLiteral("2026-12-22 copy.md")).isValid());
+        QVERIFY(JournalStore::dayOf(QStringLiteral("2026-12-22.md")).isValid());
+    }
+
+    void confessionNotesFromTwoPlacesAreJoined() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/confession-prep.md";
+        QVERIFY(write(path, "Impatience."));
+        Backend backend(dir.path(), QDate(2026, 12, 22));
+        backend.setConfessionNotes(QStringLiteral("Impatience, and haste."));
+        QVERIFY(write(path, "Envy, noted on the other computer."));
+        QVERIFY(backend.settle());
+        QCOMPARE(read(path), QByteArray("Impatience, and haste.\n\nEnvy, noted on the other computer."));
+        QCOMPARE(backend.confessionNotes().toUtf8(), read(path));
+        // Cleared there after confession, they are cleared here too.
+        QVERIFY(QFile::remove(path));
+        QTRY_VERIFY(backend.confessionNotes().isEmpty());
+        QVERIFY(backend.settle());
+        QVERIFY(!QFileInfo::exists(path));
+    }
+
+    void weeklyCopiesAreMadeAndKept() {
+        QTemporaryDir dir;
+        const QString data = dir.path();
+        const QDateTime start(QDate(2026, 12, 1), QTime(9, 0));
+        const BackupStore store(data, data + "/entries");
+        // Nothing to copy, and settings alone aren't worth it.
+        QVERIFY(QDir().mkpath(data + "/entries"));
+        QVERIFY(write(data + "/nepsis.json", "{}"));
+        QVERIFY(store.isDue(start));
+        QVERIFY(!store.make(start).made);
+
+        const QString day = data + "/entries/2026-12-01.md";
+        QVERIFY(write(day, "The first day.\n"));
+        QVERIFY(QFile::setPermissions(day, QFile::ReadOwner)); // read-only by choice
+        QVERIFY(write(data + "/entries/notes.md", "Not a day.\n"));
+        QVERIFY(write(data + "/intercessions.md", "## For the Living\n- Anna\n"));
+        QVERIFY(write(data + "/confession-prep.md", "Between God and me.\n"));
+        const BackupStore::Result first = store.make(start);
+        QVERIFY2(first.made, qPrintable(first.problem));
+        const QString copy = store.folder() + "/2026-12-01_09-00-00";
+        QCOMPARE(read(copy + "/entries/2026-12-01.md"), QByteArray("The first day.\n"));
+        QCOMPARE(read(copy + "/intercessions.md"), read(data + "/intercessions.md"));
+        QVERIFY(QFileInfo::exists(copy + "/nepsis.json"));
+        QVERIFY(!QFileInfo::exists(copy + "/confession-prep.md"));
+        QVERIFY(!QFileInfo::exists(copy + "/entries/notes.md"));
+        QVERIFY(!QFileInfo::exists(store.folder() + "/.partial"));
+        QCOMPARE(store.copies().first().days, 1);
+
+        QVERIFY(!store.isDue(start.addDays(6)));
+        QVERIFY(store.isDue(start.addDays(7)));
+        QVERIFY(store.isDue(start.addDays(-1))); // the clock was wrong once
+        QVERIFY(!store.make(start.addDays(7)).made); // nothing has changed
+
+        for (int week = 1; week <= 9; ++week) {
+            QVERIFY(write(data + QString("/entries/2026-11-%1.md").arg(week, 2, 10, QChar('0')), "A day.\n"));
+            QVERIFY(store.make(start.addDays(7 * week)).made);
+        }
+        QCOMPARE(store.copies().size(), 8);
+        QCOMPARE(store.copies().first().made, start.addDays(63));
+        QCOMPARE(store.copies().last().made, start.addDays(14));
+    }
+
+    void aDamagedJournalCanBePutBack() {
+        QTemporaryDir dir;
+        const QString data = dir.path();
+        const QString entries = data + "/entries";
+        const QDate today(2026, 12, 22);
+        QVERIFY(QDir().mkpath(entries));
+        QVERIFY(write(entries + "/2026-12-20.md", "## Morning\n\n### Gratitude\nSunday.\n"));
+        QVERIFY(write(entries + "/2026-12-21.md", "## Morning\n\n### Gratitude\nMonday.\n"));
+        QVERIFY(write(data + "/intercessions.md", "## For the Living\n- Anna\n"));
+        QVERIFY(write(data + "/nepsis.json", "{\"lastConfessionDate\": \"2026-12-01\", \"calendarStyle\": \"julian\"}"));
+
+        Backend backend(entries, today);
+        backend.backUpNow();
+        QTRY_COMPARE(backend.backups()->outcome(), QStringLiteral("made"));
+        QCOMPARE(backend.backups()->copies().size(), 1);
+        backend.backUpNow();
+        QTRY_COMPARE(backend.backups()->outcome(), QStringLiteral("unchanged"));
+
+        // One day lost, one spoiled, a name gone, and life goes on.
+        QVERIFY(QFile::remove(entries + "/2026-12-20.md"));
+        QVERIFY(write(entries + "/2026-12-21.md", "asdf"));
+        backend.removeCommemoration(QStringLiteral("living"), 0);
+        backend.setMorningGratitude(QStringLiteral("Tuesday."));
+        QVERIFY(backend.saveNow());
+        backend.setCalendarStyle(QStringLiteral("revised_julian"));
+        backend.markConfessedToday(true);
+        QCOMPARE(backend.totalCommemorations(), 0);
+
+        const QString copy = backend.backups()->copies().first().toMap().value("name").toString();
+        backend.restoreBackup(copy);
+        QTRY_COMPARE(backend.backups()->outcome(), QStringLiteral("restored"));
+        QVERIFY(read(entries + "/2026-12-20.md").contains("Sunday."));
+        QVERIFY(read(entries + "/2026-12-21.md").contains("Monday."));
+        QVERIFY(read(entries + "/2026-12-22.md").contains("Tuesday.")); // written since
+        QTRY_COMPARE(backend.totalEntries(), 3);
+        QCOMPARE(backend.totalCommemorations(), 1);
+        QCOMPARE(backend.calendarStyle(), QStringLiteral("julian"));
+        // Putting back older settings doesn't undo a confession.
+        QCOMPARE(backend.lastConfessionDate(), QStringLiteral("2026-12-22"));
+
+        // What was there before can be put back in turn.
+        const QVariantMap before = backend.backups()->copies().first().toMap();
+        QVERIFY(before.value("beforeRestore").toBool());
+        backend.restoreBackup(before.value("name").toString());
+        QTRY_COMPARE(backend.backups()->outcome(), QStringLiteral("restored"));
+        QCOMPARE(read(entries + "/2026-12-21.md"), QByteArray("asdf"));
+    }
+
+    void aSecondStartHandsOverToTheFirst() {
+        QTemporaryDir dir;
+        const QString journal = dir.path() + "/entries"; // not made yet
+        SingleInstance first(journal, dir.path());
+        QVERIFY(first.claim({}));
+        QJsonObject received;
+        connect(&first, &SingleInstance::requested, this, [&](const QJsonObject &request) { received = request; });
+
+        // Another Nepsis is another process, so here it needs its own thread.
+        const auto start = [&](const QString &folder) {
+            bool claimed = false;
+            QScopedPointer<QThread> other(QThread::create([&] {
+                SingleInstance second(folder, dir.path());
+                claimed = second.claim({{"view", "patterns"}}, 1500);
+            }));
+            other->start();
+            while (!other->wait(0))
+                QTest::qWait(5);
+            return claimed;
+        };
+        QVERIFY(!start(journal));
+        QCOMPARE(received.value("view").toString(), QStringLiteral("patterns"));
+        QVERIFY(QDir().mkpath(journal));
+        QVERIFY(!start(journal + "/../entries/"));
+        QVERIFY(start(dir.path() + "/another"));
+    }
+
+    // A change on disk that arrives in the moment before a save.
+    void savingNeverWritesOverAChangeItHasNotSeen() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/2026-12-22.md";
+        Backend backend(dir.path(), QDate(2026, 12, 22));
+        backend.setMorningGratitude(QStringLiteral("First."));
+        QVERIFY(backend.saveNow());
+        const QByteArray theirs("## Morning\n\n### Gratitude\nWritten in another editor.\n");
+        backend.setMorningGratitude(QStringLiteral("Written here."));
+        QVERIFY(write(path, theirs));
+        QVERIFY(!backend.saveNow());
+        QVERIFY(backend.externalConflict());
+        QCOMPARE(read(path), theirs);
+    }
+
+    void intercessionsKeepWhatWasWrittenByHand() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/intercessions.md";
+        QVERIFY(write(path, "# Our family\n\nPrayed on Fridays.\n\n"
+                            "## For the Living: family\n- Nicholas \u2014 my brother\n  - his new job\n- Anna\n\n"
+                            "## A prayer we like\nO Lord, save Thy people.\n\n"
+                            "## For the Departed\n- Peter\n"));
+        Backend backend(dir.path(), QDate(2026, 12, 22));
+        QCOMPARE(backend.livingList().size(), 2);
+        backend.addCommemoration(QStringLiteral("living"), QStringLiteral("Sophia"), QString());
+        backend.addCommemoration(QStringLiteral("in_need"), QStringLiteral("David"), QStringLiteral("healing"));
+        backend.removeCommemoration(QStringLiteral("living"), 1);
+        backend.moveCommemoration(QStringLiteral("living"), 0, QStringLiteral("departed"));
+        QCOMPARE(read(path),
+                 QByteArray("# Our family\n\nPrayed on Fridays.\n\n"
+                            "## For the Living: family\n- Sophia\n\n"
+                            "## A prayer we like\nO Lord, save Thy people.\n\n"
+                            "## For the Departed\n- Peter\n- Nicholas \u2014 my brother\n  - his new job\n\n"
+                            "## For Those in Need\n- David \u2014 healing\n"));
+    }
+
+    void sayingsKeepWhatWasWrittenByHand() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/custom-quotes.md";
+        QVERIFY(write(path, "# Sayings\n\nFrom Fr. Thomas:\n- \"Begin again.\" \u2014 Fr. Thomas\n\nFrom books:\n- \"Be still.\"\n"));
+        Backend backend(dir.path(), QDate(2026, 12, 22));
+        QCOMPARE(backend.customQuotes().size(), 2);
+        backend.removeCustomQuote(0);
+        backend.addCustomQuote(QStringLiteral("Hurry slowly."), QStringLiteral("Grandmother"));
+        QCOMPARE(read(path),
+                 QByteArray("# Sayings\n\nFrom Fr. Thomas:\n\nFrom books:\n- \"Be still.\"\n"
+                            "- \"Hurry slowly.\" \u2014 Grandmother\n"));
+    }
+
+    void listsAndSettingsThatCannotBeReadAreLeftAlone() {
+        QTemporaryDir dir;
+        const QByteArray names("## For the Living\n- Ren\xe9\n");
+        const QByteArray sayings("- \"Caf\xe9\"\n");
+        const QByteArray notes("Pri\xe8re\n");
+        const QByteArray settings("{ \"calendarStyle\": \"julian\", oops\n");
+        QVERIFY(write(dir.path() + "/intercessions.md", names));
+        QVERIFY(write(dir.path() + "/custom-quotes.md", sayings));
+        QVERIFY(write(dir.path() + "/confession-prep.md", notes));
+        QVERIFY(write(dir.path() + "/nepsis.json", settings));
+
+        Backend backend(dir.path(), QDate(2026, 12, 22));
+        backend.addCommemoration(QStringLiteral("living"), QStringLiteral("Anna"), QString());
+        QCOMPARE(backend.totalCommemorations(), 0);
+        QVERIFY(!backend.property("notice").toString().isEmpty());
+        backend.addCustomQuote(QStringLiteral("Begin again."), QString());
+        QCOMPARE(backend.customQuotes().size(), 0);
+        backend.setConfessionNotes(QStringLiteral("Typed over it"));
+        backend.setMiniCalendarExpanded(false);
+        backend.saveNow();
+        QCOMPARE(read(dir.path() + "/intercessions.md"), names);
+        QCOMPARE(read(dir.path() + "/custom-quotes.md"), sayings);
+        QCOMPARE(read(dir.path() + "/confession-prep.md"), notes);
+        QCOMPARE(read(dir.path() + "/nepsis.json"), settings);
+    }
+
+    void settingsKeepWhatThisVersionDoesNotKnow() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/nepsis.json";
+        QVERIFY(write(path, "{\"calendarStyle\": \"julian\", \"fromTheFuture\": 7}"));
+        Backend backend(dir.path(), QDate(2026, 12, 22));
+        backend.setMiniCalendarExpanded(false);
+        const QJsonObject saved = readCatalog(path);
+        QCOMPARE(saved.value("fromTheFuture").toInt(), 7);
+        QCOMPARE(saved.value("calendarStyle").toString(), QStringLiteral("julian"));
+        QCOMPARE(saved.value("miniCalendarExpanded").toBool(true), false);
     }
 
     void midnightRolloverUpdatesTodayAndStreak() {
@@ -825,30 +1371,115 @@ private slots:
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 
+    // What the window says about files it leaves alone, and before it would
+    // lose anything.
+    void windowNeverHidesOrDropsWriting() {
+        QTemporaryDir dir;
+        const QString entries = dir.path() + "/entries";
+        const QByteArray latin1("Caf\xe9 with Fr. Thomas.\n");
+        QVERIFY(QDir().mkpath(entries));
+        QVERIFY(write(entries + "/2026-12-22.md", latin1));
+        QVERIFY(write(entries + "/2026-12-21.md", "Father Thomas said to begin again.\n\n## Morning\n\n### Gratitude\nSnow.\n"));
+        QVERIFY(write(dir.path() + "/intercessions.md", latin1));
+        TestWindow app(dir.path(), QDate(2026, 12, 22));
+        QVERIFY(app.isReady());
+        app.press(Qt::Key_1, Qt::ControlModifier);
+
+        // A day that can't be read says so, and takes no writing.
+        QVERIFY(app.find("fileProblemBanner")->isVisible());
+        auto *editor = app.find("morningGratitudeEditor");
+        editor->forceActiveFocus();
+        app.type("lost words");
+        QCOMPARE(editor->property("text").toString(), QString());
+        QCOMPARE(read(entries + "/2026-12-22.md"), latin1);
+        // So does a list, until the user has seen it.
+        auto *notice = app.find("noticeBanner");
+        QVERIFY(notice->isVisible());
+        app.backend.dismissNotice();
+        QVERIFY(!notice->isVisible());
+        app.backend.addCommemoration(QStringLiteral("living"), QStringLiteral("Anna"));
+        QVERIFY(notice->isVisible());
+        app.backend.dismissNotice();
+
+        // What was written by hand is shown under the page.
+        QVERIFY(!app.find("otherWriting")->isVisible());
+        app.press(Qt::Key_Left, Qt::AltModifier);
+        QVERIFY(!app.find("fileProblemBanner")->isVisible());
+        QVERIFY(app.find("otherWriting")->isVisible());
+        QCOMPARE(app.find("otherWriting")->property("text").toString(), QStringLiteral("Father Thomas said to begin again."));
+        // It follows the last answer, with no blank space left for a taller tab.
+        QQuickItem *last = app.find("morningIntentionEditor");
+        const qreal gap = app.find("otherWriting")->mapToScene({}).y() - last->mapToScene({0, last->height()}).y();
+        QVERIFY2(gap > 0 && gap < 120, qPrintable(QString::number(gap)));
+        QCOMPARE(editor->property("text").toString(), QStringLiteral("Snow."));
+
+        // Closing with a day that can't be saved asks first; Escape stays.
+        app.press(Qt::Key_Left, Qt::AltModifier);
+        editor->forceActiveFocus();
+        app.type("Kept");
+        QVERIFY(QDir(entries).rename(entries, dir.path() + "/moved"));
+        QVERIFY(write(entries, "in the way"));
+        auto *dialog = app.window->findChild<QObject *>("unsavedDialog");
+        QVERIFY(dialog);
+        app.press(Qt::Key_Q, Qt::ControlModifier);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(app.window->isVisible());
+        QVERIFY(app.find("saveErrorBanner")->isVisible());
+        app.picture("unsaved-dialog");
+        app.press(Qt::Key_Escape);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(editor->property("text").toString(), QStringLiteral("Kept"));
+
+        // Once it can be saved, the same key saves and closes.
+        QVERIFY(QFile::remove(entries));
+        app.press(Qt::Key_Q, Qt::ControlModifier);
+        QTRY_VERIFY(!app.window->isVisible());
+        QVERIFY(read(entries + "/2026-12-20.md").contains("Kept"));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    void windowShowsWhatASecondStartAskedFor() {
+        QTemporaryDir dir;
+        TestWindow app(dir.path(), QDate(2026, 12, 22));
+        QVERIFY(app.isReady());
+        const auto ask = [&](const QVariantMap &request) {
+            QVERIFY(QMetaObject::invokeMethod(app.window, "openRequest", Q_ARG(QVariant, request)));
+        };
+        ask({{"date", ""}, {"view", "patterns"}, {"mode", -1}});
+        QCOMPARE(app.window->property("activeView").toString(), QStringLiteral("patterns"));
+        // Started without a wish, it only comes forward.
+        ask({{"date", ""}, {"view", ""}, {"mode", -1}});
+        QCOMPARE(app.window->property("activeView").toString(), QStringLiteral("patterns"));
+        ask({{"date", "2026-12-20"}, {"view", "journal"}, {"mode", 1}});
+        QCOMPARE(app.window->property("activeView").toString(), QStringLiteral("journal"));
+        QCOMPARE(app.window->property("mode").toInt(), 1);
+        QCOMPARE(app.backend.currentDateIso(), QStringLiteral("2026-12-20"));
+
+        // A copy can be made and put back from the settings page.
+        app.backend.setMorningGratitude(QStringLiteral("Before."));
+        app.press(Qt::Key_Comma, Qt::ControlModifier);
+        app.backend.backUpNow();
+        QTRY_VERIFY(app.find("putBack_0"));
+        app.backend.setMorningGratitude(QStringLiteral("After."));
+        QVERIFY(app.backend.saveNow());
+        auto *flick = app.find("putBack_0");
+        QVERIFY(flick->isEnabled());
+        QMetaObject::invokeMethod(flick, "clicked");
+        auto *confirm = app.find("confirmPutBack_0");
+        QVERIFY(confirm && confirm->isVisible());
+        app.picture("put-back");
+        QMetaObject::invokeMethod(confirm, "clicked");
+        QTRY_COMPARE(app.backend.morningGratitude(), QStringLiteral("Before."));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
     void windowLoadsAnswersKeyboardAndPersistsJournal() {
         QTemporaryDir dir;
-        Translator translator(dir.path() + "/language");
-        QCoreApplication::installTranslator(&translator);
-        Theme theme(dir.path());
         const QDate today(2026, 12, 21);
-        Backend backend(dir.path() + "/entries", today);
-
-        QQmlApplicationEngine engine;
-        QStringList warnings;
-        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
-            for (const auto &error : errors)
-                warnings << error.toString();
-        });
-        engine.rootContext()->setContextProperty("translator", &translator);
-        engine.rootContext()->setContextProperty("theme", &theme);
-        engine.rootContext()->setContextProperty("backend", &backend);
-        engine.load(QUrl("qrc:/Main.qml"));
-        QVERIFY(!engine.rootObjects().isEmpty());
-        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
-        QVERIFY(window);
-        QVERIFY(QTest::qWaitForWindowExposed(window));
-        window->requestActivate();
-        QVERIFY(QTest::qWaitForWindowActive(window));
+        TestWindow app(dir.path(), today);
+        QVERIFY(app.isReady());
+        auto *window = app.window;
+        Backend &backend = app.backend;
 
         // Verify the real Orthodox icon image loaded cleanly.
         auto *dailyIcon = item(window->contentItem(), "dailyIconImage");
@@ -868,8 +1499,7 @@ private slots:
         auto *editor = item(window->contentItem(), "morningGratitudeEditor");
         QVERIFY(editor);
         editor->forceActiveFocus();
-        for (const char ch : QByteArray("Thankful for stillness"))
-            QTest::keyClick(window, ch);
+        app.type("Thankful for stillness");
         // The saying steps back while writing, and returns when Escape puts the pen down.
         auto *saying = item(window->contentItem(), "quoteCard");
         QVERIFY(saying);
@@ -946,21 +1576,16 @@ private slots:
         QVERIFY(!search->isVisible());
         QCOMPARE(backend.entries().size(), 1);
 
-        const auto type = [&](const QByteArray &text) {
-            for (const char ch : text)
-                QTest::keyClick(window, ch);
-        };
-
         // A name and its note go into the commemoration book from the keyboard.
         QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier);
         auto *name = item(window->contentItem(), "intercessionName_departed");
         auto *note = item(window->contentItem(), "intercessionNote_departed");
         QVERIFY(name && note && !note->isVisible());
         name->forceActiveFocus();
-        type("Nicholas");
+        app.type("Nicholas");
         QVERIFY(note->isVisible());
         note->forceActiveFocus();
-        type("grandfather");
+        app.type("grandfather");
         QTest::keyClick(window, Qt::Key_Return);
         QCOMPARE(backend.departedList().size(), 1);
         QCOMPARE(backend.departedList().first().toMap().value("note").toString(), QString("grandfather"));
@@ -982,7 +1607,7 @@ private slots:
         auto *prompt = item(window->contentItem(), "customPrompt_morningGratitude");
         QVERIFY(prompt);
         prompt->forceActiveFocus();
-        type("What is good");
+        app.type("What is good");
         QTest::keyClick(window, Qt::Key_Return);
         QVERIFY(backend.hasCustomPrompts());
         prompt->setFocus(false);
@@ -1010,8 +1635,7 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!sidebar->isVisible());
 
-        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
-        QCoreApplication::removeTranslator(&translator);
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
     }
 };
 

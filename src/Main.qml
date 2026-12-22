@@ -140,6 +140,28 @@ ApplicationWindow {
         }
     }
 
+    // Nepsis was started again while this window is open: show what was asked
+    // for there, and come forward.
+    function openRequest(request) {
+        if (request.date.length > 0)
+            backend.selectDate(request.date)
+        if (request.mode >= 0)
+            mode = request.mode
+        if (request.view.length > 0)
+            showView(request.view)
+        requestActivate()
+    }
+
+    // Closing waits for the day to be safe. When it can't be saved, the user
+    // decides what happens to it.
+    property bool quitting: false
+    onClosing: function(close) {
+        if (quitting || backend.settle())
+            return
+        close.accepted = false
+        unsavedDialog.open()
+    }
+
     Connections {
         target: backend
         function onEntryReloaded() {
@@ -162,7 +184,8 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+,"; onActivated: win.toggleSecondaryView("settings") }
     Shortcut {
         sequence: "Escape"
-        enabled: (win.activeView !== "journal" || win.drawerOpen) && !iconLightbox.opened && !helpOverlay.opened
+        enabled: (win.activeView !== "journal" || win.drawerOpen)
+                 && !iconLightbox.opened && !helpOverlay.opened && !unsavedDialog.opened
         onActivated: win.drawerOpen ? win.drawerOpen = false : win.openJournalView()
     }
     Shortcut { sequence: "Ctrl+B"; onActivated: win.toggleSidebar() }
@@ -181,13 +204,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+S"; onActivated: backend.saveNow() }
     Shortcut { sequence: "F1"; onActivated: helpOverlay.opened ? helpOverlay.close() : helpOverlay.open() }
     Shortcut { sequence: "Ctrl+?"; onActivated: helpOverlay.opened ? helpOverlay.close() : helpOverlay.open() }
-    Shortcut {
-        sequence: "Ctrl+Q"
-        onActivated: {
-            backend.saveNow()
-            Qt.quit()
-        }
-    }
+    Shortcut { sequence: "Ctrl+Q"; onActivated: win.close() }
 
     Item {
         anchors.fill: parent
@@ -358,62 +375,78 @@ ApplicationWindow {
                     }
                 }
 
-                // Error banner shown in-window if saving ever fails.
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: errorLabel.implicitHeight + win.px(16)
+                Banner {
+                    objectName: "saveErrorBanner"
                     visible: backend.saveStatus === "error" && backend.errorMessage.length > 0
-                    color: Qt.alpha(theme.colors.red || "#b04040", 0.18)
+                    winRoot: win
+                    tint: theme.colors.red || "#b04040"
+                    text: qsTr("This day couldn't be saved, so it stays open: %1").arg(backend.errorMessage)
+                }
 
-                    Label {
-                        id: errorLabel
-                        anchors.fill: parent
-                        anchors.margins: win.px(8)
-                        font.pixelSize: win.textUi
-                        text: qsTr("Could not save reflection: %1").arg(backend.errorMessage)
-                        color: theme.foreground
-                        wrapMode: Text.Wrap
-                        horizontalAlignment: Text.AlignHCenter
+                // The day changed on disk (Syncthing, Git, another editor) while
+                // being written: the user picks which to keep.
+                Banner {
+                    objectName: "externalConflictBanner"
+                    visible: backend.externalConflict && win.activeView === "journal"
+                    winRoot: win
+                    text: qsTr("This day was also changed outside Nepsis. The version you don't choose is kept in backups/replaced.")
+                    Pill {
+                        winRoot: win
+                        label: qsTr("Use the other one")
+                        active: false
+                        onClicked: backend.reloadFromDisk()
+                    }
+                    Pill {
+                        winRoot: win
+                        label: qsTr("Keep mine")
+                        active: true
+                        onClicked: backend.dismissExternalConflict()
                     }
                 }
 
-                // The entry changed on disk (Syncthing, Git) while being written:
-                // the user picks which to keep.
-                Rectangle {
-                    objectName: "externalConflictBanner"
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: conflictRow.implicitHeight + win.px(16)
-                    visible: backend.externalConflict
-                    color: Qt.alpha(theme.accent, 0.16)
+                Banner {
+                    objectName: "fileProblemBanner"
+                    visible: backend.fileProblem.length > 0 && win.activeView === "journal"
+                    winRoot: win
+                    tint: theme.colors.red || "#b04040"
+                    text: qsTr("%1 can't be read, so Nepsis is leaving it alone: %2").arg(backend.currentDateIso + ".md").arg(backend.fileProblem)
+                    Pill {
+                        winRoot: win
+                        label: qsTr("Try again")
+                        active: false
+                        onClicked: backend.reloadFromDisk()
+                    }
+                }
 
-                    RowLayout {
-                        id: conflictRow
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.leftMargin: win.px(20)
-                        anchors.rightMargin: win.px(20)
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: win.px(12)
+                // Writing set aside on another day must not be forgotten there.
+                Banner {
+                    objectName: "waitingDayBanner"
+                    readonly property bool some: !isNaN(backend.waitingDay)
+                    visible: some
+                    winRoot: win
+                    text: some ? qsTr("%1 has two versions and waits for you to choose one.").arg(win.formatLongDate(backend.waitingDay)) : ""
+                    Pill {
+                        winRoot: win
+                        label: qsTr("Open day")
+                        active: false
+                        onClicked: {
+                            backend.openWaitingDay()
+                            win.openJournalView()
+                        }
+                    }
+                }
 
-                        Label {
-                            Layout.fillWidth: true
-                            text: qsTr("This entry changed on disk while you were editing.")
-                            font.pixelSize: win.textUi
-                            color: theme.foreground
-                            wrapMode: Text.Wrap
-                        }
-                        Pill {
-                            winRoot: win
-                            label: qsTr("Reload from disk")
-                            active: false
-                            onClicked: backend.reloadFromDisk()
-                        }
-                        Pill {
-                            winRoot: win
-                            label: qsTr("Keep mine")
-                            active: true
-                            onClicked: backend.dismissExternalConflict()
-                        }
+                Banner {
+                    objectName: "noticeBanner"
+                    visible: backend.notice.length > 0
+                    winRoot: win
+                    tint: theme.colors.red || "#b04040"
+                    text: backend.notice
+                    Pill {
+                        winRoot: win
+                        label: qsTr("Close")
+                        active: false
+                        onClicked: backend.dismissNotice()
                     }
                 }
 
@@ -561,6 +594,9 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             winRoot: win
                             mode: win.mode
+                            // A file that can't be read can't be saved to either.
+                            enabled: backend.fileProblem.length === 0
+                            opacity: enabled ? 1 : 0.35
                             onWritingStarted: {
                                 if (mainFlick.contentY < quoteCard.height)
                                     win.writing = true
@@ -569,6 +605,11 @@ ApplicationWindow {
                             onCursorViewportRequested: function(ed, rect) {
                                 win.ensureCursorVisible(ed, rect)
                             }
+                        }
+
+                        OtherWriting {
+                            Layout.fillWidth: true
+                            winRoot: win
                         }
                     }
 
@@ -644,6 +685,8 @@ ApplicationWindow {
                                     return qsTr("Saved")
                                 if (backend.saveStatus === "error")
                                     return qsTr("Save failed")
+                                if (backend.saveStatus === "waiting")
+                                    return qsTr("Set aside until you choose")
                                 return qsTr("Ready")
                             }
                             font.pixelSize: win.textCaption
@@ -688,5 +731,15 @@ ApplicationWindow {
         id: helpOverlay
         objectName: "help"
         winRoot: win
+    }
+
+    UnsavedDialog {
+        id: unsavedDialog
+        objectName: "unsavedDialog"
+        winRoot: win
+        onQuitAnyway: {
+            win.quitting = true
+            win.close()
+        }
     }
 }

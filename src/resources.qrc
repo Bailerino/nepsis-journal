@@ -8,6 +8,10 @@
         <file alias="IconLightbox.qml">IconLightbox.qml</file>
         <file alias="StateSelector.qml">StateSelector.qml</file>
         <file alias="Eyebrow.qml">Eyebrow.qml</file>
+        <file alias="Banner.qml">Banner.qml</file>
+        <file alias="OtherWriting.qml">OtherWriting.qml</file>
+        <file alias="UnsavedDialog.qml">UnsavedDialog.qml</file>
+        <file alias="BackupsSection.qml">BackupsSection.qml</file>
         <file alias="TextLink.qml">TextLink.qml</file>
         <file alias="Pill.qml">Pill.qml</file>
         <file alias="LineField.qml">LineField.qml</file>

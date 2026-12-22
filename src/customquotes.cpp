@@ -1,11 +1,10 @@
 #include "customquotes.h"
-
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
-#include <QSaveFile>
+#include "bulletfile.h"
+#include "textfile.h"
 
 namespace {
+
+const QString Unattributed = QStringLiteral("Personal Note");
 
 QString stripQuotes(QString value) {
     value = value.trimmed();
@@ -18,108 +17,101 @@ QString stripQuotes(QString value) {
     return value;
 }
 
+PatristicQuote fromBullet(const QString &body) {
+    PatristicQuote quote;
+    quote.iconKey = QStringLiteral("pantocrator");
+    quote.author = Unattributed;
+
+    qsizetype separator = body.lastIndexOf(QStringLiteral(" — "));
+    if (separator == -1)
+        separator = body.lastIndexOf(QStringLiteral(" - "));
+    if (separator <= 0) {
+        quote.text = stripQuotes(body);
+        return quote;
+    }
+
+    quote.text = stripQuotes(body.left(separator));
+    QString attribution = body.mid(separator + 3).trimmed();
+    if (attribution.endsWith(')')) {
+        const qsizetype paren = attribution.lastIndexOf(QStringLiteral(" ("));
+        if (paren > 0) {
+            quote.source = attribution.mid(paren + 2, attribution.size() - paren - 3).trimmed();
+            attribution = attribution.left(paren).trimmed();
+        }
+    }
+    if (!attribution.isEmpty())
+        quote.author = attribution;
+    return quote;
+}
+
+QString toBullet(const PatristicQuote &quote) {
+    const QString author = quote.author.simplified();
+    const QString source = quote.source.simplified();
+    QString line = QStringLiteral("- \"") + quote.text.simplified() + QStringLiteral("\" — ")
+                 + (author.isEmpty() ? Unattributed : author);
+    if (!source.isEmpty())
+        line += QStringLiteral(" (") + source + QStringLiteral(")");
+    return line;
+}
+
 } // namespace
 
 CustomQuoteStore::CustomQuoteStore(const QString &filePath)
     : m_filePath(filePath) {}
 
-QString CustomQuoteStore::toMarkdown(const QVector<PatristicQuote> &quotes) {
-    QString out = QStringLiteral("# Custom Sayings\n\n");
-    for (const auto &q : quotes) {
-        const QString text = q.text.simplified();
-        if (text.isEmpty())
-            continue;
-        QString author = q.author.simplified();
-        if (author.isEmpty())
-            author = QStringLiteral("Personal Note");
-        const QString source = q.source.simplified();
-
-        out += QStringLiteral("- \"") + text + QStringLiteral("\" — ") + author;
-        if (!source.isEmpty())
-            out += QStringLiteral(" (") + source + QStringLiteral(")");
-        out += QStringLiteral("\n");
-    }
-    return out;
-}
-
 QVector<PatristicQuote> CustomQuoteStore::fromMarkdown(const QString &markdown) {
-    QVector<PatristicQuote> list;
-    QString text = markdown;
-    text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-
-    int nextId = BaseQuoteId;
-    for (const QString &rawLine : text.split('\n')) {
-        const QString line = rawLine.trimmed();
-        if (!line.startsWith(QStringLiteral("- ")) && !line.startsWith(QStringLiteral("* ")))
+    QVector<PatristicQuote> quotes;
+    const BulletFile file(markdown);
+    for (const auto &bullet : file.bullets()) {
+        PatristicQuote quote = fromBullet(bullet.text);
+        if (quote.text.isEmpty())
             continue;
-        const QString body = line.mid(2).trimmed();
-        if (body.isEmpty())
-            continue;
-
-        PatristicQuote quote;
-        quote.id = nextId++;
-        quote.iconKey = QStringLiteral("pantocrator");
-
-        qsizetype sep = body.lastIndexOf(QStringLiteral(" — "));
-        if (sep == -1)
-            sep = body.lastIndexOf(QStringLiteral(" - "));
-
-        if (sep > 0) {
-            quote.text = stripQuotes(body.left(sep));
-            QString attribution = body.mid(sep + 3).trimmed();
-            if (attribution.endsWith(')')) {
-                const qsizetype openParen = attribution.lastIndexOf(QStringLiteral(" ("));
-                if (openParen > 0) {
-                    quote.source = attribution.mid(openParen + 2, attribution.size() - openParen - 3).trimmed();
-                    attribution = attribution.left(openParen).trimmed();
-                }
-            }
-            quote.author = attribution.isEmpty() ? QStringLiteral("Personal Note") : attribution;
-        } else {
-            quote.text = stripQuotes(body);
-            quote.author = QStringLiteral("Personal Note");
-        }
-
-        if (!quote.text.isEmpty())
-            list.append(quote);
+        quote.id = BaseQuoteId + quotes.size();
+        quotes.append(quote);
     }
-    return list;
+    return quotes;
 }
 
-QVector<PatristicQuote> CustomQuoteStore::load() const {
-    QFile file(m_filePath);
-    if (!file.open(QIODevice::ReadOnly))
-        return {};
-    return fromMarkdown(QString::fromUtf8(file.readAll()));
+QVector<PatristicQuote> CustomQuoteStore::load(QString *problem) const {
+    const TextFile file = TextFile::read(m_filePath);
+    if (problem)
+        *problem = file.problem;
+    return fromMarkdown(file.text);
 }
 
-bool CustomQuoteStore::save(const QVector<PatristicQuote> &quotes, QString *errorMessage) const {
-    if (quotes.isEmpty()) {
-        if (QFileInfo::exists(m_filePath))
-            QFile::remove(m_filePath);
-        return true;
-    }
-
-    const QString parentDir = QFileInfo(m_filePath).absolutePath();
-    if (!QDir().mkpath(parentDir)) {
-        if (errorMessage)
-            *errorMessage = QStringLiteral("Could not create folder: ") + parentDir;
+bool CustomQuoteStore::add(const PatristicQuote &quote, QString *problem) const {
+    const TextFile file = TextFile::read(m_filePath);
+    if (file.state == TextFile::Unreadable) {
+        if (problem)
+            *problem = file.problem;
         return false;
     }
+    BulletFile bullets(file.state == TextFile::Missing ? QStringLiteral("# Custom Sayings\n") : file.text);
+    bullets.add({toBullet(quote)}, [](const QString &) { return true; }, QString());
+    return TextFile::write(m_filePath, bullets.markdown().toUtf8(), problem);
+}
 
-    QSaveFile file(m_filePath);
-    file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly)) {
-        if (errorMessage)
-            *errorMessage = file.errorString();
+bool CustomQuoteStore::remove(int index, const PatristicQuote &expected, QString *problem) const {
+    const TextFile file = TextFile::read(m_filePath);
+    if (file.state != TextFile::Readable) {
+        if (problem)
+            *problem = file.problem;
         return false;
     }
-
-    const QByteArray bytes = toMarkdown(quotes).toUtf8();
-    if (file.write(bytes) != bytes.size() || !file.commit()) {
-        if (errorMessage)
-            *errorMessage = file.errorString();
-        return false;
+    // The window's list can be a moment older than the file, so the text has
+    // to match before a line is taken out.
+    BulletFile bullets(file.text);
+    int found = -1;
+    int position = 0;
+    for (int i = 0; i < bullets.bullets().size(); ++i) {
+        const PatristicQuote quote = fromBullet(bullets.bullets()[i].text);
+        if (quote.text.isEmpty())
+            continue;
+        const bool matches = quote.text == expected.text && quote.author == expected.author;
+        if (matches && (found == -1 || position == index))
+            found = i;
+        ++position;
     }
-    return true;
+    return !bullets.take(found).isEmpty()
+        && TextFile::write(m_filePath, bullets.markdown().toUtf8(), problem);
 }

@@ -1,11 +1,11 @@
 #include "journalstore.h"
 #include "patristics.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
 #include <algorithm>
@@ -43,12 +43,14 @@ QStringList parseStateList(QString raw) {
     if (raw.endsWith(']'))
         raw.chop(1);
 
-    const QStringList valid = Patristics::canonicalStates();
+    // A word of the user's own stays, though the page has no chip for it.
     QStringList result;
     for (const QString &part : raw.split(',', Qt::SkipEmptyParts)) {
-        const QString item = unescapeYaml(part).toLower();
-        if (valid.contains(item) && !result.contains(item))
-            result << item;
+        const QString item = unescapeYaml(part);
+        const QString known = item.toLower();
+        const QString kept = Patristics::canonicalStates().contains(known) ? known : item;
+        if (!kept.isEmpty() && !result.contains(kept))
+            result << kept;
     }
     return result;
 }
@@ -84,24 +86,45 @@ JournalEntry emptyEntryForDate(const QDate &date, CalendarStyle style = Calendar
     return entry;
 }
 
-bool isKnownH2(const QString &heading) {
-    return heading == QStringLiteral("Morning")
-        || heading == QStringLiteral("Evening")
-        || heading == QStringLiteral("Reflection");
+// The app's own headings, however they are capitalised by hand. Empty for any
+// other heading, which belongs to whatever text it stands in.
+QString sectionNamed(const QString &heading) {
+    for (const char *name : {"Morning", "Evening", "Reflection"}) {
+        if (heading.compare(QLatin1String(name), Qt::CaseInsensitive) == 0)
+            return QString::fromLatin1(name);
+    }
+    return {};
 }
 
-bool isKnownH3For(const QString &h2, const QString &h3) {
-    if (h2 == QStringLiteral("Morning")) {
-        return h3 == QStringLiteral("Gratitude")
-            || h3 == QStringLiteral("Watchfulness")
-            || h3 == QStringLiteral("Intention");
+// The answer a "### " heading opens within a section, or none.
+QString JournalEntry::*answerNamed(const QString &section, const QString &heading) {
+    struct Answer {
+        const char *section;
+        const char *heading;
+        QString JournalEntry::*text;
+    };
+    static const Answer answers[] = {
+        {"Morning", "Gratitude", &JournalEntry::morningGratitude},
+        {"Morning", "Watchfulness", &JournalEntry::morningWatchfulness},
+        {"Morning", "Intention", &JournalEntry::morningIntention},
+        {"Evening", "Thanksgiving", &JournalEntry::eveningThanksgiving},
+        {"Evening", "Examination", &JournalEntry::eveningExamination},
+        {"Evening", "Entrusting", &JournalEntry::eveningEntrusting},
+    };
+    for (const Answer &answer : answers) {
+        if (section == QLatin1String(answer.section)
+            && heading.compare(QLatin1String(answer.heading), Qt::CaseInsensitive) == 0)
+            return answer.text;
     }
-    if (h2 == QStringLiteral("Evening")) {
-        return h3 == QStringLiteral("Thanksgiving")
-            || h3 == QStringLiteral("Examination")
-            || h3 == QStringLiteral("Entrusting");
-    }
-    return false;
+    return nullptr;
+}
+
+// A heading written twice gives its answer both texts.
+void append(QString &text, const QString &more) {
+    if (text.isEmpty())
+        text = more;
+    else if (!more.isEmpty())
+        text += QStringLiteral("\n\n") + more;
 }
 
 } // namespace
@@ -110,14 +133,16 @@ bool JournalEntry::hasMorning() const {
     return !morningStates.isEmpty()
         || !morningGratitude.trimmed().isEmpty()
         || !morningWatchfulness.trimmed().isEmpty()
-        || !morningIntention.trimmed().isEmpty();
+        || !morningIntention.trimmed().isEmpty()
+        || !underMorning.trimmed().isEmpty();
 }
 
 bool JournalEntry::hasEvening() const {
     return !eveningStates.isEmpty()
         || !eveningThanksgiving.trimmed().isEmpty()
         || !eveningExamination.trimmed().isEmpty()
-        || !eveningEntrusting.trimmed().isEmpty();
+        || !eveningEntrusting.trimmed().isEmpty()
+        || !underEvening.trimmed().isEmpty();
 }
 
 bool JournalEntry::hasReflection() const {
@@ -125,7 +150,14 @@ bool JournalEntry::hasReflection() const {
 }
 
 bool JournalEntry::hasContent() const {
-    return hasMorning() || hasEvening() || hasReflection();
+    return hasMorning() || hasEvening() || hasReflection() || !otherText().isEmpty();
+}
+
+QString JournalEntry::otherText() const {
+    QString text = aboveHeadings;
+    append(text, underMorning);
+    append(text, underEvening);
+    return text.trimmed();
 }
 
 int JournalEntry::wordCount() const {
@@ -135,7 +167,8 @@ int JournalEntry::wordCount() const {
          + countWords(eveningThanksgiving)
          + countWords(eveningExamination)
          + countWords(eveningEntrusting)
-         + countWords(reflectionBody);
+         + countWords(reflectionBody)
+         + countWords(otherText());
 }
 
 QString JournalEntry::excerpt() const {
@@ -147,6 +180,7 @@ QString JournalEntry::excerpt() const {
         eveningExamination,
         eveningEntrusting,
         reflectionBody,
+        otherText(),
     };
     for (const QString &candidate : candidates) {
         QString cleaned = candidate.simplified();
@@ -176,13 +210,19 @@ QString JournalEntry::toMarkdown() const {
             out += extra + QStringLiteral("\n");
     }
     out += QStringLiteral("---\n\n");
+    if (!aboveHeadings.isEmpty())
+        out += aboveHeadings + QStringLiteral("\n\n");
 
     out += QStringLiteral("## Morning\n\n");
+    if (!underMorning.isEmpty())
+        out += underMorning + QStringLiteral("\n\n");
     out += QStringLiteral("### Gratitude\n") + normalizeSectionBody(morningGratitude) + QStringLiteral("\n\n");
     out += QStringLiteral("### Watchfulness\n") + normalizeSectionBody(morningWatchfulness) + QStringLiteral("\n\n");
     out += QStringLiteral("### Intention\n") + normalizeSectionBody(morningIntention) + QStringLiteral("\n\n");
 
     out += QStringLiteral("## Evening\n\n");
+    if (!underEvening.isEmpty())
+        out += underEvening + QStringLiteral("\n\n");
     out += QStringLiteral("### Thanksgiving\n") + normalizeSectionBody(eveningThanksgiving) + QStringLiteral("\n\n");
     out += QStringLiteral("### Examination\n") + normalizeSectionBody(eveningExamination) + QStringLiteral("\n\n");
     out += QStringLiteral("### Entrusting\n") + normalizeSectionBody(eveningEntrusting) + QStringLiteral("\n\n");
@@ -200,22 +240,29 @@ JournalEntry JournalEntry::fromMarkdown(const QDate &date, const QString &markdo
 
     QString body = text;
     if (text.startsWith(QStringLiteral("---\n"))) {
-        const qsizetype end = text.indexOf(QStringLiteral("\n---\n"), 4);
+        // The closing line may be the file's last, with nothing after it.
+        const qsizetype end = (text + '\n').indexOf(QStringLiteral("\n---\n"), 3);
         if (end != -1) {
-            const QString front = text.mid(4, end - 4);
+            const QStringList front = text.mid(4, end - 4).split('\n');
             body = text.mid(end + 5);
-            for (const QString &line : front.split('\n')) {
+            for (qsizetype i = 0; i < front.size(); ++i) {
+                const QString line = front[i];
                 const qsizetype colon = line.indexOf(':');
-                if (colon <= 0) {
+                // Indented lines belong to a value of the user's own.
+                if (colon <= 0 || line.front().isSpace()) {
                     if (!line.trimmed().isEmpty())
                         entry.extraFrontmatterLines << line;
                     continue;
                 }
                 const QString key = line.left(colon).trimmed();
-                const QString value = line.mid(colon + 1).trimmed();
+                QString value = line.mid(colon + 1).trimmed();
+                const bool isList = key == QStringLiteral("morning_states") || key == QStringLiteral("evening_states");
+                // Obsidian writes a list as one "- item" line for each.
+                while (isList && i + 1 < front.size() && front[i + 1].trimmed().startsWith(QStringLiteral("- ")))
+                    value += QStringLiteral(",") + front[++i].trimmed().mid(2);
                 if (key == QStringLiteral("date")) {
                     const QDate parsed = QDate::fromString(unescapeYaml(value), Qt::ISODate);
-                    if (parsed.isValid())
+                    if (parsed.isValid() && !entry.date.isValid())
                         entry.date = parsed;
                 } else if (key == QStringLiteral("morning_states")) {
                     entry.morningStates = parseStateList(value);
@@ -253,59 +300,43 @@ JournalEntry JournalEntry::fromMarkdown(const QDate &date, const QString &markdo
         }
     }
 
-    QString currentH2;
-    QString currentH3;
+    // Text goes to the last of the app's headings above it, and to
+    // aboveHeadings, underMorning or underEvening before there is one.
+    QString section;
+    QString JournalEntry::*into = &JournalEntry::aboveHeadings;
     QStringList buffer;
-
-    auto flushSection = [&] {
-        const QString content = normalizeSectionBody(buffer.join('\n'));
+    auto flush = [&] {
+        append(entry.*into, normalizeSectionBody(buffer.join('\n')));
         buffer.clear();
-        if (currentH2 == QStringLiteral("Morning")) {
-            if (currentH3 == QStringLiteral("Gratitude"))
-                entry.morningGratitude = content;
-            else if (currentH3 == QStringLiteral("Watchfulness"))
-                entry.morningWatchfulness = content;
-            else if (currentH3 == QStringLiteral("Intention"))
-                entry.morningIntention = content;
-        } else if (currentH2 == QStringLiteral("Evening")) {
-            if (currentH3 == QStringLiteral("Thanksgiving"))
-                entry.eveningThanksgiving = content;
-            else if (currentH3 == QStringLiteral("Examination"))
-                entry.eveningExamination = content;
-            else if (currentH3 == QStringLiteral("Entrusting"))
-                entry.eveningEntrusting = content;
-        } else if (currentH2 == QStringLiteral("Reflection")) {
-            entry.reflectionBody = content;
-        }
     };
 
     for (const QString &line : body.split('\n')) {
         // Reflection is always the final section, so any Markdown headings
         // inside a user's reflection belong verbatim to reflectionBody.
-        if (currentH2 == QStringLiteral("Reflection")) {
+        if (section == QStringLiteral("Reflection")) {
             buffer << line;
             continue;
         }
-
         if (line.startsWith(QStringLiteral("## "))) {
-            const QString heading = line.mid(3).trimmed();
-            if (isKnownH2(heading)) {
-                flushSection();
-                currentH2 = heading;
-                currentH3.clear();
+            const QString opened = sectionNamed(line.mid(3).trimmed());
+            if (!opened.isEmpty()) {
+                flush();
+                section = opened;
+                into = section == QStringLiteral("Morning") ? &JournalEntry::underMorning
+                     : section == QStringLiteral("Evening") ? &JournalEntry::underEvening
+                                                            : &JournalEntry::reflectionBody;
                 continue;
             }
         } else if (line.startsWith(QStringLiteral("### "))) {
-            const QString heading = line.mid(4).trimmed();
-            if (isKnownH3For(currentH2, heading)) {
-                flushSection();
-                currentH3 = heading;
+            if (const auto answer = answerNamed(section, line.mid(4).trimmed())) {
+                flush();
+                into = answer;
                 continue;
             }
         }
         buffer << line;
     }
-    flushSection();
+    flush();
 
     return entry;
 }
@@ -332,16 +363,26 @@ QString JournalStore::filePathForDate(const QDate &date) const {
     return m_directory + QStringLiteral("/") + date.toString(Qt::ISODate) + QStringLiteral(".md");
 }
 
+QDate JournalStore::dayOf(const QString &fileName) {
+    const QDate date = QDate::fromString(fileName.left(10), Qt::ISODate);
+    // Qt also reads 2026.12.22, which would be saved under another name.
+    return fileName == date.toString(Qt::ISODate) + QStringLiteral(".md") ? date : QDate();
+}
+
 bool JournalStore::exists(const QDate &date) const {
     return QFileInfo::exists(filePathForDate(date));
 }
 
 JournalEntry JournalStore::load(const QDate &date, CalendarStyle style) const {
-    const QString path = filePathForDate(date);
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
-        return emptyEntryForDate(date, style);
-    return JournalEntry::fromMarkdown(date, QString::fromUtf8(file.readAll()), style);
+    return entryIn(TextFile::read(filePathForDate(date)), date, style);
+}
+
+JournalEntry JournalStore::entryIn(const TextFile &file, const QDate &date, CalendarStyle style) {
+    if (file.state == TextFile::Readable)
+        return JournalEntry::fromMarkdown(date, file.text, style);
+    JournalEntry entry = emptyEntryForDate(date, style);
+    entry.fileProblem = file.problem;
+    return entry;
 }
 
 bool JournalStore::save(const JournalEntry &entry, QString *errorMessage) const {
@@ -351,67 +392,54 @@ bool JournalStore::save(const JournalEntry &entry, QString *errorMessage) const 
         return false;
     }
 
+    if (!entry.fileProblem.isEmpty()) {
+        if (errorMessage)
+            *errorMessage = entry.fileProblem;
+        return false;
+    }
+
     const QString path = filePathForDate(entry.date);
-    // Do not create empty ghost files for dates the user only browsed past.
-    if (!entry.hasContent()) {
-        if (QFileInfo::exists(path)) {
-            if (!QFile::remove(path)) {
-                if (errorMessage)
-                    *errorMessage = QStringLiteral("Could not remove cleared entry.");
-                return false;
-            }
-        }
-        return true;
-    }
-
-    if (!QDir().mkpath(m_directory)) {
+    const TextFile file = fileFor(entry);
+    if (file.state == TextFile::Readable)
+        return TextFile::write(path, file.bytes, errorMessage);
+    QFile old(path);
+    if (old.exists() && !old.remove()) {
         if (errorMessage)
-            *errorMessage = QStringLiteral("Could not create journal folder: ") + m_directory;
-        return false;
-    }
-
-    // Atomic replacement via QSaveFile; disable direct fallback so a failure
-    // never truncates an existing reflection.
-    QSaveFile file(path);
-    file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly)) {
-        if (errorMessage)
-            *errorMessage = file.errorString();
-        return false;
-    }
-
-    const QByteArray bytes = entry.toMarkdown().toUtf8();
-    if (file.write(bytes) != bytes.size() || !file.commit()) {
-        if (errorMessage)
-            *errorMessage = file.errorString();
+            *errorMessage = old.errorString();
         return false;
     }
     return true;
 }
 
-QVector<JournalEntry> JournalStore::loadAll(CalendarStyle style) const {
-    QVector<JournalEntry> entries;
-    QDir dir(m_directory);
-    if (!dir.exists())
-        return entries;
+TextFile JournalStore::fileFor(const JournalEntry &entry) {
+    TextFile file;
+    // No ghost files for days the user only looked at, and none left behind for
+    // one they cleared, unless it still holds tags of theirs.
+    if (!entry.hasContent() && entry.extraFrontmatterLines.isEmpty())
+        return file;
+    file.state = TextFile::Readable;
+    file.text = entry.toMarkdown();
+    file.bytes = file.text.toUtf8();
+    return file;
+}
 
-    static const QRegularExpression dateFileRe(QStringLiteral("^(\\d{4}-\\d{2}-\\d{2})\\.md$"));
-    for (const QFileInfo &info : dir.entryInfoList({QStringLiteral("*.md")}, QDir::Files)) {
-        const auto match = dateFileRe.match(info.fileName());
-        if (!match.hasMatch())
-            continue;
-        const QDate date = QDate::fromString(match.captured(1), Qt::ISODate);
+JournalChanges JournalStore::changesSince(const JournalStamps &known, CalendarStyle style) const {
+    JournalChanges changes;
+    for (const QFileInfo &info : QDir(m_directory).entryInfoList({QStringLiteral("*.md")}, QDir::Files)) {
+        const QDate date = dayOf(info.fileName());
         if (!date.isValid())
             continue;
-        const JournalEntry entry = load(date, style);
-        if (entry.hasContent())
-            entries.append(entry);
+        const FileStamp now{info.size(), info.lastModified().toMSecsSinceEpoch()};
+        changes.stamps.insert(date, now);
+        if (const auto before = known.constFind(date); before == known.cend() || !(*before == now))
+            changes.entries.append(load(date, style));
     }
+    return changes;
+}
 
-    std::sort(entries.begin(), entries.end(), [](const JournalEntry &a, const JournalEntry &b) {
-        return a.date > b.date;
-    });
-    return entries;
+FileStamp JournalStore::stamp(const QDate &date) const {
+    const QFileInfo info(filePathForDate(date));
+    return {info.size(), info.lastModified().toMSecsSinceEpoch()};
 }
 
 int JournalStore::calculateStreak(const QVector<JournalEntry> &entries, const QDate &today) {

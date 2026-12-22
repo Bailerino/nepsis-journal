@@ -167,7 +167,7 @@ ColumnLayout {
                     width: 3
                     height: 3
                     radius: 1.5
-                    visible: cell.modelData.hasMorning || cell.modelData.hasEvening || cell.modelData.hasReflection
+                    visible: cell.modelData.written
                     color: root.winRoot.textMuted
                 }
 

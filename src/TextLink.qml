@@ -8,7 +8,8 @@ Label {
     signal clicked()
 
     font.pixelSize: winRoot.textUi
-    color: hover.hovered ? theme.accent : winRoot.textMuted
+    color: hover.hovered && enabled ? theme.accent : winRoot.textMuted
+    opacity: enabled ? 1 : 0.5
 
     HoverHandler { id: hover }
     MouseArea {

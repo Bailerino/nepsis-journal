@@ -60,6 +60,8 @@ ColumnLayout {
         initialText: backend.confessionNotes
         editorObjectName: "confessionNotesEditor"
         minEditorHeight: root.winRoot.px(130)
+        enabled: !backend.confessionNotesLocked
+        opacity: enabled ? 1 : 0.35
         onEdited: function(v) { backend.setConfessionNotes(v) }
 
         Connections {

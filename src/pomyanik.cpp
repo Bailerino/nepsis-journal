@@ -1,113 +1,152 @@
 #include "pomyanik.h"
+#include "bulletfile.h"
+#include "textfile.h"
 
-#include <QDir>
-#include <QFile>
 #include <QFileInfo>
-#include <QSaveFile>
 
 namespace {
 
-void appendSection(QString &out, const QString &heading, const QVector<CommemorationEntry> &items) {
-    out += QStringLiteral("## ") + heading + QStringLiteral("\n");
-    for (const auto &item : items) {
-        const QString name = item.name.simplified();
-        if (name.isEmpty())
+const QString Living = QStringLiteral("living");
+const QString InNeed = QStringLiteral("in_need");
+const QString Departed = QStringLiteral("departed");
+
+QString newFile() {
+    return QStringLiteral("# Intercessions\n\n"
+                          "## For the Living\n\n"
+                          "## For Those in Need\n\n"
+                          "## For the Departed\n");
+}
+
+QString newHeading(const QString &list) {
+    if (list == Living)
+        return QStringLiteral("For the Living");
+    if (list == InNeed)
+        return QStringLiteral("For Those in Need");
+    return QStringLiteral("For the Departed");
+}
+
+// Which list a heading opens, in whatever words the user gave it. Anything
+// else, a prayer they keep in the same file, isn't a list of names.
+QString listUnder(const QString &heading) {
+    const auto mentions = [&](const char *word) {
+        return heading.contains(QLatin1String(word), Qt::CaseInsensitive);
+    };
+    if (mentions("living"))
+        return Living;
+    if (mentions("need") || mentions("suffer"))
+        return InNeed;
+    if (mentions("departed") || mentions("reposed"))
+        return Departed;
+    return {};
+}
+
+BulletFile::Accepts under(const QString &list) {
+    return [list](const QString &heading) { return listUnder(heading) == list; };
+}
+
+// Where a name stands in the file now. The window's list can be a moment older
+// than the file, so the text has to match before anything is taken out.
+int find(const BulletFile &file, const QString &list, int index, const CommemorationEntry &expected) {
+    int sameText = -1;
+    int position = 0;
+    for (int i = 0; i < file.bullets().size(); ++i) {
+        const auto &bullet = file.bullets()[i];
+        if (listUnder(bullet.heading) != list)
             continue;
-        const QString note = item.note.simplified();
-        if (note.isEmpty())
-            out += QStringLiteral("- ") + name + QStringLiteral("\n");
-        else
-            out += QStringLiteral("- ") + name + QStringLiteral(" — ") + note + QStringLiteral("\n");
+        const bool matches = CommemorationEntry::fromText(bullet.text).text() == expected.text();
+        if (matches && position == index)
+            return i;
+        if (matches && sameText == -1)
+            sameText = i;
+        ++position;
     }
-    out += QStringLiteral("\n");
+    return sameText;
 }
 
 } // namespace
 
-QString PomyanikData::toMarkdown() const {
-    QString out = QStringLiteral("# Intercessions\n\n");
-    appendSection(out, QStringLiteral("For the Living"), living);
-    appendSection(out, QStringLiteral("For Those in Need"), inNeed);
-    appendSection(out, QStringLiteral("For the Departed"), departed);
-    return out;
+QString CommemorationEntry::text() const {
+    const QString cleanName = name.simplified();
+    const QString cleanNote = note.simplified();
+    return cleanNote.isEmpty() ? cleanName : cleanName + QStringLiteral(" — ") + cleanNote;
+}
+
+CommemorationEntry CommemorationEntry::fromText(const QString &text) {
+    qsizetype separator = text.indexOf(QStringLiteral(" — "));
+    if (separator == -1)
+        separator = text.indexOf(QStringLiteral(" - "));
+    if (separator <= 0)
+        return {text.trimmed(), {}};
+    return {text.left(separator).trimmed(), text.mid(separator + 3).trimmed()};
 }
 
 PomyanikData PomyanikData::fromMarkdown(const QString &markdown) {
     PomyanikData data;
-    QString text = markdown;
-    text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-
-    QVector<CommemorationEntry> *target = nullptr;
-    for (const QString &rawLine : text.split('\n')) {
-        const QString line = rawLine.trimmed();
-        if (line.startsWith(QStringLiteral("## "))) {
-            const QString heading = line.mid(3).trimmed().toLower();
-            if (heading.contains(QStringLiteral("living")))
-                target = &data.living;
-            else if (heading.contains(QStringLiteral("need")) || heading.contains(QStringLiteral("suffer")))
-                target = &data.inNeed;
-            else if (heading.contains(QStringLiteral("departed")) || heading.contains(QStringLiteral("reposed")))
-                target = &data.departed;
-            else
-                target = nullptr;
+    const BulletFile file(markdown);
+    for (const auto &bullet : file.bullets()) {
+        const QString list = listUnder(bullet.heading);
+        const CommemorationEntry entry = CommemorationEntry::fromText(bullet.text);
+        if (entry.name.isEmpty())
             continue;
-        }
-        if (!target)
-            continue;
-        if (!line.startsWith(QStringLiteral("- ")) && !line.startsWith(QStringLiteral("* ")))
-            continue;
-
-        const QString itemText = line.mid(2).trimmed();
-        if (itemText.isEmpty())
-            continue;
-
-        CommemorationEntry entry;
-        const qsizetype emDash = itemText.indexOf(QStringLiteral(" — "));
-        const qsizetype enDash = emDash == -1 ? itemText.indexOf(QStringLiteral(" - ")) : -1;
-        const qsizetype sep = emDash != -1 ? emDash : enDash;
-        if (sep > 0) {
-            entry.name = itemText.left(sep).trimmed();
-            entry.note = itemText.mid(sep + 3).trimmed();
-        } else {
-            entry.name = itemText;
-        }
-        if (!entry.name.isEmpty())
-            target->append(entry);
+        if (list == Living)
+            data.living.append(entry);
+        else if (list == InNeed)
+            data.inNeed.append(entry);
+        else if (list == Departed)
+            data.departed.append(entry);
     }
     return data;
 }
 
-PomyanikStore::PomyanikStore(const QString &filePath)
-    : m_filePath(filePath) {}
+PomyanikStore::PomyanikStore(const QString &filePath, const QString &legacyPath)
+    : m_filePath(filePath)
+    , m_legacyPath(legacyPath) {}
 
-PomyanikData PomyanikStore::load() const {
-    QFile file(m_filePath);
-    if (!file.open(QIODevice::ReadOnly))
-        return {};
-    return PomyanikData::fromMarkdown(QString::fromUtf8(file.readAll()));
+QString PomyanikStore::sourcePath() const {
+    const QFileInfo current(m_filePath);
+    const bool useLegacy = !current.exists() && !current.isSymLink() && QFileInfo::exists(m_legacyPath);
+    return useLegacy ? m_legacyPath : m_filePath;
 }
 
-bool PomyanikStore::save(const PomyanikData &data, QString *errorMessage) const {
-    const QString parentDir = QFileInfo(m_filePath).absolutePath();
-    if (!QDir().mkpath(parentDir)) {
-        if (errorMessage)
-            *errorMessage = QStringLiteral("Could not create folder: ") + parentDir;
-        return false;
-    }
+PomyanikData PomyanikStore::load(QString *problem) const {
+    const TextFile file = TextFile::read(sourcePath());
+    if (problem)
+        *problem = file.problem;
+    return PomyanikData::fromMarkdown(file.text);
+}
 
-    QSaveFile file(m_filePath);
-    file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly)) {
-        if (errorMessage)
-            *errorMessage = file.errorString();
+bool PomyanikStore::change(const std::function<bool(BulletFile &)> &edit, QString *problem) const {
+    const TextFile file = TextFile::read(sourcePath());
+    if (file.state == TextFile::Unreadable) {
+        if (problem)
+            *problem = file.problem;
         return false;
     }
+    BulletFile bullets(file.state == TextFile::Missing ? newFile() : file.text);
+    return edit(bullets) && TextFile::write(m_filePath, bullets.markdown().toUtf8(), problem);
+}
 
-    const QByteArray bytes = data.toMarkdown().toUtf8();
-    if (file.write(bytes) != bytes.size() || !file.commit()) {
-        if (errorMessage)
-            *errorMessage = file.errorString();
-        return false;
-    }
-    return true;
+bool PomyanikStore::add(const QString &list, const CommemorationEntry &entry, QString *problem) const {
+    return change([&](BulletFile &file) {
+        file.add({QStringLiteral("- ") + entry.text()}, under(list), newHeading(list));
+        return true;
+    }, problem);
+}
+
+bool PomyanikStore::remove(const QString &list, int index, const CommemorationEntry &expected,
+                           QString *problem) const {
+    return change([&](BulletFile &file) {
+        return !file.take(find(file, list, index, expected)).isEmpty();
+    }, problem);
+}
+
+bool PomyanikStore::move(const QString &from, int index, const CommemorationEntry &expected, const QString &to,
+                         QString *problem) const {
+    return change([&](BulletFile &file) {
+        const QStringList lines = file.take(find(file, from, index, expected));
+        if (lines.isEmpty())
+            return false;
+        file.add(lines, under(to), newHeading(to));
+        return true;
+    }, problem);
 }

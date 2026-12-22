@@ -1,14 +1,19 @@
 #pragma once
 
+#include "backups.h"
 #include "customquotes.h"
 #include "journalstore.h"
 #include "liturgical.h"
+#include "notesfile.h"
 #include "pomyanik.h"
 #include "reminders.h"
+#include "settingsfile.h"
+#include "textfile.h"
 
-#include <QByteArray>
 #include <QDate>
+#include <QElapsedTimer>
 #include <QFileSystemWatcher>
+#include <QMap>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -64,6 +69,15 @@ class Backend : public QObject {
     Q_PROPERTY(QString saveStatus READ saveStatus NOTIFY saveStatusChanged)
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY saveStatusChanged)
     Q_PROPERTY(bool externalConflict READ externalConflict NOTIFY externalConflictChanged)
+    // Why the open day's file can't be read. The page takes no writing then.
+    Q_PROPERTY(QString fileProblem READ fileProblem NOTIFY entryChanged)
+    // What stands in the day's file outside the app's own headings.
+    Q_PROPERTY(QString otherText READ otherText NOTIFY entryChanged)
+    // Files beside the days that couldn't be read or saved, in words.
+    Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
+    // Another day that has two versions and waits for the user to choose.
+    Q_PROPERTY(QDate waitingDay READ waitingDay NOTIFY noticeChanged)
+    Q_PROPERTY(Backups *backups READ backups CONSTANT)
 
     Q_PROPERTY(QVariantList entries READ entries NOTIFY historyChanged)
     Q_PROPERTY(QString searchQuery READ searchQuery WRITE setSearchQuery NOTIFY historyChanged)
@@ -96,6 +110,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString confessionRange READ confessionRange WRITE setConfessionRange NOTIFY confessionChanged)
     Q_PROPERTY(bool includeMorningWatchfulness READ includeMorningWatchfulness WRITE setIncludeMorningWatchfulness NOTIFY confessionChanged)
     Q_PROPERTY(QString confessionNotes READ confessionNotes WRITE setConfessionNotes NOTIFY confessionNotesChanged)
+    Q_PROPERTY(bool confessionNotesLocked READ confessionNotesLocked NOTIFY confessionNotesChanged)
     Q_PROPERTY(QVariantList confessionItems READ confessionItems NOTIFY confessionChanged)
     Q_PROPERTY(QVariantList confessionStateCounts READ confessionStateCounts NOTIFY confessionChanged)
 
@@ -151,6 +166,11 @@ public:
     QString saveStatus() const { return m_saveStatus; }
     QString errorMessage() const { return m_errorMessage; }
     bool externalConflict() const { return m_externalConflict; }
+    QString fileProblem() const { return m_entry.fileProblem; }
+    QString otherText() const { return m_entry.otherText(); }
+    QString notice() const;
+    QDate waitingDay() const;
+    Backups *backups() { return &m_backups; }
 
     QVariantList entries() const;
     QString searchQuery() const { return m_searchQuery; }
@@ -179,7 +199,8 @@ public:
     QString lastConfessionDate() const { return m_lastConfessionDate.isValid() ? m_lastConfessionDate.toString(Qt::ISODate) : QString(); }
     QString confessionRange() const { return m_confessionRange; }
     bool includeMorningWatchfulness() const { return m_includeMorningWatchfulness; }
-    QString confessionNotes() const { return m_confessionNotes; }
+    QString confessionNotes() const { return m_notes.text(); }
+    bool confessionNotesLocked() const { return !m_notes.problem().isEmpty(); }
     QVariantList confessionItems() const;
     QVariantList confessionStateCounts() const;
 
@@ -215,9 +236,29 @@ public:
     Q_INVOKABLE void setStateFilter(const QString &stateKey);
     Q_INVOKABLE void setMiniCalendarExpanded(bool expanded);
 
+    // Saves what is unsaved. False when it couldn't, or when the file changed
+    // on disk in the meantime and the user has yet to choose.
     Q_INVOKABLE bool saveNow();
+    // Makes it safe to leave: everything is saved, or set aside while the
+    // user has yet to choose. False when neither worked.
+    Q_INVOKABLE bool settle();
+    // The two answers to a file that changed on disk. The version not chosen
+    // is kept in backups/replaced.
     Q_INVOKABLE void reloadFromDisk();
     Q_INVOKABLE void dismissExternalConflict();
+    Q_INVOKABLE void openWaitingDay();
+    Q_INVOKABLE bool copyWriting() const;
+    Q_INVOKABLE void dismissNotice();
+
+    // Saves after a pause in the typing, and at the latest this long after the
+    // first unsaved word, for someone who never pauses.
+    void setSavePace(int pauseMs, int atMostMs);
+
+    // Weekly copies from now on. Not for a folder that was opened only to
+    // look at one of its files, which shouldn't gain a folder of copies.
+    void startBackups();
+    Q_INVOKABLE void backUpNow();
+    Q_INVOKABLE void restoreBackup(const QString &name);
 
     // Mini calendar helpers
     Q_INVOKABLE QStringList calendarWeekdayHeaders() const;
@@ -255,6 +296,7 @@ public:
 signals:
     void entryChanged();
     void entryReloaded();
+    void noticeChanged();
     void todayChanged();
     void liturgicalChanged();
     void saveStatusChanged();
@@ -270,27 +312,51 @@ signals:
 
 private:
     void loadDate(const QDate &date);
+    bool leaveDay();
+    void setAnswer(QString JournalEntry::*answer, const QString &text);
+    void toggleState(QStringList JournalEntry::*states, const QString &stateKey);
+
+    bool unsaved() const;
     void scheduleSave();
-    void updateHistoryCache();
+    bool writeEntry();
     void setSaveState(const QString &status, const QString &error = {});
+    void setExternalConflict(bool conflict);
+
+    // The writing of a day whose file changed on disk, until the user chooses.
+    QString setAsidePath(const QDate &date) const;
+    bool setAside();
+    bool resumeSetAside();
+    void forgetSetAside();
+    void findWaitingDays();
+
+    void watchFiles();
+    void readChanges();
+    void refreshEntries();
+    void applyChanges(const JournalChanges &changes);
+    void replaceEntry(const JournalEntry &entry);
+    void historyHasChanged();
     void updateLiturgical();
 
-    QString settingsFilePath() const;
-    QString confessionNotesFilePath() const;
+    QString metadataPath(const QString &fileName) const;
     void loadSettings();
-    void saveSettings() const;
-    void loadConfessionNotes();
-    bool saveConfessionNotesNow();
+    void saveSettings();
+    void loadIntercessions();
+    void loadSayings();
+    void refreshConfessionNotes();
+    bool saveConfessionNotes();
+    void report(const QString &path, bool saving, const QString &why);
+    void reportFailure(const QString &path, const QString &why);
 
-    void setupFileWatchers();
-    void handleExternalFileChange();
-    QByteArray currentFileBytesOnDisk(const QDate &date) const;
     QDate confessionWindowStart() const;
-    QVector<CommemorationEntry> *pomyanikListFor(const QString &category);
+    const QVector<CommemorationEntry> *pomyanikListFor(const QString &category) const;
 
     JournalStore m_store;
     PomyanikStore m_pomyanikStore;
     CustomQuoteStore m_customQuoteStore;
+    SettingsFile m_settings;
+    NotesFile m_notes;
+    Backups m_backups;
+    bool m_backsUp = false;
     ReminderManager m_reminders;
     QDate m_today;
     bool m_fixedToday = false;
@@ -298,6 +364,10 @@ private:
     LiturgicalDay m_liturgical;
     JournalEntry m_entry;
     QVector<JournalEntry> m_allEntries;
+    JournalStamps m_stamps;
+    int m_entriesVersion = 0; // counts our own changes to m_allEntries
+    bool m_refreshing = false;
+    bool m_refreshAgain = false;
     PomyanikData m_pomyanik;
     QVector<PatristicQuote> m_customQuotes;
     QVariantMap m_customPrompts;
@@ -315,16 +385,25 @@ private:
     QDate m_lastConfessionDate;
     QString m_confessionRange = QStringLiteral("since_last");
     bool m_includeMorningWatchfulness = false;
-    QString m_confessionNotes;
     QTimer m_confessionNotesTimer;
 
     QString m_patternsRange = QStringLiteral("30d");
 
     int m_streakDays = 0;
     int m_longestStreakDays = 0;
+    TextFile m_onDisk;     // the open day's file as last read or saved
+    QString m_savedEntry;  // the entry in it, to tell what is unsaved
     bool m_dirty = false;
     bool m_externalConflict = false;
-    QByteArray m_lastKnownDiskBytes;
+    QList<QDate> m_waitingDays;
+    QElapsedTimer m_unsavedSince;
+    int m_saveAtMost = 5000;
+    struct Problem {
+        bool saving = false;
+        QString why;
+        bool dismissed = false;
+    };
+    QMap<QString, Problem> m_problems; // by path
     QString m_saveStatus;
     QString m_errorMessage;
     QTimer m_saveTimer;

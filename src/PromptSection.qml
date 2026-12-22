@@ -9,7 +9,9 @@ Item {
     signal writingStarted()
     signal writingEnded()
 
-    implicitHeight: stack.implicitHeight
+    // A StackLayout is as tall as its tallest page, and measures the hidden
+    // ones without a width, which left blank space at the foot of the day.
+    implicitHeight: [morningCol, eveningCol, reflectionCol][mode].implicitHeight
 
     function syncAll() {
         morningGratitudeCard.syncText(backend.morningGratitude)
@@ -30,8 +32,7 @@ Item {
 
     StackLayout {
         id: stack
-        anchors.left: parent.left
-        anchors.right: parent.right
+        anchors.fill: parent
         currentIndex: root.mode
 
         // Mode 0: Morning Watchfulness & Offering.
