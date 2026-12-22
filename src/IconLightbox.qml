@@ -2,150 +2,116 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
+// The day's icon, with the whole window to itself. A click anywhere or
+// Escape returns to the page; Space shows the next icon.
 Popup {
     id: root
     required property var winRoot
 
-    anchors.centerIn: Overlay.overlay
+    parent: Overlay.overlay
+    width: parent ? parent.width : 0
+    height: parent ? parent.height : 0
+    padding: 0
+    margins: 0
     modal: true
     focus: true
-    padding: 26
-    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    closePolicy: Popup.CloseOnEscape
 
-    Overlay.modal: Rectangle {
-        color: theme.light ? Qt.rgba(0, 0, 0, 0.38) : Qt.rgba(0, 0, 0, 0.76)
-    }
+    enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic } }
+    exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 180; easing.type: Easing.InCubic } }
 
-    background: Rectangle {
-        color: theme.background
-        border.color: Qt.alpha(root.winRoot.goldLeaf, 0.55)
-        border.width: 1
-        radius: theme.radius
-    }
+    Overlay.modal: Item {}
+    background: Rectangle { color: theme.background }
 
-    ColumnLayout {
-        implicitWidth: Math.min(root.winRoot.width - 120, 520)
-        spacing: 16
+    contentItem: Item {
+        focus: true
         LayoutMirroring.enabled: root.winRoot.rightToLeft
         LayoutMirroring.childrenInherit: true
+        Keys.onSpacePressed: backend.cycleIcon()
 
-        // Full historical icon displayed cleanly inside a kovcheg gold border.
-        Rectangle {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: 320
-            Layout.preferredHeight: 396
-            color: theme.background
-            border.color: Qt.alpha(root.winRoot.goldLeaf, 0.65)
-            border.width: 1
-            radius: Math.min(4, theme.radius)
+        MouseArea {
+            anchors.fill: parent
+            onClicked: root.close()
+        }
 
-            Rectangle {
-                anchors.fill: parent
-                anchors.margins: 6
-                color: theme.background
-                border.color: Qt.alpha(root.winRoot.goldLeaf, 0.30)
-                border.width: 1
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: root.winRoot.px(20)
+            spacing: root.winRoot.px(14)
+
+            Item {
+                id: space
+                Layout.fillWidth: true
+                Layout.fillHeight: true
 
                 Image {
-                    anchors.fill: parent
-                    anchors.margins: 4
+                    id: icon
+                    objectName: "contemplatedIcon"
+                    // A small scan is shown smaller rather than stretched
+                    // until it blurs.
+                    readonly property real fit: Math.min(space.width / implicitWidth, space.height / implicitHeight, 1.6)
+                    anchors.centerIn: parent
+                    width: implicitWidth > 0 ? Math.floor(implicitWidth * fit) : 0
+                    height: implicitHeight > 0 ? Math.floor(implicitHeight * fit) : 0
                     source: backend.iconPath
-                    fillMode: Image.PreserveAspectFit
                     asynchronous: false
                     mipmap: true
                     smooth: true
                 }
-            }
-        }
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 4
-
-            Label {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: backend.iconTitle
-                font.family: root.winRoot.serifFont
-                font.pixelSize: 23
-                font.weight: Font.Medium
-                color: theme.foreground
-            }
-
-            Label {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                text: backend.iconProvenance
-                font.pixelSize: 12
-                color: root.winRoot.goldLeaf
-            }
-        }
-
-        Label {
-            Layout.fillWidth: true
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
-            text: qsTr("“%1” — %2").arg(backend.quoteText).arg(backend.quoteAuthor)
-            font.family: root.winRoot.serifFont
-            font.pixelSize: 17
-            font.italic: true
-            lineHeight: 1.45
-            color: root.winRoot.textSecondary
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: 4
-            spacing: 12
-
-            Rectangle {
-                Layout.preferredWidth: nextLabel.implicitWidth + 28
-                Layout.preferredHeight: 36
-                radius: theme.radius
-                color: nextHover.hovered ? root.winRoot.goldSoft : "transparent"
-                border.color: Qt.alpha(root.winRoot.goldLeaf, 0.50)
-                border.width: 1
-
-                Label {
-                    id: nextLabel
-                    anchors.centerIn: parent
-                    text: qsTr("Next icon")
-                    font.pixelSize: 13
-                    font.weight: Font.Medium
-                    color: root.winRoot.goldLeaf
+                Rectangle {
+                    anchors.fill: icon
+                    anchors.margins: -root.winRoot.px(5)
+                    color: "transparent"
+                    border.color: Qt.alpha(root.winRoot.goldLeaf, 0.6)
+                    border.width: 1
                 }
+            }
 
-                HoverHandler { id: nextHover }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: root.winRoot.px(4)
+                spacing: root.winRoot.px(16)
+
+                TextLink {
+                    id: nextLink
+                    objectName: "nextIconLink"
+                    Layout.preferredWidth: Math.max(implicitWidth, closeLink.implicitWidth)
+                    winRoot: root.winRoot
+                    text: qsTr("Next icon")
                     onClicked: backend.cycleIcon()
                 }
-            }
 
-            Item { Layout.fillWidth: true }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 0
 
-            Rectangle {
-                objectName: "closeLightboxButton"
-                Layout.preferredWidth: closeLabel.implicitWidth + 32
-                Layout.preferredHeight: 36
-                radius: theme.radius
-                color: closeHover.hovered ? Qt.lighter(theme.accent, 1.08) : theme.accent
-
-                Label {
-                    id: closeLabel
-                    anchors.centerIn: parent
-                    text: qsTr("Close")
-                    font.pixelSize: 13
-                    font.weight: Font.DemiBold
-                    color: theme.accentForeground
+                    Label {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        text: backend.iconTitle
+                        font.family: root.winRoot.serifFont
+                        font.pixelSize: root.winRoot.textHeading
+                        wrapMode: Text.Wrap
+                        color: theme.foreground
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        text: backend.iconProvenance
+                        font.pixelSize: root.winRoot.px(12)
+                        wrapMode: Text.Wrap
+                        color: root.winRoot.textMuted
+                    }
                 }
 
-                HoverHandler { id: closeHover }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
+                TextLink {
+                    id: closeLink
+                    objectName: "closeLightboxButton"
+                    Layout.preferredWidth: Math.max(implicitWidth, nextLink.implicitWidth)
+                    horizontalAlignment: Text.AlignRight
+                    winRoot: root.winRoot
+                    text: qsTr("Close")
                     onClicked: root.close()
                 }
             }

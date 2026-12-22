@@ -895,6 +895,13 @@ private slots:
         QVERIFY(lightbox);
         QTest::keyClick(window, Qt::Key_I, Qt::ControlModifier);
         QTRY_VERIFY(lightbox->property("opened").toBool());
+        // Space moves on to another icon, and it fills most of the window.
+        const QString firstIcon = backend.iconKey();
+        QTest::keyClick(window, Qt::Key_Space);
+        QVERIFY(backend.iconKey() != firstIcon);
+        auto *contemplated = item(lightbox->property("contentItem").value<QQuickItem *>(), "contemplatedIcon");
+        QVERIFY(contemplated);
+        QVERIFY(contemplated->height() > window->height() * 0.7);
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!lightbox->property("visible").toBool());
 
@@ -992,15 +999,16 @@ private slots:
         for (const QString name : {"Intercessions", "Confession", "Patterns", "Settings", "Journal"}) {
             QTest::keyClick(window, Qt::Key_B, Qt::ControlModifier);
             QVERIFY(sidebar->isVisible());
+            QTRY_COMPARE(window->property("drawerSlide").toDouble(), 0.0);
             auto *nav = item(window->contentItem(), "nav" + name);
             QVERIFY(nav);
             QTest::mouseClick(window, Qt::LeftButton, {}, nav->mapToScene(QPointF(20, nav->height() / 2)).toPoint());
             QCOMPARE(window->property("activeView").toString(), name.toLower());
-            QVERIFY(!sidebar->isVisible());
+            QTRY_VERIFY(!sidebar->isVisible());
         }
         QTest::keyClick(window, Qt::Key_B, Qt::ControlModifier);
         QTest::keyClick(window, Qt::Key_Escape);
-        QVERIFY(!sidebar->isVisible());
+        QTRY_VERIFY(!sidebar->isVisible());
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);

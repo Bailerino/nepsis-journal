@@ -18,6 +18,8 @@ Rectangle {
     border.color: active ? theme.accent : winRoot.borderSubtle
     border.width: 1
 
+    Behavior on color { ColorAnimation { duration: 120 } }
+
     Label {
         id: text
         anchors.centerIn: parent

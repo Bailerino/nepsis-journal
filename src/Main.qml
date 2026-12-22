@@ -41,18 +41,9 @@ ApplicationWindow {
     // Gold marks what is sacred (icons, feasts, rubrics); the theme's accent
     // marks what the user acts on. Nothing takes both.
     readonly property color goldLeaf: theme.light ? "#8C6820" : "#D4AF5A"
-    readonly property color goldSoft: theme.light ? Qt.rgba(0.55, 0.41, 0.12, 0.14) : Qt.rgba(0.83, 0.69, 0.35, 0.16)
-    readonly property color surfaceCard: theme.light
-        ? Qt.rgba(1, 1, 1, 0.78)
-        : (theme.colors.lighter_background && theme.colors.lighter_background !== theme.background
-           ? theme.colors.lighter_background
-           : Qt.rgba(1, 1, 1, 0.055))
     readonly property color surfaceSidebar: theme.light
         ? Qt.rgba(0, 0, 0, 0.028)
         : Qt.rgba(1, 1, 1, 0.028)
-    readonly property color surfaceInput: theme.light
-        ? Qt.rgba(1, 1, 1, 0.92)
-        : Qt.rgba(0, 0, 0, 0.28)
     readonly property color borderSubtle: theme.light
         ? Qt.rgba(0, 0, 0, 0.09)
         : Qt.rgba(1, 1, 1, 0.10)
@@ -74,6 +65,22 @@ ApplicationWindow {
     property bool drawerOpen: false
     readonly property bool sidebarShown: narrow ? drawerOpen : sidebarOpen
     onNarrowChanged: drawerOpen = false
+    // How far the drawer is out of the window: 0 is open, 1 is gone.
+    property real drawerSlide: drawerOpen ? 0 : 1
+    Behavior on drawerSlide { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+    // A new page fades in, so a change of day or view doesn't flash.
+    onActiveViewChanged: pageFade.restart()
+    onModeChanged: pageFade.restart()
+    NumberAnimation {
+        id: pageFade
+        target: mainFlick.contentItem
+        property: "opacity"
+        from: 0
+        to: 1
+        duration: 180
+        easing.type: Easing.OutCubic
+    }
 
     function toggleSidebar() {
         if (narrow)
@@ -137,6 +144,7 @@ ApplicationWindow {
         target: backend
         function onEntryReloaded() {
             mainFlick.contentY = 0
+            pageFade.restart()
         }
     }
 
@@ -197,7 +205,10 @@ ApplicationWindow {
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 width: win.sidebarWidth
-                visible: win.sidebarShown
+                visible: win.narrow ? win.drawerOpen || win.drawerSlide < 1 : win.sidebarOpen
+                transform: Translate {
+                    x: win.narrow ? win.drawerSlide * win.sidebarWidth * (win.rightToLeft ? 1 : -1) : 0
+                }
                 winRoot: win
                 onDateSelected: win.openJournalView()
                 onViewSelected: function(key) { win.showView(key) }
@@ -215,7 +226,8 @@ ApplicationWindow {
             Rectangle {
                 z: 1
                 anchors.fill: parent
-                visible: win.narrow && win.drawerOpen
+                visible: win.narrow && win.drawerSlide < 1
+                opacity: 1 - win.drawerSlide
                 color: Qt.rgba(0, 0, 0, theme.light ? 0.30 : 0.60)
                 MouseArea {
                     anchors.fill: parent
@@ -349,14 +361,15 @@ ApplicationWindow {
                 // Error banner shown in-window if saving ever fails.
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: errorLabel.implicitHeight + 16
+                    Layout.preferredHeight: errorLabel.implicitHeight + win.px(16)
                     visible: backend.saveStatus === "error" && backend.errorMessage.length > 0
                     color: Qt.alpha(theme.colors.red || "#b04040", 0.18)
 
                     Label {
                         id: errorLabel
                         anchors.fill: parent
-                        anchors.margins: 8
+                        anchors.margins: win.px(8)
+                        font.pixelSize: win.textUi
                         text: qsTr("Could not save reflection: %1").arg(backend.errorMessage)
                         color: theme.foreground
                         wrapMode: Text.Wrap
@@ -364,40 +377,41 @@ ApplicationWindow {
                     }
                 }
 
-                // Non-destructive external sync conflict banner.
+                // The entry changed on disk (Syncthing, Git) while being written:
+                // the user picks which to keep.
                 Rectangle {
                     objectName: "externalConflictBanner"
                     Layout.fillWidth: true
-                    Layout.preferredHeight: conflictRow.implicitHeight + 14
+                    Layout.preferredHeight: conflictRow.implicitHeight + win.px(16)
                     visible: backend.externalConflict
-                    color: win.goldSoft
+                    color: Qt.alpha(theme.accent, 0.16)
 
                     RowLayout {
                         id: conflictRow
-                        anchors.fill: parent
-                        anchors.leftMargin: 20
-                        anchors.rightMargin: 20
-                        spacing: 12
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: win.px(20)
+                        anchors.rightMargin: win.px(20)
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: win.px(12)
 
                         Label {
                             Layout.fillWidth: true
                             text: qsTr("This entry changed on disk while you were editing.")
-                            font.pixelSize: 12
+                            font.pixelSize: win.textUi
                             color: theme.foreground
                             wrapMode: Text.Wrap
                         }
-
-                        Button {
-                            text: qsTr("Reload from disk")
-                            flat: true
-                            implicitHeight: 28
+                        Pill {
+                            winRoot: win
+                            label: qsTr("Reload from disk")
+                            active: false
                             onClicked: backend.reloadFromDisk()
                         }
-
-                        Button {
-                            text: qsTr("Keep mine")
-                            flat: true
-                            implicitHeight: 28
+                        Pill {
+                            winRoot: win
+                            label: qsTr("Keep mine")
+                            active: true
                             onClicked: backend.dismissExternalConflict()
                         }
                     }

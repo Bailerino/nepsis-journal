@@ -6,7 +6,7 @@
 
 ## What it does
 
-- **Daily Iconography, Liturgical Rhythm & Patristic Sayings**: Pairs 36 curated sayings from the Desert Fathers, Philokalia, St. John Chrysostom, St. Basil the Great, St. Isaac the Syrian, St. John Climacus, St. Seraphim of Sarov, St. Silouan, St. Paisios, and more with 8 authentic public-domain historical Orthodox icons. Includes a 100% offline Orthodox liturgical calendar (Pascha Computus, Great Feasts, fasting seasons, and Revised Julian / Old Calendar toggle) that subtly pairs seasonal icons and sayings. Press `Ctrl+I` (or click the icon) for a quiet full-view contemplation lightbox.
+- **Daily Iconography, Liturgical Rhythm & Patristic Sayings**: Pairs 36 curated sayings from the Desert Fathers, Philokalia, St. John Chrysostom, St. Basil the Great, St. Isaac the Syrian, St. John Climacus, St. Seraphim of Sarov, St. Silouan, St. Paisios, and more with 8 authentic public-domain historical Orthodox icons. Includes a 100% offline Orthodox liturgical calendar (Pascha Computus, Great Feasts, fasting seasons, and Revised Julian / Old Calendar toggle) that subtly pairs seasonal icons and sayings. Press `Ctrl+I` (or click the icon) to contemplate it alone, filling the window; `Space` brings the next icon and `Esc` returns to the page.
 - **Morning & Evening Check-ins**:
   - **Morning**: Inner-state check-in (*Peaceful, Grateful, Watchful, Hopeful, Distracted, Restless, Heavy*) plus guided reflections on *Gratitude*, *Watchfulness (Nepsis)*, and *Service & Intention*.
   - **Evening**: Evening inner-state check-in plus *Thanksgiving*, *Examination of Conscience*, and *Entrusting to God*.
@@ -18,6 +18,10 @@
 - **Plain Markdown Storage & External Sync**: Entries are saved atomically (`QSaveFile`) to `~/.local/share/nepsis/entries/YYYY-MM-DD.md` (override with `NEPSIS_DATA_DIR`), preserve unknown YAML frontmatter, roll over cleanly at midnight, and watch for external sync edits (Syncthing/Git) without clobbering active typing.
 - **Native Omarchy Integration**: Follows your desktop theme (dark/light colors, accent, Hyprland corner rounding) and language live, with full right-to-left mirroring support.
 
+| Contemplating the icon | Intercessions, in a light theme |
+| --- | --- |
+| ![An icon filling the window](docs/screenshot-icon.png) | ![Intercessions in a light theme](docs/screenshot-light.png) |
+
 ## Keyboard Shortcuts
 
 | Shortcut | Action |
@@ -26,6 +30,7 @@
 | `Alt+Left` / `Alt+Right` | Previous or next day |
 | `Ctrl+T` | Return to today |
 | `Ctrl+I` | Contemplate the daily icon |
+| `Space` | Next icon, while contemplating |
 | `Ctrl+R` | Show another Patristic saying |
 | `Ctrl+P` | Intercessions |
 | `Ctrl+K` | Confession preparation |
