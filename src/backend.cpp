@@ -41,11 +41,17 @@ bool isPeacefulState(const QString &s) {
         || s == QStringLiteral("hopeful");
 }
 
+JournalStore opened(const QString &directory) {
+    const JournalStore store(directory);
+    store.bringBackMisplaced();
+    return store;
+}
+
 } // namespace
 
 Backend::Backend(const QString &storageDirectory, const QDate &today, QObject *parent)
     : QObject(parent)
-    , m_store(storageDirectory)
+    , m_store(opened(storageDirectory)) // before the files beside it are read
     , m_customQuoteStore(metadataPath(QStringLiteral("custom-quotes.md")))
     , m_settings(metadataPath(QStringLiteral("nepsis.json")))
     , m_notes(metadataPath(QStringLiteral("confession-prep.md")))

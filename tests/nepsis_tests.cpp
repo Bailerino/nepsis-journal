@@ -1,6 +1,7 @@
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QImage>
 #include <QJsonArray>
@@ -189,6 +190,16 @@ struct Speaking {
     bool written;
     Translator translator;
 };
+
+// Every file and folder there is in a folder, hidden ones too.
+QStringList everythingIn(const QString &folder) {
+    QStringList found;
+    QDirIterator files(folder, QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+    while (files.hasNext())
+        found << QDir(folder).relativeFilePath(files.next());
+    found.sort();
+    return found;
+}
 
 // The app's real window, on a journal in a folder of its own.
 struct TestWindow {
@@ -4312,6 +4323,66 @@ private slots:
             }
         }
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+    }
+
+    // The first time Nepsis is opened there is no folder for it yet. What isn't a
+    // day's page goes beside the days all the same, where it is found again.
+    void theFirstTimeKeepsEverythingInItsPlace() {
+        QTemporaryDir home;
+        const QString folder = home.path() + "/share/nepsis";
+        {
+            Backend backend(folder + "/entries", QDate(2026, 12, 23));
+            backend.setArchdiocese("greek");
+            backend.intercessions()->add("living", "Maria", "");
+            backend.setConfessionNotes("To be told");
+            backend.setMorningGratitude("The first page");
+            QVERIFY(backend.settle());
+        }
+        QCOMPARE(everythingIn(folder), QStringList({"confession-prep.md", "entries", "entries/2026-12-23.md", "intercessions.md", "nepsis.json"}));
+        Backend again(folder + "/entries/", QDate(2026, 12, 23)); // as a shell completes it
+        QCOMPARE(again.archdiocese(), QString("greek"));
+        QCOMPARE(again.confessionNotes(), QString("To be told"));
+        QCOMPARE(again.intercessions()->living().size(), 1);
+        QCOMPARE(again.morningGratitude(), QString("The first page"));
+    }
+
+    // It used to put them among the days, where no later start looked for them.
+    void whatWasMisplacedIsBroughtBack() {
+        QTemporaryDir named;
+        QVERIFY(QDir().mkpath(named.path() + "/entries"));
+        QVERIFY(write(named.path() + "/entries/intercessions.md", "# Intercessions\n\n## For the Living\n- Sophia\n"));
+        QCOMPARE(Backend(named.path() + "/entries", QDate(2026, 12, 23)).intercessions()->living().size(), 1);
+        QCOMPARE(everythingIn(named.path()), QStringList({"entries", "intercessions.md"}));
+
+        QTemporaryDir home;
+        QVERIFY(QDir().mkpath(home.path() + "/entries"));
+        const QMap<QString, QByteArray> misplaced = {
+            {"nepsis.json", R"({"archdiocese": "greek"})"},
+            {"confession-prep.md", "To be told\n"},
+            {"custom-quotes.md", "- A saying of my own \u2014 Grandmother\n"},
+            {"commemorations.md", "# Intercessions\n\n## For the Living\n- Maria\n"},
+            {"intercessions.md", "# Intercessions\n\n## For the Living\n- Sophia\n"},
+        };
+        for (auto it = misplaced.cbegin(); it != misplaced.cend(); ++it)
+            QVERIFY(write(home.path() + "/entries/" + it.key(), it.value()));
+        // What was written since then is never replaced.
+        const QByteArray since = "# Intercessions\n\n## For the Living\n- Anna\n";
+        QVERIFY(write(home.path() + "/intercessions.md", since));
+        QVERIFY(write(home.path() + "/entries/2026-12-20.md", "## Morning\n\n### Gratitude\nA day\n"));
+        QVERIFY(write(home.path() + "/entries/a note of mine.md", "Mine\n"));
+        {
+            Backend backend(home.path() + "/entries", QDate(2026, 12, 23));
+            QCOMPARE(backend.archdiocese(), QString("greek"));
+            QCOMPARE(backend.confessionNotes(), QString("To be told\n"));
+            QCOMPARE(backend.customQuotes().size(), 1);
+            QCOMPARE(backend.intercessions()->living().size(), 1);
+        }
+        QCOMPARE(everythingIn(home.path()),
+                 QStringList({"commemorations.md", "confession-prep.md", "custom-quotes.md", "entries", "entries/2026-12-20.md",
+                              "entries/a note of mine.md", "entries/intercessions.md", "intercessions.md", "nepsis.json"}));
+        for (auto it = misplaced.cbegin(); it != misplaced.cend(); ++it)
+            QCOMPARE(read(home.path() + '/' + it.key()), it.key() == "intercessions.md" ? since : it.value());
+        QCOMPARE(read(home.path() + "/entries/intercessions.md"), misplaced["intercessions.md"]);
     }
 
     // What the editors show when they appear was not typed. A space that doesn't

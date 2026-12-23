@@ -384,14 +384,17 @@ QString JournalStore::defaultDirectory() {
     return base + QStringLiteral("/entries");
 }
 
+// By the folder's name alone: the first time Nepsis is opened there is no folder
+// yet, and what is saved then has to be found again.
 QString JournalStore::metadataDirectory() const {
-    const QDir dir(m_directory);
-    if (dir.dirName() == QStringLiteral("entries")) {
-        QDir parent = dir;
-        if (parent.cdUp())
-            return parent.absolutePath();
-    }
-    return m_directory;
+    const QFileInfo days(QDir(m_directory).absolutePath());
+    return days.fileName() == QStringLiteral("entries") ? days.absolutePath() : m_directory;
+}
+
+void JournalStore::bringBackMisplaced() const {
+    // Renaming never replaces a file that is there already.
+    for (const char *name : {"nepsis.json", "intercessions.md", "commemorations.md", "custom-quotes.md", "confession-prep.md"})
+        QFile::rename(m_directory + '/' + name, metadataDirectory() + '/' + name);
 }
 
 QString JournalStore::filePathForDate(const QDate &date) const {

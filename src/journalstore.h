@@ -91,7 +91,11 @@ public:
 
     static QString defaultDirectory();
     QString directory() const { return m_directory; }
+    // Where everything else is kept: beside the folder of the days.
     QString metadataDirectory() const;
+    // Up to version 0.3 the first start, which found no folder, saved these
+    // among the days, where no later one looked for them.
+    void bringBackMisplaced() const;
     QString filePathForDate(const QDate &date) const;
     // The day a file is for, or no date when its name isn't a day's.
     static QDate dayOf(const QString &fileName);
