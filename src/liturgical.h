@@ -60,4 +60,9 @@ QString calendarStyleKey(CalendarStyle style);
 CalendarStyle calendarStyleFromKey(const QString &key);
 LiturgicalDay dayInfo(const QDate &date, CalendarStyle style = CalendarStyle::RevisedJulian);
 
+// By a date in the Church's calendar: whom it remembers, and the feast it keeps
+// every year on that date, in the desktop's language, or nothing.
+QStringList saintsOn(int month, int day);
+QString feastOn(int month, int day);
+
 } // namespace Liturgical

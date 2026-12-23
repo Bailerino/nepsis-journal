@@ -54,6 +54,15 @@ QStringList BulletFile::take(int index) {
     return taken;
 }
 
+void BulletFile::rewrite(int index, const QString &text) {
+    if (index < 0 || index >= m_bullets.size())
+        return;
+    const Bullet bullet = m_bullets[index];
+    QString &line = m_lines[bullet.line];
+    line.replace(line.indexOf(bullet.text, indentation(line) + 2), bullet.text.size(), text);
+    readBullets();
+}
+
 void BulletFile::add(const QStringList &lines, const Accepts &accepts, const QString &newHeading) {
     int at = -1;
     for (const Bullet &bullet : std::as_const(m_bullets)) {

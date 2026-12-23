@@ -4,12 +4,12 @@
 #include "churchday.h"
 #include "churchyear.h"
 #include "customquotes.h"
+#include "intercessions.h"
 #include "journalbook.h"
 #include "journalstore.h"
 #include "liturgical.h"
 #include "notesfile.h"
 #include "patristics.h"
-#include "pomyanik.h"
 #include "reminders.h"
 #include "sayings.h"
 #include "settingsfile.h"
@@ -60,6 +60,8 @@ class Backend : public QObject {
     Q_PROPERTY(QString fastNote READ fastNote NOTIFY liturgicalChanged)
     // The passages read that day, by name, and the page that has them in full.
     Q_PROPERTY(QString appointedReadings READ appointedReadings NOTIFY liturgicalChanged)
+    // Whom the user prays for on it: "Name day: Nicholas and Anna".
+    Q_PROPERTY(QString remembered READ remembered NOTIFY rememberedChanged)
     Q_PROPERTY(ChurchDay *churchDay READ churchDay CONSTANT)
     Q_PROPERTY(JournalBook *book READ book CONSTANT)
 
@@ -113,11 +115,7 @@ class Backend : public QObject {
     Q_PROPERTY(int totalEntries READ totalEntries NOTIFY historyChanged)
     Q_PROPERTY(QString storagePath READ storagePath CONSTANT)
 
-    // Intercessions (formerly Pomyanik)
-    Q_PROPERTY(QVariantList livingList READ livingList NOTIFY pomyanikChanged)
-    Q_PROPERTY(QVariantList inNeedList READ inNeedList NOTIFY pomyanikChanged)
-    Q_PROPERTY(QVariantList departedList READ departedList NOTIFY pomyanikChanged)
-    Q_PROPERTY(int totalCommemorations READ totalCommemorations NOTIFY pomyanikChanged)
+    Q_PROPERTY(Intercessions *intercessions READ intercessions CONSTANT)
 
     // Custom Prompts, Sayings & Opt-In Reminders
     Q_PROPERTY(QVariantMap customPrompts READ customPrompts NOTIFY settingsChanged)
@@ -180,7 +178,9 @@ public:
     QString liturgicalSummary() const { return summaryOf(m_liturgical); }
     QString fastNote() const;
     QString appointedReadings() const { return ChurchDay::readingsInShort(m_liturgical, m_calendarStyle, m_archdiocese); }
+    QString remembered() const { return m_intercessions.rememberedOn(m_liturgical).lines.join(QStringLiteral("  ·  ")); }
     ChurchDay *churchDay() { return &m_churchDay; }
+    Intercessions *intercessions() { return &m_intercessions; }
     JournalBook *book() { return &m_book; }
 
     QVariantList heartStates() const;
@@ -223,11 +223,6 @@ public:
     int longestStreakDays() const { return m_longestStreakDays; }
     int totalEntries() const { return m_allEntries.size(); }
     QString storagePath() const { return m_store.directory(); }
-
-    QVariantList livingList() const;
-    QVariantList inNeedList() const;
-    QVariantList departedList() const;
-    int totalCommemorations() const { return m_pomyanik.totalCount(); }
 
     QVariantMap customPrompts() const { return m_customPrompts; }
     bool hasCustomPrompts() const;
@@ -319,11 +314,6 @@ public:
     Q_INVOKABLE QVariantList calendarMonthDays(int year, int month) const;
     Q_INVOKABLE QString formatMonthYear(int year, int month) const;
 
-    // Intercessions actions
-    Q_INVOKABLE void addCommemoration(const QString &category, const QString &name, const QString &note = {});
-    Q_INVOKABLE void removeCommemoration(const QString &category, int index);
-    Q_INVOKABLE void moveCommemoration(const QString &fromCategory, int index, const QString &toCategory);
-
     // Custom Prompts, Sayings & Reminders actions
     Q_INVOKABLE void setCustomPrompt(const QString &key, const QString &text);
     Q_INVOKABLE void resetCustomPrompts();
@@ -353,11 +343,11 @@ signals:
     void noticeChanged();
     void todayChanged();
     void liturgicalChanged();
+    void rememberedChanged();
     void saveStatusChanged();
     void externalConflictChanged();
     void historyChanged();
     void settingsChanged();
-    void pomyanikChanged();
     void customQuotesChanged();
     void remindersChanged();
     void confessionChanged();
@@ -395,7 +385,6 @@ private:
     QString metadataPath(const QString &fileName) const;
     void loadSettings();
     void saveSettings();
-    void loadIntercessions();
     void loadSayings();
     void refreshConfessionNotes();
     bool saveConfessionNotes();
@@ -407,10 +396,8 @@ private:
     QSpan<const JournalEntry> daysSince(const QDate &start) const;
     QDate confessionWindowStart() const;
     QDate patternsWindowStart() const;
-    const QVector<CommemorationEntry> *pomyanikListFor(const QString &category) const;
 
     JournalStore m_store;
-    PomyanikStore m_pomyanikStore;
     CustomQuoteStore m_customQuoteStore;
     SettingsFile m_settings;
     NotesFile m_notes;
@@ -422,6 +409,7 @@ private:
     CalendarStyle m_calendarStyle = CalendarStyle::RevisedJulian;
     Archdiocese m_archdiocese = Archdiocese::Antiochian;
     LiturgicalDay m_liturgical;
+    Intercessions m_intercessions;
     ChurchDay m_churchDay;
     JournalBook m_book;
     JournalEntry m_entry;
@@ -430,7 +418,6 @@ private:
     int m_entriesVersion = 0; // counts our own changes to m_allEntries
     bool m_refreshing = false;
     bool m_refreshAgain = false;
-    PomyanikData m_pomyanik;
     QVector<PatristicQuote> m_customQuotes;
     QVariantMap m_customPrompts;
 

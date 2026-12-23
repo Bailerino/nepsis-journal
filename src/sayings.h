@@ -1,5 +1,6 @@
 #pragma once
 
+#include "library.h"
 #include "liturgical.h"
 
 #include <QDate>
@@ -13,17 +14,6 @@ struct PatristicQuote {
     QString source;
     QString iconKey;
     QString link; // the page it stands on, for the app's own
-};
-
-// A book the sayings are taken from.
-struct QuotedBook {
-    QString title;
-    QString author; // empty when the title says enough
-    QString translation;
-    QString series;
-    QString published;
-    int year = 0;
-    QString link;
 };
 
 // The sayings that come with the app. Each stands word for word in the book it

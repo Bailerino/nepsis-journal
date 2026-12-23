@@ -8,6 +8,7 @@ ColumnLayout {
     id: root
     required property var winRoot
     signal writeRequested(string dateIso)
+    signal namesRequested()
 
     readonly property var day: {
         void(translator.language)
@@ -88,6 +89,47 @@ ColumnLayout {
                 const note = root.day.fastNote || ""
                 return root.day.isFast ? note + "\n" + qsTr("This is the general rule: ask your priest how to keep it.") : note
             }
+            font.pixelSize: root.winRoot.textUi
+            lineHeight: 1.2
+            wrapMode: Text.Wrap
+            color: root.winRoot.textMuted
+        }
+    }
+
+    // Whom the user prays for on this day.
+    ColumnLayout {
+        objectName: "dayRemembered"
+        Layout.fillWidth: true
+        visible: remembered.count > 0
+        spacing: root.winRoot.px(4)
+
+        Eyebrow {
+            Layout.fillWidth: true
+            winRoot: root.winRoot
+            text: qsTr("IN YOUR PRAYERS")
+        }
+        Repeater {
+            id: remembered
+            model: root.day.remembered
+
+            delegate: LinkWords {
+                required property string modelData
+                required property int index
+                objectName: "dayRemembered_" + index
+                Layout.fillWidth: true
+                text: modelData
+                font.family: root.winRoot.serifFont
+                font.pixelSize: root.winRoot.textQuestion
+                restingColor: theme.foreground
+                hint: qsTr("Open the names you pray for (Ctrl+P)")
+                onOpened: root.namesRequested()
+            }
+        }
+        Label {
+            objectName: "dayRememberedNote"
+            Layout.fillWidth: true
+            visible: text.length > 0
+            text: root.day.rememberedNote || ""
             font.pixelSize: root.winRoot.textUi
             lineHeight: 1.2
             wrapMode: Text.Wrap

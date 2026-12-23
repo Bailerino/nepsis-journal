@@ -21,18 +21,6 @@
 
 namespace {
 
-QVariantList toCommemorationVariantList(const QVector<CommemorationEntry> &list) {
-    QVariantList out;
-    out.reserve(list.size());
-    for (const auto &item : list) {
-        QVariantMap map;
-        map.insert(QStringLiteral("name"), item.name);
-        map.insert(QStringLiteral("note"), item.note);
-        out.append(map);
-    }
-    return out;
-}
-
 bool isUnsettledState(const QString &s) {
     return s == QStringLiteral("distracted")
         || s == QStringLiteral("restless")
@@ -57,7 +45,6 @@ bool isPeacefulState(const QString &s) {
 Backend::Backend(const QString &storageDirectory, const QDate &today, QObject *parent)
     : QObject(parent)
     , m_store(storageDirectory)
-    , m_pomyanikStore(metadataPath(QStringLiteral("intercessions.md")), metadataPath(QStringLiteral("commemorations.md")))
     , m_customQuoteStore(metadataPath(QStringLiteral("custom-quotes.md")))
     , m_settings(metadataPath(QStringLiteral("nepsis.json")))
     , m_notes(metadataPath(QStringLiteral("confession-prep.md")))
@@ -65,9 +52,19 @@ Backend::Backend(const QString &storageDirectory, const QDate &today, QObject *p
     , m_reminders({}, {}, {}, this)
     , m_today(today.isValid() ? today : QDate::currentDate())
     , m_fixedToday(today.isValid())
-    , m_churchDay(m_today, this)
+    , m_intercessions(metadataPath(QStringLiteral("intercessions.md")), metadataPath(QStringLiteral("commemorations.md")), m_today, this)
+    , m_churchDay(m_today, &m_intercessions, this)
     , m_book([this](const QDate &since) { return daysSince(since); }, this) {
     connect(&m_reminders, &ReminderManager::statusChanged, this, &Backend::remindersChanged);
+    connect(&m_intercessions, &Intercessions::changed, this, &Backend::rememberedChanged);
+    connect(this, &Backend::liturgicalChanged, this, &Backend::rememberedChanged);
+    connect(&m_intercessions, &Intercessions::loaded, this, [this](const QString &problem) {
+        report(m_intercessions.filePath(), false, problem);
+        watchFiles();
+    });
+    connect(&m_intercessions, &Intercessions::failed, this, [this](const QString &problem) {
+        reportFailure(m_intercessions.filePath(), problem);
+    });
 
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(600);
@@ -97,7 +94,7 @@ Backend::Backend(const QString &storageDirectory, const QDate &today, QObject *p
 
     loadSettings();
     report(m_notes.path(), false, m_notes.problem());
-    loadIntercessions();
+    m_intercessions.load();
     loadSayings();
     applyChanges(m_store.changesSince({}, m_calendarStyle));
     findWaitingDays();
@@ -231,10 +228,6 @@ QVariantList Backend::entries() const {
 
     return written + bySaying;
 }
-
-QVariantList Backend::livingList() const { return toCommemorationVariantList(m_pomyanik.living); }
-QVariantList Backend::inNeedList() const { return toCommemorationVariantList(m_pomyanik.inNeed); }
-QVariantList Backend::departedList() const { return toCommemorationVariantList(m_pomyanik.departed); }
 
 bool Backend::hasCustomPrompts() const {
     for (auto it = m_customPrompts.constBegin(); it != m_customPrompts.constEnd(); ++it) {
@@ -488,6 +481,7 @@ void Backend::refreshToday(const QDate &now) {
         return;
     const bool wasViewingOldToday = (m_entry.date == m_today);
     m_today = now;
+    m_intercessions.setToday(now);
     m_churchDay.setToday(now);
     emit todayChanged();
     historyHasChanged();
@@ -955,62 +949,6 @@ QString Backend::formatMonthYear(int year, int month) const {
     return QLocale().toString(d, QStringLiteral("MMM yyyy"));
 }
 
-const QVector<CommemorationEntry> *Backend::pomyanikListFor(const QString &category) const {
-    if (category == QStringLiteral("living"))
-        return &m_pomyanik.living;
-    if (category == QStringLiteral("in_need"))
-        return &m_pomyanik.inNeed;
-    if (category == QStringLiteral("departed"))
-        return &m_pomyanik.departed;
-    return nullptr;
-}
-
-void Backend::addCommemoration(const QString &category, const QString &name, const QString &note) {
-    const CommemorationEntry entry{name.simplified(), note.simplified()};
-    if (!pomyanikListFor(category) || entry.name.isEmpty())
-        return;
-    QString problem;
-    const bool added = m_pomyanikStore.add(category, entry, &problem);
-    loadIntercessions();
-    if (!added)
-        reportFailure(m_pomyanikStore.filePath(), problem);
-}
-
-void Backend::removeCommemoration(const QString &category, int index) {
-    const auto *list = pomyanikListFor(category);
-    if (!list || index < 0 || index >= list->size())
-        return;
-    QString problem;
-    const bool removed = m_pomyanikStore.remove(category, index, list->at(index), &problem);
-    loadIntercessions();
-    if (!removed)
-        reportFailure(m_pomyanikStore.filePath(), problem);
-}
-
-void Backend::moveCommemoration(const QString &fromCategory, int index, const QString &toCategory) {
-    const auto *from = pomyanikListFor(fromCategory);
-    const auto *to = pomyanikListFor(toCategory);
-    if (!from || !to || from == to || index < 0 || index >= from->size())
-        return;
-    QString problem;
-    const bool moved = m_pomyanikStore.move(fromCategory, index, from->at(index), toCategory, &problem);
-    loadIntercessions();
-    if (!moved)
-        reportFailure(m_pomyanikStore.filePath(), problem);
-}
-
-// Shows what the file holds now, whoever changed it.
-void Backend::loadIntercessions() {
-    QString problem;
-    const PomyanikData fresh = m_pomyanikStore.load(&problem);
-    report(m_pomyanikStore.filePath(), false, problem);
-    watchFiles();
-    if (fresh == m_pomyanik)
-        return;
-    m_pomyanik = fresh;
-    emit pomyanikChanged();
-}
-
 void Backend::setCustomPrompt(const QString &key, const QString &text) {
     static const QStringList allowed = {
         QStringLiteral("morningGratitude"),
@@ -1312,13 +1250,14 @@ void Backend::setSaveState(const QString &status, const QString &error) {
 
 void Backend::updateLiturgical() {
     m_liturgical = Liturgical::dayInfo(m_entry.date, m_calendarStyle);
+    m_intercessions.setPractice(m_calendarStyle, m_archdiocese);
     m_churchDay.setPractice(m_calendarStyle, m_archdiocese);
     m_book.setCalendar(m_calendarStyle);
     emit liturgicalChanged();
 }
 
 QString Backend::summaryOf(const LiturgicalDay &day) const {
-    QStringList parts = day.feastNames();
+    QStringList parts = ChurchDay::feasts(day, m_archdiocese);
     if (parts.isEmpty())
         parts << day.seasonName();
     // The fast's few words stay together when a narrow window breaks the line.
@@ -1428,7 +1367,7 @@ void Backend::watchFiles() {
         m_store.directory(),
         m_store.metadataDirectory(),
         m_store.filePathForDate(m_entry.date),
-        m_pomyanikStore.filePath(),
+        m_intercessions.filePath(),
         m_customQuoteStore.filePath(),
         m_settings.path(),
         m_notes.path(),
@@ -1450,7 +1389,7 @@ void Backend::watchFiles() {
 void Backend::readChanges() {
     if (m_settings.changedOnDisk())
         loadSettings();
-    loadIntercessions();
+    m_intercessions.load();
     loadSayings();
     refreshConfessionNotes();
 

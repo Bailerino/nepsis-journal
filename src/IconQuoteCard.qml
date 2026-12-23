@@ -10,6 +10,7 @@ Item {
     property bool compact: false
     signal contemplateRequested()
     signal dayRequested()
+    signal namesRequested()
 
     readonly property int iconWidth: compact ? winRoot.px(34) : winRoot.px(116)
     readonly property int iconHeight: compact ? winRoot.px(44) : winRoot.px(150)
@@ -112,6 +113,20 @@ Item {
                 restingColor: root.winRoot.textMuted
                 hint: qsTr("Read them in full (Ctrl+G)")
                 onOpened: root.dayRequested()
+            }
+            // Whom the user prays for today.
+            LinkWords {
+                objectName: "rememberedLabel"
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: {
+                    void(translator.language)
+                    return backend.remembered
+                }
+                font.pixelSize: root.winRoot.textUi
+                restingColor: root.winRoot.textSecondary
+                hint: qsTr("Open the names you pray for (Ctrl+P)")
+                onOpened: root.namesRequested()
             }
         }
 

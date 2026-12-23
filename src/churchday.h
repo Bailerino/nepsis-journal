@@ -1,6 +1,7 @@
 #pragma once
 
 #include "churchyear.h"
+#include "intercessions.h"
 #include "liturgical.h"
 
 #include <QDate>
@@ -27,11 +28,13 @@ class ChurchDay : public QObject {
     //   others       the other names of the day, a list
     //   churchDate   its date on the Old Calendar, or empty on the New
     //   fast, fastNote, isFast
+    //   remembered, rememberedNote
+    //                whom the user prays for on this day, a list of lines
     //   readings     a list of {kind, reference, text, translation}
     Q_PROPERTY(QVariantMap page READ page NOTIFY changed)
 
 public:
-    explicit ChurchDay(const QDate &today, QObject *parent = nullptr);
+    explicit ChurchDay(const QDate &today, const Intercessions *names = nullptr, QObject *parent = nullptr);
 
     QDate date() const { return m_date; }
     QString dateIso() const { return m_date.toString(Qt::ISODate); }
@@ -49,6 +52,8 @@ public:
 
     // The passages read on a day: "Hebrews 10:1–18  ·  Mark 10:11–16".
     static QString readingsInShort(const LiturgicalDay &day, CalendarStyle style, Archdiocese archdiocese);
+    // The feasts a day keeps, as the archdiocese has them.
+    static QStringList feasts(const LiturgicalDay &day, Archdiocese archdiocese);
     // Whom the Church remembers, by the date in its own calendar.
     static QStringList saints(const LiturgicalDay &day, Archdiocese archdiocese);
     // What a Sunday is called after its Gospel, "10th Sunday of Luke", or empty.
@@ -56,10 +61,12 @@ public:
 
 signals:
     void changed();
+    void turned(); // to another day
 
 private:
     void setDate(const QDate &date);
 
+    const Intercessions *m_names;
     QDate m_today;
     QDate m_date;
     CalendarStyle m_style = CalendarStyle::RevisedJulian;

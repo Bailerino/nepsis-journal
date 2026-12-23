@@ -26,6 +26,10 @@ public:
     // Takes a bullet out and returns its lines, to put elsewhere or forget.
     QStringList take(int index);
 
+    // Writes other words after a bullet. The bullet itself, and the lines that
+    // belong to it, stay as they are.
+    void rewrite(int index, const QString &text);
+
     // Adds lines after the last bullet under a heading that `accepts` takes,
     // or under that heading while it has none. When there is no such heading,
     // they go to the end, under `newHeading` unless that is empty.

@@ -1,9 +1,7 @@
 #include "sayings.h"
 
-#include <QFile>
 #include <QHash>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QMutex>
 #include <QPair>
@@ -76,39 +74,24 @@ struct Saying {
     QVector<Days> authorsDays;
 };
 
-QJsonObject readObject(const QString &path) {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
-        qFatal("The sayings are missing from the program");
-    return QJsonDocument::fromJson(file.readAll()).object();
-}
-
 struct Collection {
     Collection() {
-        const QJsonObject library = readObject(QStringLiteral(":/data/books.json"));
-        const QJsonObject data = readObject(QStringLiteral(":/data/sayings.json"));
+        const QJsonObject data = Library::dataFile(QStringLiteral("sayings.json"));
         const QJsonObject authors = data.value(QStringLiteral("authors")).toObject();
-        QHash<QString, int> shelf;
+        QStringList shelf;
         for (const QJsonValue &value : data.value(QStringLiteral("sayings")).toArray()) {
             const QString key = value[QStringLiteral("book")].toString();
             if (!shelf.contains(key)) {
-                const QJsonObject book = library.value(key).toObject();
-                const auto field = [&book](const char *name) { return book.value(QLatin1String(name)).toString(); };
-                shelf.insert(key, books.size());
-                books.append(QuotedBook{field("title"), field("author"), field("translation"), field("series"),
-                                        field("published"), book.value(QStringLiteral("year")).toInt(),
-                                        field("link")});
+                shelf << key;
+                books.append(Library::book(key));
             }
-            const QuotedBook &book = books.at(shelf.value(key));
             const QJsonObject author = authors.value(value[QStringLiteral("author")].toString()).toObject();
 
             Saying saying;
             saying.quote.id = value[QStringLiteral("id")].toInt();
             saying.quote.text = value[QStringLiteral("text")].toString();
             saying.quote.author = author.value(QStringLiteral("name")).toString();
-            saying.quote.source = QStringLiteral("%1, %2, %3 (%4)")
-                                      .arg(book.title, value[QStringLiteral("place")].toString(), book.translation,
-                                           QString::number(book.year));
+            saying.quote.source = Library::reference(key, value[QStringLiteral("place")].toString());
             saying.quote.iconKey = value[QStringLiteral("icon")].toString();
             saying.quote.link = value[QStringLiteral("link")].toString();
             saying.days = daysIn(value[QStringLiteral("days")]);

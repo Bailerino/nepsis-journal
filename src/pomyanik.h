@@ -1,19 +1,31 @@
 #pragma once
 
+#include "remembrance.h"
+
+#include <QDate>
 #include <QString>
 #include <QVector>
 #include <functional>
 
 class BulletFile;
 
+// Somebody prayed for by name. In the file, after the bullet, it reads
+// "Nicholas — my brother [name day: 12-06]" or "Maria [reposed: 2026-11-14]".
 struct CommemorationEntry {
     QString name;
     QString note;
+    NameDay nameDay = {};
+    QDate reposed = {};
 
-    // As it stands in the file, after the bullet.
-    QString text() const;
+    // A mark that can't be understood is the user's own, and stays in the words.
     static CommemorationEntry fromText(const QString &text);
-    bool operator==(const CommemorationEntry &other) const { return name == other.name && note == other.note; }
+    QString text() const { return writtenInto({}); }
+    // The line it was read from, with only what has changed written anew.
+    QString writtenInto(const QString &line) const;
+
+    bool operator==(const CommemorationEntry &other) const {
+        return name == other.name && note == other.note && nameDay == other.nameDay && reposed == other.reposed;
+    }
 };
 
 struct PomyanikData {
@@ -21,7 +33,6 @@ struct PomyanikData {
     QVector<CommemorationEntry> inNeed;
     QVector<CommemorationEntry> departed;
 
-    int totalCount() const { return living.size() + inNeed.size() + departed.size(); }
     bool operator==(const PomyanikData &other) const {
         return living == other.living && inNeed == other.inNeed && departed == other.departed;
     }
@@ -44,12 +55,14 @@ public:
 
     bool add(const QString &list, const CommemorationEntry &entry, QString *problem = nullptr) const;
     bool remove(const QString &list, int index, const CommemorationEntry &expected, QString *problem = nullptr) const;
+    bool change(const QString &list, int index, const CommemorationEntry &was, const CommemorationEntry &entry,
+                QString *problem = nullptr) const;
     bool move(const QString &from, int index, const CommemorationEntry &expected, const QString &to,
               QString *problem = nullptr) const;
 
 private:
     QString sourcePath() const;
-    bool change(const std::function<bool(BulletFile &)> &edit, QString *problem) const;
+    bool edit(const std::function<bool(BulletFile &)> &change, QString *problem) const;
 
     QString m_filePath;
     QString m_legacyPath;

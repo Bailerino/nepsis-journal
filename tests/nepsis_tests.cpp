@@ -10,6 +10,7 @@
 #include <QLocalSocket>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -25,16 +26,20 @@
 
 #include "backend.h"
 #include "backups.h"
+#include "bulletfile.h"
 #include "churchday.h"
 #include "churchyear.h"
 #include "customquotes.h"
 #include "dates.h"
+#include "folding.h"
+#include "intercessions.h"
 #include "journalbook.h"
 #include "journalstore.h"
 #include "liturgical.h"
 #include "memories.h"
 #include "patristics.h"
 #include "pomyanik.h"
+#include "remembrance.h"
 #include "reminders.h"
 #include "sayings.h"
 #include "scripture.h"
@@ -266,6 +271,56 @@ struct OpenBook {
     QQuickItem *sheet;
 };
 
+// The key by which a name is known, from its place in one of the lists.
+int keyOf(const Intercessions &names, const QString &list, int index) {
+    const QVariantList all = list == "living" ? names.living() : list == "in_need" ? names.inNeed() : names.departed();
+    return all.value(index).toMap().value("key").toInt();
+}
+
+// The page of names in the window, and what stands in one of its rows.
+struct OpenNames {
+    explicit OpenNames(TestWindow &app) : app(app) {}
+
+    QQuickItem *row(const QString &list, int index) const { return app.find(QString("nameRow_%1_%2").arg(list).arg(index)); }
+    QQuickItem *in(const QString &list, int index, const QString &what) const { return item(row(list, index), what); }
+    bool isOpen(const QString &list, int index) const { return row(list, index) && row(list, index)->property("opened").toBool(); }
+    // Every name that is open: never more than one.
+    QStringList open() const {
+        QStringList found;
+        for (const QString list : {"living", "in_need", "departed"}) {
+            for (int i = 0; row(list, i); ++i) {
+                if (isOpen(list, i))
+                    found << QString("%1 %2").arg(list).arg(i);
+            }
+        }
+        return found;
+    }
+    QString text(const QString &list, int index, const QString &what) const {
+        const QQuickItem *shown = in(list, index, what);
+        return shown && shown->isVisible() ? shown->property("text").toString() : QString();
+    }
+    bool hasKeyboard(const QString &list, int index, const QString &what) const {
+        const QQuickItem *there = in(list, index, what);
+        return there && there->hasActiveFocus();
+    }
+    // Writes something else in a field that has the keyboard.
+    void writeInstead(const QByteArray &text) const {
+        app.press(Qt::Key_A, Qt::ControlModifier);
+        app.press(Qt::Key_Delete);
+        app.type(text);
+    }
+    // The pointer arrives from beside it: one that doesn't move isn't noticed.
+    void hover(QQuickItem *on) const {
+        QVERIFY(on);
+        QVERIFY(QQuickTest::qWaitForPolish(app.window));
+        const QPoint there = on->mapToScene(QPointF(on->width() / 2, on->height() / 2)).toPoint();
+        QTest::mouseMove(app.window, there + QPoint(4, 0));
+        QTest::mouseMove(app.window, there);
+    }
+
+    TestWindow &app;
+};
+
 // A hyprctl that answers with response.json beside it and counts its calls.
 QString fakeHyprctl(const QString &directory) {
     const QString command = directory + "/hyprctl";
@@ -486,6 +541,24 @@ private slots:
         QCOMPARE(Sayings::all().first().author, QStringLiteral("Abba Poemen"));
         QCOMPARE(Sayings::all().first().source,
                  QStringLiteral("The Paradise of the Holy Fathers, vol. II, p. 69, tr. E. A. Wallis Budge (1907)"));
+    }
+
+    // So is what the names are read with, from the Church's own book.
+    void theNamesAreReadInTheChurchsWords() {
+        QTemporaryDir dir;
+        const Intercessions names(dir.path() + "/intercessions.md", dir.path() + "/commemorations.md", QDate(2026, 12, 23));
+        const auto standsOn = [](const Passage &prayer, int page) {
+            return prayer.reference == QStringLiteral("Service Book of the Holy Orthodox-Catholic Apostolic Church, p. %1, "
+                                                      "tr. Isabel Florence Hapgood (1906)").arg(page)
+                && prayer.link == QStringLiteral("https://archive.org/details/cu31924029363128/page/%1/mode/1up").arg(page);
+        };
+        const Passage each = names.atEachName(), forgotten = names.forTheForgotten();
+        QCOMPARE(each.text, QStringLiteral("Call to remembrance, O Lord, …"));
+        QVERIFY2(standsOn(each, 74), qPrintable(each.reference));
+        QVERIFY2(forgotten.text.startsWith("And those whom we, through ignorance, or forgetfulness, or the multitude of names,"),
+                 qPrintable(forgotten.text));
+        QCOMPARE(forgotten.from, QStringLiteral("The Liturgy of St. Basil the Great"));
+        QVERIFY2(standsOn(forgotten, 109), qPrintable(forgotten.reference));
     }
 
     void everyDayOpensWithASayingThatFits() {
@@ -1803,12 +1876,12 @@ private slots:
         // One day lost, one spoiled, a name gone, and life goes on.
         QVERIFY(QFile::remove(entries + "/2026-12-20.md"));
         QVERIFY(write(entries + "/2026-12-21.md", "asdf"));
-        backend.removeCommemoration(QStringLiteral("living"), 0);
+        backend.intercessions()->remove(keyOf(*backend.intercessions(), "living", 0));
         backend.setMorningGratitude(QStringLiteral("Tuesday."));
         QVERIFY(backend.saveNow());
         backend.setCalendarStyle(QStringLiteral("revised_julian"));
         backend.markConfessedToday(true);
-        QCOMPARE(backend.totalCommemorations(), 0);
+        QCOMPARE(backend.intercessions()->living().size(), 0);
 
         const QString copy = backend.backups()->copies().first().toMap().value("name").toString();
         backend.restoreBackup(copy);
@@ -1817,7 +1890,7 @@ private slots:
         QVERIFY(read(entries + "/2026-12-21.md").contains("Monday."));
         QVERIFY(read(entries + "/2026-12-22.md").contains("Tuesday.")); // written since
         QTRY_COMPARE(backend.totalEntries(), 3);
-        QCOMPARE(backend.totalCommemorations(), 1);
+        QCOMPARE(backend.intercessions()->living().size(), 1);
         QCOMPARE(backend.calendarStyle(), QStringLiteral("julian"));
         // Putting back older settings doesn't undo a confession.
         QCOMPARE(backend.lastConfessionDate(), QStringLiteral("2026-12-22"));
@@ -1880,11 +1953,11 @@ private slots:
                             "## A prayer we like\nO Lord, save Thy people.\n\n"
                             "## For the Departed\n- Peter\n"));
         Backend backend(dir.path(), QDate(2026, 12, 22));
-        QCOMPARE(backend.livingList().size(), 2);
-        backend.addCommemoration(QStringLiteral("living"), QStringLiteral("Sophia"), QString());
-        backend.addCommemoration(QStringLiteral("in_need"), QStringLiteral("David"), QStringLiteral("healing"));
-        backend.removeCommemoration(QStringLiteral("living"), 1);
-        backend.moveCommemoration(QStringLiteral("living"), 0, QStringLiteral("departed"));
+        QCOMPARE(backend.intercessions()->living().size(), 2);
+        backend.intercessions()->add(QStringLiteral("living"), QStringLiteral("Sophia"), QString());
+        backend.intercessions()->add(QStringLiteral("in_need"), QStringLiteral("David"), QStringLiteral("healing"));
+        backend.intercessions()->remove(keyOf(*backend.intercessions(), "living", 1));
+        backend.intercessions()->move(keyOf(*backend.intercessions(), "living", 0), QStringLiteral("departed"));
         QCOMPARE(read(path),
                  QByteArray("# Our family\n\nPrayed on Fridays.\n\n"
                             "## For the Living: family\n- Sophia\n\n"
@@ -1918,8 +1991,8 @@ private slots:
         QVERIFY(write(dir.path() + "/nepsis.json", settings));
 
         Backend backend(dir.path(), QDate(2026, 12, 22));
-        backend.addCommemoration(QStringLiteral("living"), QStringLiteral("Anna"), QString());
-        QCOMPARE(backend.totalCommemorations(), 0);
+        backend.intercessions()->add(QStringLiteral("living"), QStringLiteral("Anna"), QString());
+        QCOMPARE(backend.intercessions()->living().size(), 0);
         QVERIFY(!backend.property("notice").toString().isEmpty());
         backend.addCustomQuote(QStringLiteral("Begin again."), QString());
         QCOMPARE(backend.customQuotes().size(), 0);
@@ -1930,6 +2003,25 @@ private slots:
         QCOMPARE(read(dir.path() + "/custom-quotes.md"), sayings);
         QCOMPARE(read(dir.path() + "/confession-prep.md"), notes);
         QCOMPARE(read(dir.path() + "/nepsis.json"), settings);
+    }
+
+    // What is wrong with the list of names is said, and said again to whoever
+    // tries to add one to it.
+    void aListThatCannotBeReadIsNamed() {
+        const Speaking english;
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/intercessions.md";
+        QVERIFY(write(path, "## For the Living\n- Ren\xe9\n"));
+        Backend backend(dir.path(), QDate(2026, 12, 22));
+        QVERIFY2(backend.notice().contains("intercessions.md"), qPrintable(backend.notice()));
+        backend.dismissNotice();
+        QCOMPARE(backend.notice(), QString());
+        backend.intercessions()->add("living", "Anna");
+        QVERIFY2(backend.notice().contains("intercessions.md"), qPrintable(backend.notice()));
+        // Put right by hand, it is read, and there is nothing more to say.
+        QVERIFY(write(path, "## For the Living\n- Ren\xc3\xa9\n"));
+        QTRY_COMPARE(backend.intercessions()->living().size(), 1);
+        QCOMPARE(backend.notice(), QString());
     }
 
     void settingsKeepWhatThisVersionDoesNotKnow() {
@@ -2450,19 +2542,26 @@ private slots:
     void theDaysPageHasADateOfItsOwn() {
         ChurchDay page(QDate(2026, 12, 22));
         QSignalSpy changes(&page, &ChurchDay::changed);
+        QSignalSpy turned(&page, &ChurchDay::turned);
         QVERIFY(page.isToday() && page.canWrite());
         page.show("2026-12-22"); // where it is already
         page.show("tomorrow");
         QCOMPARE(changes.count(), 0);
+        page.setPractice(CalendarStyle::OldCalendar, Archdiocese::Greek);
+        QCOMPARE(changes.count(), 1);
+        QCOMPARE(turned.count(), 0);
         page.step(1);
+        QCOMPARE(turned.count(), 1);
         QCOMPARE(page.dateIso(), QStringLiteral("2026-12-23"));
         QVERIFY(!page.isToday() && !page.canWrite());
         // Midnight makes it today, and the next one leaves it where it is not
         // looking at today.
         page.setToday(QDate(2026, 12, 23));
         QVERIFY(page.isToday() && page.canWrite());
+        QCOMPARE(turned.count(), 1);
         page.setToday(QDate(2026, 12, 24));
         QCOMPARE(page.dateIso(), QStringLiteral("2026-12-24"));
+        QCOMPARE(turned.count(), 2);
         page.show("2026-04-12");
         page.setToday(QDate(2026, 12, 25));
         QCOMPARE(page.dateIso(), QStringLiteral("2026-04-12"));
@@ -2476,27 +2575,28 @@ private slots:
         const QDate today(2026, 12, 21);
         Backend backend(dir.path(), today);
 
-        backend.addCommemoration(QStringLiteral("living"), QStringLiteral("Maria"), QStringLiteral("peace and joy"));
-        backend.addCommemoration(QStringLiteral("in_need"), QStringLiteral("David"), QStringLiteral("healing"));
-        backend.addCommemoration(QStringLiteral("departed"), QStringLiteral("Nicholas"), QString());
-        QCOMPARE(backend.totalCommemorations(), 3);
-        QCOMPARE(backend.livingList().size(), 1);
-        QCOMPARE(backend.inNeedList().size(), 1);
-        QCOMPARE(backend.departedList().size(), 1);
+        backend.intercessions()->add(QStringLiteral("living"), QStringLiteral("Maria"), QStringLiteral("peace and joy"));
+        backend.intercessions()->add(QStringLiteral("in_need"), QStringLiteral("David"), QStringLiteral("healing"));
+        backend.intercessions()->add(QStringLiteral("departed"), QStringLiteral("Nicholas"), QString());
+        QCOMPARE(backend.intercessions()->living().size(), 1);
+        QCOMPARE(backend.intercessions()->inNeed().size(), 1);
+        QCOMPARE(backend.intercessions()->departed().size(), 1);
+        QCOMPARE(read(dir.path() + "/intercessions.md"),
+                 QByteArray("# Intercessions\n\n## For the Living\n- Maria \u2014 peace and joy\n\n"
+                            "## For Those in Need\n- David \u2014 healing\n\n## For the Departed\n- Nicholas\n"));
 
-        backend.moveCommemoration(QStringLiteral("in_need"), 0, QStringLiteral("living"));
-        QCOMPARE(backend.livingList().size(), 2);
-        QCOMPARE(backend.inNeedList().size(), 0);
+        backend.intercessions()->move(keyOf(*backend.intercessions(), "in_need", 0), QStringLiteral("living"));
+        QCOMPARE(backend.intercessions()->living().size(), 2);
+        QCOMPARE(backend.intercessions()->inNeed().size(), 0);
 
         // Reload in a fresh Backend to confirm commemorations.md persisted cleanly.
         Backend reloaded(dir.path(), today);
-        QCOMPARE(reloaded.totalCommemorations(), 3);
-        QCOMPARE(reloaded.livingList().size(), 2);
-        QCOMPARE(reloaded.departedList().first().toMap().value(QStringLiteral("name")).toString(),
+        QCOMPARE(reloaded.intercessions()->living().size(), 2);
+        QCOMPARE(reloaded.intercessions()->departed().first().toMap().value(QStringLiteral("name")).toString(),
                  QStringLiteral("Nicholas"));
 
-        reloaded.removeCommemoration(QStringLiteral("living"), 0);
-        QCOMPARE(reloaded.totalCommemorations(), 2);
+        reloaded.intercessions()->remove(keyOf(*reloaded.intercessions(), "living", 0));
+        QCOMPARE(reloaded.intercessions()->living().size(), 1);
     }
 
     void intercessionsMigratesLegacyCommemorationsFile() {
@@ -2506,15 +2606,836 @@ private slots:
                       "# Commemorations (Pomyanik)\n\n## For the Living\n- Sophia — peace\n"));
 
         Backend backend(dir.path(), today);
-        QCOMPARE(backend.livingList().size(), 1);
-        QCOMPARE(backend.livingList().first().toMap().value(QStringLiteral("name")).toString(),
+        QCOMPARE(backend.intercessions()->living().size(), 1);
+        QCOMPARE(backend.intercessions()->living().first().toMap().value(QStringLiteral("name")).toString(),
                  QStringLiteral("Sophia"));
 
-        backend.addCommemoration(QStringLiteral("departed"), QStringLiteral("Peter"), QString());
+        backend.intercessions()->add(QStringLiteral("departed"), QStringLiteral("Peter"), QString());
         QVERIFY(QFileInfo::exists(dir.path() + "/intercessions.md"));
         Backend reloaded(dir.path(), today);
-        QCOMPARE(reloaded.livingList().size(), 1);
-        QCOMPARE(reloaded.departedList().size(), 1);
+        QCOMPARE(reloaded.intercessions()->living().size(), 1);
+        QCOMPARE(reloaded.intercessions()->departed().size(), 1);
+    }
+
+    void aNamesDayIsReadFromItsLine_data() {
+        QTest::addColumn<QString>("line");
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("note");
+        QTest::addColumn<QString>("nameDay");
+        QTest::addColumn<QDate>("reposed");
+        const auto row = [](const char *what, const char *line, const char *name, const char *note, const char *nameDay, const QDate &reposed) {
+            QTest::newRow(what) << QString(line) << QString(name) << QString(note) << QString(nameDay) << reposed;
+        };
+        row("name day", "Nicholas — my brother [name day: 12-06]", "Nicholas", "my brother", "12-06", {});
+        row("repose", "Maria [reposed: 2026-11-14]", "Maria", "", "", QDate(2026, 11, 14));
+        row("both", "Anna [name day: 07-25] — grandmother [reposed: 1987-02-03]", "Anna", "grandmother", "07-25", QDate(1987, 2, 3));
+        row("moveable", "Lazarus [name day: Lazarus Saturday]", "Lazarus", "", "Lazarus Saturday", {});
+        row("typed loosely", "Nicholas [ Name Day :12-6 ] - my brother", "Nicholas", "my brother", "12-06", {});
+        row("at the start", "[name day: 12-06] Nicholas", "Nicholas", "", "12-06", {});
+        row("leap day", "Cassian [name day: 02-29]", "Cassian", "", "02-29", {});
+        // What isn't understood is the user's, and stays in sight.
+        row("not a day", "Nicholas [name day: 13-06]", "Nicholas [name day: 13-06]", "", "", {});
+        row("in words", "Nicholas — my brother [name day: in December]", "Nicholas", "my brother [name day: in December]", "", {});
+        row("not a date", "Maria [reposed: 2026-02-30]", "Maria [reposed: 2026-02-30]", "", "", {});
+        row("another mark", "Maria [baptized: 2020-04-19] [name day: 08-15]", "Maria [baptized: 2020-04-19]", "", "08-15", {});
+        row("a second one", "Maria [name day: 08-15] [name day: 11-21]", "Maria [name day: 11-21]", "", "08-15", {});
+        row("a second repose", "Maria [reposed: 2026-11-14] [reposed: 2025-01-02]", "Maria [reposed: 2025-01-02]", "", "", QDate(2026, 11, 14));
+    }
+
+    void aNamesDayIsReadFromItsLine() {
+        QFETCH(QString, line);
+        const CommemorationEntry entry = CommemorationEntry::fromText(line);
+        QTEST(entry.name, "name");
+        QTEST(entry.note, "note");
+        QTEST(entry.nameDay.text(), "nameDay");
+        QTEST(entry.reposed, "reposed");
+        // Nothing to change changes nothing, however it was typed.
+        QCOMPARE(entry.writtenInto(line), line);
+    }
+
+    void aChangedNameChangesOnlyItself() {
+        const QString line = QStringLiteral("Anna  - grandmother [ Name day:7-25 ]  [baptized: 1931-04-12] (Aleppo)");
+        CommemorationEntry anna = CommemorationEntry::fromText(line);
+        QCOMPARE(anna.name, QStringLiteral("Anna"));
+        QCOMPARE(anna.note, QStringLiteral("grandmother  [baptized: 1931-04-12] (Aleppo)"));
+
+        anna.nameDay = NameDay(12, 9);
+        QCOMPARE(anna.writtenInto(line), QStringLiteral("Anna  - grandmother [ Name day:12-09 ]  [baptized: 1931-04-12] (Aleppo)"));
+        anna.nameDay = {};
+        QCOMPARE(anna.writtenInto(line), QStringLiteral("Anna  - grandmother  [baptized: 1931-04-12] (Aleppo)"));
+        anna.nameDay = NameDay(7, 25);
+        anna.reposed = QDate(2026, 11, 14);
+        QCOMPARE(anna.writtenInto(line), line + QStringLiteral(" [reposed: 2026-11-14]"));
+
+        CommemorationEntry nicholas = CommemorationEntry::fromText(QStringLiteral("[name day: 12-06] Nicholas"));
+        nicholas.nameDay = {};
+        QCOMPARE(nicholas.writtenInto(QStringLiteral("[name day: 12-06] Nicholas")), QStringLiteral("Nicholas"));
+
+        // New words take the place of the old ones, and the marks stay after them.
+        CommemorationEntry both = CommemorationEntry::fromText(QStringLiteral("Anna [name day: 07-25] — aunt [reposed: 1987-02-03]"));
+        both.name = QStringLiteral("  Hanna ");
+        QCOMPARE(both.writtenInto(QStringLiteral("Anna [name day: 07-25] — aunt [reposed: 1987-02-03]")),
+                 QStringLiteral("Hanna — aunt [name day: 07-25] [reposed: 1987-02-03]"));
+        both.note.clear();
+        both.reposed = {};
+        QCOMPARE(both.writtenInto(QStringLiteral("Anna [name day: 07-25] — aunt [reposed: 1987-02-03]")),
+                 QStringLiteral("Hanna [name day: 07-25]"));
+    }
+
+    void oneNameIsChangedAndTheRestOfTheFileIsNot() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/intercessions.md";
+        const QByteArray before("# Our family\r\n\r\n## The living\r\n* Nicholas \u2014 my brother\r\n    - his new job\r\n"
+                                "  - Anna\r\n- Nicholas \u2014 my brother\r\n\r\n## Reposed\r\n- Peter [reposed: long ago]\r\n");
+        QVERIFY(write(path, before));
+        const PomyanikStore store(path);
+        const auto change = [&](const QString &list, int index, const std::function<void(CommemorationEntry &)> &edit) {
+            const PomyanikData data = store.load();
+            CommemorationEntry entry = (list == "living" ? data.living : data.departed).at(index);
+            const CommemorationEntry was = entry;
+            edit(entry);
+            return store.change(list, index, was, entry);
+        };
+        // The second of two that read alike, and one under another's line.
+        QVERIFY(change("living", 1, [](CommemorationEntry &entry) { entry.nameDay = NameDay(12, 6); }));
+        QCOMPARE(read(path), QByteArray(before).replace("brother\r\n\r\n", "brother [name day: 12-06]\r\n\r\n"));
+        QVERIFY(change("living", 1, [](CommemorationEntry &entry) { entry.nameDay = {}; }));
+        QCOMPARE(read(path), before);
+        QVERIFY(change("departed", 0, [](CommemorationEntry &entry) { entry.name = "Peter"; entry.reposed = QDate(1987, 2, 3); }));
+        QCOMPARE(read(path), QByteArray(before).replace("[reposed: long ago]", "[reposed: 1987-02-03]"));
+        // What was meanwhile taken out by hand is not put back, nor taken elsewhere.
+        QVERIFY(!store.change("living", 0, {"Sophia", {}, {}, {}}, {"Sophia", "aunt", {}, {}}));
+        QVERIFY(!store.move("living", 0, {"Sophia", {}, {}, {}}, "departed"));
+        QCOMPARE(read(path), QByteArray(before).replace("[reposed: long ago]", "[reposed: 1987-02-03]"));
+        // What was moved up or down is found where it is now, and its bullet isn't its name.
+        QVERIFY(write(path, "## The living\n- -\n- Anna\n"));
+        QVERIFY(store.change("living", 0, {"Anna", {}, {}, {}}, {"Hanna", {}, {}, {}}));
+        QVERIFY(store.change("living", 0, {"-", {}, {}, {}}, {"Basil", {}, {}, {}}));
+        QCOMPARE(read(path), QByteArray("## The living\n- Basil\n- Hanna\n"));
+        BulletFile file(QStringLiteral("- Anna\n"));
+        file.rewrite(0, QStringLiteral("Hanna"));
+        QCOMPARE(file.bullets().first().text, QStringLiteral("Hanna"));
+        // Nothing to change is no reason to write.
+        QVERIFY(write(path, before));
+        QVERIFY(QFile::setPermissions(path, QFile::ReadOwner));
+        QVERIFY(QFile::setPermissions(dir.path(), QFile::ReadOwner | QFile::ExeOwner));
+        const bool same = change("living", 0, [](CommemorationEntry &) {});
+        QVERIFY(QFile::setPermissions(dir.path(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QVERIFY(same);
+    }
+
+    void aNameDayComesRoundEveryYear_data() {
+        QTest::addColumn<QString>("day");
+        QTest::addColumn<bool>("old");
+        QTest::addColumn<QDate>("from");
+        QTest::addColumn<QDate>("next");
+        const auto row = [](const char *what, const char *day, bool old, const QDate &from, const QDate &next) {
+            QTest::newRow(what) << QString(day) << old << from << next;
+        };
+        row("the day itself", "12-06", false, {2026, 12, 6}, {2026, 12, 6});
+        row("the day after", "12-06", false, {2026, 12, 7}, {2027, 12, 6});
+        row("over the new year", "01-07", false, {2026, 12, 31}, {2027, 1, 7});
+        row("Old Calendar", "12-06", true, {2026, 12, 7}, {2026, 12, 19});
+        row("Old Calendar, last year's December", "12-25", true, {2027, 1, 1}, {2027, 1, 7});
+        row("leap day", "02-29", false, {2027, 12, 1}, {2028, 2, 29});
+        row("leap day in another year", "02-29", false, {2026, 12, 1}, {2027, 2, 28});
+        row("leap day, Old Calendar", "02-29", true, {2027, 12, 1}, {2028, 3, 13});
+        // Pascha is April 12 in 2026 and May 2 in 2027.
+        row("before Pascha", "Lazarus Saturday", false, {2026, 4, 5}, {2027, 4, 24});
+        row("Palm Sunday", "Palm Sunday", false, {2027, 1, 1}, {2027, 4, 25});
+        row("Pascha", "Holy Pascha", false, {2027, 1, 1}, {2027, 5, 2});
+        row("Bright Tuesday", "Bright Tuesday", false, {2027, 1, 1}, {2027, 5, 4});
+        row("Bright Friday", "Bright Friday", false, {2027, 1, 1}, {2027, 5, 7});
+        row("Thomas Sunday", "Thomas Sunday", false, {2027, 1, 1}, {2027, 5, 9});
+        row("Myrrhbearers", "Sunday of the Myrrhbearers", false, {2027, 1, 1}, {2027, 5, 16});
+        row("Samaritan Woman", "Sunday of the Samaritan Woman", false, {2027, 1, 1}, {2027, 5, 30});
+        row("All Saints", "Sunday of All Saints", false, {2027, 1, 1}, {2027, 6, 27});
+        row("in Lent", "First Saturday of Lent", false, {2026, 12, 23}, {2027, 3, 20});
+        row("a Sunday in December", "Sunday of the Forefathers", false, {2026, 12, 13}, {2026, 12, 13});
+        row("a Sunday in December, the next", "Sunday of the Forefathers", false, {2026, 12, 14}, {2027, 12, 12});
+        row("a Sunday in December, Old Calendar", "Sunday of the Forefathers", true, {2026, 12, 14}, {2026, 12, 27});
+        row("a Sunday in December, when the tenth is one", "Sunday of the Forefathers", false, {2028, 1, 1}, {2028, 12, 17});
+        row("before the Nativity, when the seventeenth is one", "Sunday before the Nativity", false, {2028, 1, 1}, {2028, 12, 24});
+        row("before the Nativity", "Sunday before the Nativity", false, {2027, 1, 1}, {2027, 12, 19});
+        row("a Saturday in November", "First Saturday of November", false, {2026, 11, 1}, {2026, 11, 7});
+        row("a Saturday in November, the first", "First Saturday of November", false, {2025, 10, 1}, {2025, 11, 1});
+        row("a year without that Sunday", "Sunday after the Nativity", false, {2022, 12, 20}, {2022, 12, 26});
+        // St. George is not kept in Lent, nor St. Mark in Holy Week.
+        row("George after Pascha", "04-23", false, {2026, 4, 1}, {2026, 4, 23});
+        row("George in Lent", "04-23", false, {2026, 12, 23}, {2027, 5, 3});
+        row("George on Pascha", "04-23", false, {2006, 4, 1}, {2006, 4, 24});
+        row("George, Old Calendar", "04-23", true, {2026, 12, 23}, {2027, 5, 6});
+        row("Mark after Pascha", "04-25", false, {2026, 4, 1}, {2026, 4, 25});
+        row("Mark on Palm Sunday", "04-25", false, {2026, 12, 23}, {2027, 5, 4});
+        row("Mark on Bright Monday", "04-25", false, {2011, 4, 1}, {2011, 4, 26});
+        row("Mark on Lazarus Saturday", "04-25", false, {2043, 1, 1}, {2043, 5, 5});
+        row("Mark in Lent", "04-25", false, {2024, 1, 1}, {2024, 4, 25});
+    }
+    void aNameDayComesRoundEveryYear() {
+        QFETCH(QString, day);
+        QFETCH(bool, old);
+        QFETCH(QDate, from);
+        QTEST(NameDay::fromText(day).next(from, old ? CalendarStyle::OldCalendar : CalendarStyle::RevisedJulian), "next");
+    }
+
+    void aNameDayIsToldInWords() {
+        const QString nobody = QStringLiteral("Zebulon");
+        {
+            const Speaking english;
+            QCOMPARE(NameDay(12, 6).inWords(), QStringLiteral("December 6"));
+            QCOMPARE(NameDay::fromText(" lazarus  saturday").inWords(), QStringLiteral("Lazarus Saturday"));
+            QCOMPARE(NameDay().inWords(), QString());
+            // Whose day it is: a saint of the name, however it is spelled, or else the feast.
+            QCOMPARE(NameDay(12, 6).whose("Uncle Klaus"), QStringLiteral("Nicholas the Wonderworker, Archbishop of Myra"));
+            QCOMPARE(NameDay(6, 27).whose("Lukas"), QStringLiteral("Luke the Hermit"));
+            QCOMPARE(NameDay(1, 19).whose("Makários"), QStringLiteral("Macarius the Great of Egypt"));
+            QCOMPARE(NameDay(9, 23).whose("Ivan"), QStringLiteral("The Conception of St. John the Baptist"));
+            QCOMPARE(NameDay(1, 6).whose("Fani"), QStringLiteral("Theophany of the Lord"));
+            QCOMPARE(NameDay(9, 14).whose("Stavros"), QStringLiteral("Exaltation of the Holy Cross"));
+            // Nobody of that name is remembered then, neither the mother of a St. Basil
+            // nor a bishop: it tells the day, by its feast and its first saint.
+            QCOMPARE(NameDay(5, 30).whose("Basil"), Liturgical::saintsOn(5, 30).first());
+            QVERIFY(Liturgical::saintsOn(5, 30).join(' ').contains("Basil") && !Liturgical::saintsOn(5, 30).first().contains("Basil"));
+            const QString newYear = QStringLiteral("Circumcision of the Lord \u00b7 Basil the Great, Archbishop of Caesarea in Cappadocia");
+            QCOMPARE(NameDay(1, 1).whose("The Bishop"), newYear);
+            QCOMPARE(NameDay(1, 1).whose(nobody), newYear);
+            QCOMPARE(NameDay(1, 1).whose("Vasili"), QStringLiteral("Basil the Great, Archbishop of Caesarea in Cappadocia"));
+            QCOMPARE(NameDay(12, 6).whose(nobody), QStringLiteral("Nicholas the Wonderworker, Archbishop of Myra"));
+            QCOMPARE(NameDay::fromText("First Saturday of Lent").whose(nobody), QStringLiteral("St. Theodore the Tyro and the Miracle of the Kollyva"));
+            QCOMPARE(NameDay::fromText("Lazarus Saturday").whose(nobody), QString());
+        }
+        const Speaking danish("da");
+        QCOMPARE(NameDay(12, 6).inWords(), QStringLiteral("6. december"));
+        QCOMPARE(NameDay::fromText("Lazarus Saturday").inWords(), QStringLiteral("Lazarus-lørdag"));
+        QCOMPARE(NameDay(1, 6).whose("Fani"), QStringLiteral("Herrens Theofani"));
+        // The file is the same in every language.
+        QCOMPARE(NameDay::fromText("Lazarus Saturday").text(), QStringLiteral("Lazarus Saturday"));
+    }
+
+    void theDepartedAreRememberedOnTheirDays() {
+        const Speaking english;
+        const auto coming = [](const QDate &reposed, const QDate &from) {
+            QStringList days;
+            for (const Remembrance::Memorial &memorial : Remembrance::memorials(reposed, from))
+                days << memorial.inWords() + ' ' + memorial.date.toString(Qt::ISODate);
+            return days;
+        };
+        // The day of death is the first of the forty.
+        const QDate day(2026, 11, 14);
+        const QStringList all = {"3rd day 2026-11-16", "9th day 2026-11-22", "40th day 2026-12-23", "1 year 2027-11-14"};
+        QCOMPARE(coming(day, day), all);
+        QCOMPARE(coming(day, {2026, 1, 1}), all);
+        QCOMPARE(coming(day, {2026, 12, 23}), all.mid(2));
+        QCOMPARE(coming(day, {2026, 12, 24}), all.mid(3));
+        QCOMPARE(coming(day, {2027, 11, 14}), all.mid(3));
+        QCOMPARE(coming(day, {2027, 11, 15}), QStringList{"2 years 2028-11-14"});
+        QCOMPARE(coming(day, {2057, 1, 1}), QStringList{"31 years 2057-11-14"});
+        QCOMPARE(coming({2024, 2, 29}, {2025, 1, 1}), QStringList{"1 year 2025-02-28"});
+        QCOMPARE(coming({2024, 2, 29}, {2028, 1, 1}), QStringList{"4 years 2028-02-29"});
+        QCOMPARE(coming({}, day), QStringList());
+    }
+
+    void allTheDepartedAreRememberedOnTheirSaturdays() {
+        const auto saturdays = [](Archdiocese archdiocese) {
+            QStringList days;
+            for (QDate day(2027, 1, 1); (day = Remembrance::nextSaturdayOfSouls(day, archdiocese)).year() == 2027; day = day.addDays(1))
+                days << day.toString("MM-dd");
+            return days;
+        };
+        QCOMPARE(saturdays(Archdiocese::Antiochian), (QStringList{"03-06", "06-19"}));
+        QCOMPARE(saturdays(Archdiocese::Greek), (QStringList{"03-06", "03-13", "03-20", "06-19"}));
+        QCOMPARE(Remembrance::nextSaturdayOfSouls({2027, 6, 20}, Archdiocese::Antiochian), QDate(2028, 2, 19));
+
+        // The days of 2027 on which no memorial service is held, outside the feasts of fixed date.
+        const auto without = [](Archdiocese archdiocese, CalendarStyle style, const QDate &from, const QDate &to) {
+            QStringList days;
+            for (QDate day = from; day <= to; day = day.addDays(1)) {
+                if (!Remembrance::hasMemorialServices(Liturgical::dayInfo(day, style), archdiocese))
+                    days << day.toString("MM-dd");
+            }
+            return days.join(' ');
+        };
+        const CalendarStyle current = CalendarStyle::RevisedJulian;
+        const QDate from(2027, 4, 1), to(2027, 7, 31);
+        QCOMPARE(without(Archdiocese::Antiochian, current, from, to), QStringLiteral("04-25 05-02 05-03 05-04 05-05 05-06 05-07 05-08 05-09 06-10 06-20"));
+        QCOMPARE(without(Archdiocese::Greek, current, from, to),
+                 QStringLiteral("04-24 04-25 04-26 04-27 04-28 04-29 04-30 05-01 05-02 05-03 05-04 05-05 05-06 05-07 05-08 05-09 06-10 06-20"));
+        QCOMPARE(without(Archdiocese::Antiochian, current, {2027, 8, 1}, {2028, 1, 31}), QStringLiteral("08-06 08-15 09-08 09-14 11-21 12-25 01-01 01-06"));
+        QCOMPARE(without(Archdiocese::Antiochian, CalendarStyle::OldCalendar, {2027, 1, 1}, {2027, 1, 31}), QStringLiteral("01-07 01-14 01-19"));
+    }
+
+    void aNameSuggestsItsDays() {
+        const Speaking english;
+        const auto days = [](const QString &name) {
+            QStringList days;
+            for (const Remembrance::Suggestion &suggestion : Remembrance::nameDays(name))
+                days << suggestion.day.text() + ' ' + suggestion.whose;
+            return days;
+        };
+        QCOMPARE(days("Nicholas").value(0), QStringLiteral("12-06 Nicholas the Wonderworker, Archbishop of Myra"));
+        QCOMPARE(days("George").value(0), QStringLiteral("04-23 George the Great Martyr and Triumphant"));
+        QCOMPARE(days("Theodore").value(0), QStringLiteral("First Saturday of Lent St. Theodore the Tyro and the Miracle of the Kollyva"));
+        // Titles and what isn't a name are passed over, and so are accents and small letters.
+        QCOMPARE(days("Fr. Nicholas"), days("Nicholas"));
+        QCOMPARE(days("nicholás"), days("Nicholas"));
+        QCOMPARE(days("Nicholas (Dad)"), days("Nicholas"));
+        // However it is spelled, as long as it sounds the same.
+        QCOMPARE(days("Nikollas"), days("Nicholas"));
+        QCOMPARE(days("Atanasios"), days("Athanasios"));
+        // Two that sound alike and aren't the same name.
+        QCOMPARE(days("Joan").value(0), QStringLiteral("06-27 Joanna the Myrrhbearer"));
+        QCOMPARE(days("Ioan").value(0).left(5), QStringLiteral("01-07"));
+        QCOMPARE(days("Nicky").value(0).left(5), QStringLiteral("12-06"));
+        QCOMPARE(days("Niki").value(0).left(5), QStringLiteral("04-16"));
+        // The usual day isn't always the first of the year.
+        QCOMPARE(days("Makarios").value(0), QStringLiteral("01-19 Macarius the Great of Egypt"));
+        // One the table doesn't have is looked for in the calendar, by its sound.
+        QCOMPARE(days("Athenodoros").value(0), QStringLiteral("11-07 Martyr Athenodorus"));
+        QVERIFY(!days("Georgia").join('\n').contains("Nina"));
+        QCOMPARE(days("Nicandrus").value(0), QStringLiteral("01-29 Ignatius and Nicandrus of Sinai"));
+        QVERIFY(days("Titus").contains("05-15 Placing of the Honorable Head of the Apostle Titus"));
+        QVERIFY(days("Philemon").contains("02-19 The Holy Apostles of the Seventy Philemon, Apphia, Archippus, and Onesimus"));
+        QCOMPARE(days("John").mid(0, 3), (QStringList{"01-07 Synaxis of John the Holy Glorious Prophet, Baptist, & Forerunner",
+                                                      "06-24 Nativity of the Forerunner John the Baptist",
+                                                      "05-08 Synaxis of the Holy Powder (or manna) which emitted from the tomb of Saint John the Theologian"}));
+        // Of two on one day, the one who is called just so.
+        QCOMPARE(days("Anna").value(0), QStringLiteral("12-09 The Conception by St. Anna of the Most Holy Theotokos"));
+        QCOMPARE(days("Hannah").value(0), QStringLiteral("12-09 Hannah the Righteous, mother of Samuel the Prophet"));
+        // The first name comes first.
+        QCOMPARE(days("Luke George").value(0).left(5), QStringLiteral("10-18"));
+        QVERIFY(days("Luke George").join('\n').contains("04-23"));
+        for (const char *name : {"John", "Theodore", "Mary Catherine Anna"}) {
+            const QStringList found = days(name);
+            QVERIFY2(found.size() <= 6 && QSet<QString>(found.cbegin(), found.cend()).size() == found.size(), name);
+        }
+        // Neither what they were called besides, as St. Theodore was the Tyro.
+        for (const char *name : {"", "Zebulon", "Bishop", "Our soldiers", "All the sick", "The new King and Queen", "A. B.", "Tyro"})
+            QCOMPARE(days(name), QStringList());
+    }
+
+    // The table is checked against the calendars by tools/check-name-days.py. Here, that
+    // the app understands it: every name finds its own row, whichever sounds the same.
+    void everyNameInTheTableFindsItsDays() {
+        const Speaking english;
+        QFile file(QStringLiteral(":/data/name-days.txt"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        int names = 0;
+        for (const QString &line : QString::fromUtf8(file.readAll()).split('\n', Qt::SkipEmptyParts)) {
+            if (line.startsWith('#'))
+                continue;
+            const QStringList days = line.section(": ", 0, 0).split(", ");
+            for (const QString &day : days)
+                QCOMPARE(NameDay::fromText(day).text(), day);
+            for (const QString &name : line.section(": ", 1).split(", ")) {
+                const QList<Remembrance::Suggestion> found = Remembrance::nameDays(name);
+                QVERIFY2(!found.isEmpty() && found.first().day.text() == days.first(), qPrintable(name));
+                // The others of that name follow in the order of the year.
+                QStringList others;
+                for (const Remembrance::Suggestion &suggestion : found) {
+                    if (!days.contains(suggestion.day.text()))
+                        others << suggestion.day.text();
+                }
+                QVERIFY2(std::is_sorted(others.cbegin(), others.cend()), qPrintable(name));
+                ++names;
+            }
+        }
+        QCOMPARE(names, 1436);
+    }
+
+    void aDayIsFoundByWhatIsTyped() {
+        const Speaking english;
+        const auto found = [](const QString &typed, const QString &name) {
+            QStringList days;
+            for (const Remembrance::Suggestion &suggestion : Remembrance::matching(typed, name))
+                days << suggestion.day.text() + ' ' + suggestion.whose;
+            return days;
+        };
+        // A date, and whose it is: a saint of that name, the feast, or the day's first.
+        QCOMPARE(found("Dec 6", "Nick"), QStringList{"12-06 Nicholas the Wonderworker, Archbishop of Myra"});
+        QCOMPARE(found("June 27", "Lukas"), QStringList{"06-27 Luke the Hermit"});
+        QCOMPARE(found("1/6", "Bob"), QStringList{"01-06 Theophany of the Lord \u00b7 Theophan the Recluse"});
+        // The calendar has no St. Basilissa on her day: it goes by her name, not by
+        // another's who is remembered then.
+        QVERIFY(found("basi", "Bob").contains("01-08 Basilissa"));
+        QCOMPARE(NameDay(1, 8).whose("Basilissa"), QString());
+        QCOMPARE(NameDay(1, 8).whose("Bob"), QStringLiteral("George of Hozeva"));
+        QCOMPARE(found("12 December", "Bob"), QStringList{"12-12 Spyridon the Wonderworker of Trymithous"});
+        QCOMPARE(found("February 30", "Bob"), QStringList());
+        // The beginning of a saint's name, by any of its spellings, the usual day first.
+        QCOMPARE(found("nich", "Bob").value(0), QStringLiteral("12-06 Nicholas the Wonderworker, Archbishop of Myra"));
+        QCOMPARE(found("klau", "Bob").value(0), QStringLiteral("12-06 Nicholas the Wonderworker, Archbishop of Myra"));
+        QCOMPARE(found("Makar", "Bob").value(0).left(5), QStringLiteral("01-19"));
+        QCOMPARE(found("nicholas planas", "Bob"), QStringList{"03-02 Our Holy Father Nicholas Planas"});
+        QCOMPARE(found("raphael brook", "Bob"),
+                 (QStringList{"First Saturday of November St. Raphael of Brooklyn", "02-27 Raphael of Brooklyn"}));
+        QCOMPARE(found("teofilac", "Bob"), QStringList{"03-08 Theophylact the Confessor, Bishop of Nicomedia"});
+        QVERIFY(found("alex", "Bob").size() == 6 && !found("alex", "Bob").join(' ').contains("Alexandria"));
+        // Or of the name of a day that moves.
+        QCOMPARE(found("palm", "Bob").value(0), QStringLiteral("Palm Sunday "));
+        QCOMPARE(found("lazar", "Bob").value(0), QStringLiteral("Lazarus Saturday "));
+        QCOMPARE(found("Sunday of the For", "Bob"), QStringList{"Sunday of the Forefathers "});
+        QVERIFY(found("ma", "Bob").size() == 6);
+        for (const char *typed : {"m", "zzz", "nicholas zzz", "12"})
+            QCOMPARE(found(typed, "Nicholas"), QStringList());
+        // Before anything is typed, the days of the name itself. Whoever has no saint of
+        // theirs has the Sunday of all of them.
+        QCOMPARE(found(" ", "Nick").value(0).left(5), QStringLiteral("12-06"));
+        QCOMPARE(found("", "Zebulon"), QStringList{"Sunday of All Saints "});
+        const Speaking danish("da");
+        QCOMPARE(found("palmes", "Bob"), QStringList{"Palm Sunday "});
+        QCOMPARE(found("6. december", "Nick").value(0).left(5), QStringLiteral("12-06"));
+    }
+
+    void aDateIsReadAsItIsTyped_data() {
+        QTest::addColumn<QString>("typed");
+        QTest::addColumn<QString>("read");
+        const auto row = [](const char *locale, const char *typed, const char *read) {
+            QTest::newRow(qPrintable(QString::fromUtf8(locale) + ' ' + QString::fromUtf8(typed))) << QString::fromUtf8(typed) << QString(read);
+        };
+        row("en_US", "November 14, 2026", "2026-11-14");
+        row("en_US", "14 nov 2026", "2026-11-14");
+        row("en_US", "Saturday, November 14th, 2026", "2026-11-14");
+        row("en_US", "the 14th of November", "0-11-14");
+        row("en_US", "11/14/2026", "2026-11-14");
+        row("en_US", "11/14/26", "26-11-14");
+        row("en_US", "14/11/2026", "2026-11-14");
+        row("en_US", "2026-11-14", "2026-11-14");
+        row("en_US", "Dec 6", "0-12-6");
+        row("en_US", "dec. 6", "0-12-6");
+        row("en_US", "6dec", "0-12-6");
+        row("en_US", "12/6", "0-12-6");
+        row("en_US", "Feb 29", "0-2-29");
+        row("en_US", "1987 Feb 3", "1987-2-3");
+        row("en_US", "3/2/00", "0-3-2");
+        // Not a date, or not all of one.
+        for (const char *typed : {"", "Dec", "6", "2026", "December 2026", "Nov 31", "Feb 29 2026", "13/13", "0/5", "ju 3", "Nicholas", "March 5 grandmother",
+                                  "1 2 3 4", "Dec Nov 6", "Dec 6 7 8", "99999999999 Dec", "Nov 14, 20266", "Nov 14, 126", "11/14/126", "no 6", "6weeks Dec"})
+            row("en_US", typed, "");
+        row("da_DK", "14. november 2026", "2026-11-14");
+        row("da_DK", "den 6. december", "0-12-6");
+        row("da_DK", "6/12", "0-12-6");
+        row("da_DK", "14.11.26", "26-11-14");
+        row("da_DK", "2026-11-14", "2026-11-14");
+        row("da_DK", "October 6", "0-10-6");
+        row("ja_JP", "2026年11月14日", "2026-11-14");
+        row("ja_JP", "11/14", "0-11-14");
+        row("ja_JP", "26/11/14", "26-11-14");
+        row("ja_JP", "11/14/2026", "2026-11-14");
+        row("da_DK", "Saturday, November 14, 2026", "2026-11-14");
+        row("fr_FR", "6 juin", "0-6-6");
+        row("fr_FR", "6 jui", ""); // June or July
+        row("ru_RU", "14 ноября 2026 г.", "2026-11-14");
+        row("ru_RU", "14 ноябрь", "0-11-14");
+        row("fa_IR", "۲۰۲۶/۱۱/۱۴", "2026-11-14");
+    }
+    void aDateIsReadAsItIsTyped() {
+        QFETCH(QString, typed);
+        const LanguageKept kept;
+        QLocale::setDefault(QLocale(QString::fromLatin1(QTest::currentDataTag()).left(5)));
+        const auto date = Dates::read(typed);
+        QTEST(date ? QStringLiteral("%1-%2-%3").arg(date->year.value_or(0)).arg(date->month).arg(date->day) : QString(), "read");
+    }
+
+    // Whatever language Omarchy speaks, what the app writes in a field it can read again.
+    void onlyAccentsAreLeftOutWhenWordsAreCompared() {
+        QCOMPARE(Folding::plain(QStringLiteral("Theotókos  ἅγιος")), Folding::plain(QStringLiteral("THEOTOKOS ΑΓΙΟΣ")));
+        // Hebrew and Arabic are read without their points.
+        QCOMPARE(Folding::plain(QStringLiteral("שָׁלוֹם")), Folding::plain(QStringLiteral("שלום")));
+        QCOMPARE(Folding::plain(QStringLiteral("سَلَام")), Folding::plain(QStringLiteral("سلام")));
+        // A vowel in Hindi, Bengali or Thai is a mark on its letter too.
+        QVERIFY(Folding::plain(QStringLiteral("जून")) != Folding::plain(QStringLiteral("जन")));
+        QVERIFY(Folding::plain(QStringLiteral("কুল")) != Folding::plain(QStringLiteral("কল")));
+        QVERIFY(Folding::plain(QStringLiteral("กิน")) != Folding::plain(QStringLiteral("กน")));
+    }
+
+    void everyLanguageReadsTheDatesItWrites() {
+        const LanguageKept kept;
+        QStringList languages;
+        for (const char *name : {"en_US", "da_DK", "ar_AE", "fi_FI", "fr_FR", "el_GR", "hu_HU", "hi_IN", "is_IS", "ja_JP", "ko_KR", "es_MX", "fil_PH",
+                                 "pt_PT", "sv_SE", "tr_TR", "vi_VN", "ur_PK", "bn_BD", "ca_AD", "si_LK", "ta_LK", "th_TH", "uz_UZ", "it_IT", "zh_CN",
+                                 "pl_PL", "lt_LT", "ga_IE", "nl_NL", "nb_NO", "ru_RU", "id_ID", "de_DE", "sw_TZ", "fa_IR", "ms_MY", "uk_UA", "ro_RO",
+                                 "cs_CZ", "sr_RS", "he_IL", "bg_BG", "sk_SK", "hr_HR", "sl_SI", "zh_TW", "et_EE", "lv_LV", "pt_BR"}) {
+            QLocale::setDefault(QLocale(QString::fromLatin1(name)));
+            QStringList misread;
+            for (QDate day(2028, 1, 1); day.year() == 2028; day = day.addDays(3)) {
+                const auto short_ = Dates::read(Dates::dayAndMonth(day));
+                if (!short_ || short_->month != day.month() || short_->day != day.day() || short_->year)
+                    misread << Dates::dayAndMonth(day);
+                for (const QString &written : {Dates::withoutWeekday(day), Dates::inFull(day)}) {
+                    const auto whole = Dates::read(written);
+                    if (!whole || QDate(whole->year.value_or(0), whole->month, whole->day) != day)
+                        misread << written;
+                }
+            }
+            if (!misread.isEmpty())
+                languages << QString::fromLatin1(name) + ": " + misread.first();
+        }
+        QCOMPARE(languages.join(QStringLiteral("; ")), QString());
+        QLocale::setDefault(QLocale("en_US"));
+        QCOMPARE(Dates::withoutWeekday({2026, 12, 21}), QStringLiteral("December 21, 2026"));
+        QLocale::setDefault(QLocale("da_DK"));
+        QCOMPARE(Dates::withoutWeekday({2026, 12, 21}), QStringLiteral("21. december 2026"));
+    }
+
+    void aDayThatIsPastCanLeaveOutItsYear() {
+        const LanguageKept kept;
+        QLocale::setDefault(QLocale("en_US"));
+        const QDate today(2026, 12, 23);
+        QCOMPARE(Dates::past("November 14", today), QDate(2026, 11, 14));
+        QCOMPARE(Dates::past("December 23", today), today);
+        QCOMPARE(Dates::past("December 24", today), QDate(2025, 12, 24));
+        QCOMPARE(Dates::past("Feb 29", today), QDate(2024, 2, 29));
+        QCOMPARE(Dates::past("3/2/87", today), QDate(1987, 3, 2));
+        QCOMPARE(Dates::past("3/2/26", today), QDate(2026, 3, 2));
+        QCOMPARE(Dates::past("12/24/26", today), QDate(1926, 12, 24));
+        QCOMPARE(Dates::past("2/29/00", today), QDate(2000, 2, 29));
+        // One that is still to come is told as it was typed.
+        QCOMPARE(Dates::past("December 24, 2026", today), QDate(2026, 12, 24));
+        QCOMPARE(Dates::past("Feb 29, 87", today), QDate());
+        QCOMPARE(Dates::past("grandmother", today), QDate());
+    }
+
+    void everyNameTellsItsDays() {
+        const Speaking english;
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/intercessions.md";
+        QVERIFY(write(path, "## For the Living\n- Nicholas \u2014 my brother [name day: 12-06]\n- Anna\n- George [name day: 04-23]\n- Zebulon\n\n"
+                            "## For Those in Need\n- Luke [name day: 10-18]\n\n"
+                            "## For the Departed\n- Maria [reposed: 2026-11-14]\n- Peter\n"));
+        Intercessions names(path, {}, QDate(2026, 12, 22));
+        QSignalSpy changed(&names, &Intercessions::changed);
+        names.load();
+        names.load(); // and nothing is new
+        QCOMPARE(changed.size(), 1);
+        const auto field = [](const QVariantList &list, int index, const char *key) { return list.value(index).toMap().value(key); };
+        QCOMPARE(names.living().size(), 4);
+        QCOMPARE(field(names.living(), 0, "name").toString(), QStringLiteral("Nicholas"));
+        QCOMPARE(field(names.living(), 0, "note").toString(), QStringLiteral("my brother"));
+        QCOMPARE(field(names.living(), 0, "nameDay").toString(), QStringLiteral("December 6"));
+        QCOMPARE(field(names.living(), 0, "whose").toString(), QStringLiteral("Nicholas the Wonderworker, Archbishop of Myra"));
+        QCOMPARE(field(names.living(), 0, "next").toString(), QStringLiteral("Mon, Dec 6"));
+        QVERIFY(!field(names.living(), 0, "suggested").isValid());
+        // St. George waits for Pascha, which is on May 2 in 2027.
+        QCOMPARE(field(names.living(), 2, "nameDay").toString(), QStringLiteral("April 23"));
+        QCOMPARE(field(names.living(), 2, "next").toString(), QStringLiteral("Mon, May 3"));
+        // Without a name day, the usual one is suggested, if the name has any.
+        QCOMPARE(field(names.living(), 1, "nameDay").toString(), QString());
+        QCOMPARE(field(names.living(), 1, "next").toString(), QString());
+        const QVariantMap suggested = field(names.living(), 1, "suggested").toMap();
+        QCOMPARE(suggested.value("day").toString(), QStringLiteral("12-09"));
+        QCOMPARE(suggested.value("words").toString(), QStringLiteral("December 9"));
+        QVERIFY(!field(names.living(), 3, "suggested").isValid());
+        QCOMPARE(field(names.inNeed(), 0, "next").toString(), QStringLiteral("Mon, Oct 18"));
+
+        QCOMPARE(field(names.departed(), 0, "reposed").toString(), QStringLiteral("November 14, 2026"));
+        QCOMPARE(field(names.departed(), 0, "next").toString(), QStringLiteral("40th day \u00b7 Wed, Dec 23"));
+        QVERIFY(!field(names.departed(), 0, "isToday").toBool());
+        QVERIFY(!field(names.departed(), 0, "suggested").isValid());
+        QCOMPARE(field(names.departed(), 1, "reposed").toString(), QString());
+        QCOMPARE(field(names.departed(), 1, "next").toString(), QString());
+        QCOMPARE(names.saturdayOfSouls(), QStringLiteral("Sat, Mar 6"));
+
+        // The next day.
+        changed.clear();
+        names.setToday(QDate(2026, 12, 23));
+        QCOMPARE(changed.size(), 1);
+        QVERIFY(field(names.departed(), 0, "isToday").toBool());
+        QCOMPARE(field(names.departed(), 0, "next").toString(), QStringLiteral("40th day \u00b7 today"));
+        names.setToday(QDate(2027, 12, 6));
+        QVERIFY(field(names.living(), 0, "isToday").toBool());
+        QCOMPARE(field(names.living(), 0, "next").toString(), QStringLiteral("Name day today"));
+
+        // A year that has its own calendar moves the days with it.
+        names.setToday(QDate(2026, 12, 22));
+        changed.clear();
+        names.setPractice(CalendarStyle::OldCalendar, Archdiocese::Greek);
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(field(names.living(), 0, "nameDay").toString(), QStringLiteral("December 6"));
+        QCOMPARE(field(names.living(), 0, "next").toString(), QStringLiteral("Sun, Dec 19"));
+        QCOMPARE(field(names.living(), 1, "suggested").toMap().value("words").toString(), QStringLiteral("December 9 on the Old Calendar"));
+        names.setToday(QDate(2027, 3, 7));
+        QCOMPARE(names.saturdayOfSouls(), QStringLiteral("Sat, Mar 13"));
+        names.setToday(QDate(2027, 3, 13));
+        QCOMPARE(names.saturdayOfSouls(), QStringLiteral("today"));
+        // A day that goes by Pascha is the same on both calendars.
+        names.add("in_need", "Theodore");
+        QCOMPARE(field(names.inNeed(), 1, "suggested").toMap().value("words").toString(), QStringLiteral("First Saturday of Lent"));
+    }
+
+    void theMemorialsToComeSayWhenThereIsNoService() {
+        const Speaking english;
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/intercessions.md";
+        // The fortieth day is the Nativity of Christ.
+        QVERIFY(write(path, "## For the Departed\n- Maria [reposed: 2026-11-16]\n"));
+        Intercessions names(path, {}, QDate(2026, 11, 20));
+        names.load();
+        QStringList coming;
+        for (const QVariant &memorial : names.departed().first().toMap().value("memorials").toList()) {
+            const QVariantMap map = memorial.toMap();
+            coming << map.value("words").toString() + " | " + map.value("date").toString() + (map.value("served").toBool() ? "" : " | no service");
+        }
+        QCOMPARE(coming, (QStringList{"9th day | Tue, Nov 24, 2026", "40th day | Fri, Dec 25, 2026 | no service", "1 year | Tue, Nov 16, 2027"}));
+    }
+
+    // The page holds on to a name by its key, whatever becomes of it in the file, so
+    // that what is being written about it can't go to somebody else.
+    void aNameKeepsItsKey() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/intercessions.md";
+        Intercessions names(path, {}, QDate(2026, 12, 23));
+        const auto becomes = [&](const QByteArray &text) {
+            const bool written = write(path, text);
+            names.load();
+            return written;
+        };
+        // Each name in the file, by the letter given to its key when it was first seen.
+        QList<int> known;
+        const auto letters = [&] {
+            QStringList found;
+            for (const QString list : {"living", "in_need", "departed"}) {
+                for (int i = 0; const int key = keyOf(names, list, i); ++i) {
+                    if (!known.contains(key))
+                        known << key;
+                    found << QChar('a' + int(known.indexOf(key)));
+                }
+                found << "|";
+            }
+            return found.join(QString());
+        };
+        QVERIFY(becomes("## Living\n- Nicholas\n- Anna — my sister\n- Basil\n\n## Departed\n- Maria\n"));
+        QCOMPARE(letters(), QStringLiteral("abc||d|"));
+
+        // Others come and go around it.
+        QVERIFY(becomes("## Living\n- Peter\n- Nicholas\n- Anna — my sister\n- Basil\n\n## Departed\n- Maria\n"));
+        QCOMPARE(letters(), QStringLiteral("eabc||d|"));
+        QVERIFY(becomes("## Living\n- Anna — my sister\n- Peter\n- Basil\n\n## Departed\n- Maria\n"));
+        QCOMPARE(letters(), QStringLiteral("bec||d|"));
+        // Its note or its day is written, or the name itself, by whomever.
+        QVERIFY(becomes("## Living\n- Anna — my little sister\n- Peter [name day: 06-29]\n- Paul\n\n## Departed\n- Maria\n"));
+        QCOMPARE(letters(), QStringLiteral("bec||d|"));
+        names.rename(keyOf(names, "living", 1), "Petros");
+        names.setNote(keyOf(names, "living", 0), "");
+        QCOMPARE(letters(), QStringLiteral("bec||d|"));
+        // It goes to another list.
+        names.move(keyOf(names, "living", 0), "departed");
+        QCOMPARE(letters(), QStringLiteral("ec||db|"));
+        // Two who are written alike are still two.
+        QVERIFY(becomes("## Living\n- Petros [name day: 06-29]\n- Paul\n- Paul\n\n## Departed\n- Maria\n- Anna\n"));
+        QCOMPARE(letters(), QStringLiteral("ecf||db|"));
+        names.rename(keyOf(names, "living", 1), "Paula");
+        QCOMPARE(letters(), QStringLiteral("ecf||db|"));
+        QCOMPARE(names.living().at(1).toMap().value("name").toString(), QStringLiteral("Paula"));
+
+        // Whoever is gone doesn't lend their key to those who come, and nothing
+        // that is still written for them lands on anybody.
+        const int gone = keyOf(names, "living", 1);
+        names.remove(gone);
+        QCOMPARE(letters(), QStringLiteral("ef||db|"));
+        QVERIFY(becomes("## Living\n- Petros [name day: 06-29]\n- Tabitha\n- Lydia\n- Paul\n\n## Departed\n- Maria\n- Anna\n"));
+        QCOMPARE(letters(), QStringLiteral("eghf||db|"));
+        // Of several who come when others go, nobody can say who is whom.
+        QVERIFY(becomes("## Living\n- Petros [name day: 06-29]\n- Silas\n- Titus\n- Jude\n\n## Departed\n- Maria\n- Anna\n"));
+        QCOMPARE(letters(), QStringLiteral("eijk||db|"));
+        const QByteArray now = read(path);
+        names.setNote(gone, "my friend");
+        names.rename(gone, "Paulina");
+        names.setNameDay(gone, "06-29");
+        names.move(gone, "departed");
+        names.remove(gone);
+        QCOMPARE(names.setRepose(gone, "nov 14"), QString());
+        QCOMPARE(read(path), now);
+
+        // Two of one name are told apart by what is written of each.
+        QVERIFY(becomes("## Living\n- Paul \u2014 a friend\n- Paul \u2014 my son\n"));
+        const int first = keyOf(names, "living", 0), second = keyOf(names, "living", 1);
+        QVERIFY(first != 0 && second != 0 && first != second);
+        QVERIFY(becomes("## Living\n- Paul \u2014 my son\n- Paul \u2014 a friend\n"));
+        QCOMPARE(keyOf(names, "living", 0), second);
+        QCOMPARE(keyOf(names, "living", 1), first);
+    }
+
+    void aDayIsGivenToAName() {
+        const Speaking english;
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/intercessions.md";
+        QVERIFY(write(path, "Prayed on Fridays.\n\n## The living\n* Nicholas  - my brother\n\n## Reposed\n- Maria\n"));
+        Intercessions names(path, {}, QDate(2026, 12, 22));
+        names.load();
+        QSignalSpy changed(&names, &Intercessions::changed);
+        names.setNameDay(keyOf(names, "living", 0), "12-06");
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(names.living().first().toMap().value("nameDay").toString(), QStringLiteral("December 6"));
+        QCOMPARE(names.setRepose(keyOf(names, "departed", 0), "nov 14"), QString());
+        QCOMPARE(names.departed().first().toMap().value("reposed").toString(), QStringLiteral("November 14, 2026"));
+        QCOMPARE(read(path), QByteArray("Prayed on Fridays.\n\n## The living\n* Nicholas  - my brother [name day: 12-06]\n\n"
+                                        "## Reposed\n- Maria [reposed: 2026-11-14]\n"));
+
+        // What isn't a day, or is still to come, is said and not saved.
+        const QByteArray saved = read(path);
+        QCOMPARE(names.setRepose(keyOf(names, "departed", 0), "in the autumn"), QStringLiteral("Write it as a date, such as February 3, 1987."));
+        QCOMPARE(names.setRepose(keyOf(names, "departed", 0), "December 24, 2026"), QStringLiteral("This day is still to come."));
+        names.setNameDay(keyOf(names, "living", 0), "13-06");
+        QCOMPARE(read(path), saved);
+
+        // An empty one takes the day away.
+        QCOMPARE(names.setRepose(keyOf(names, "departed", 0), " "), QString());
+        names.setNameDay(keyOf(names, "living", 0), "");
+        QCOMPARE(read(path), QByteArray("Prayed on Fridays.\n\n## The living\n* Nicholas  - my brother\n\n## Reposed\n- Maria\n"));
+        QCOMPARE(names.setRepose(keyOf(names, "departed", 7), "nov 14"), QString());
+
+        const QVariantList found = names.nameDaysFor("nich", "Bob");
+        QCOMPARE(found.first().toMap(), (QVariantMap{{"day", "12-06"}, {"words", "December 6"}, {"whose", "Nicholas the Wonderworker, Archbishop of Myra"}}));
+    }
+
+    void aNameIsCorrectedAndMoved() {
+        const Speaking english;
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/intercessions.md";
+        QVERIFY(write(path, "## The living\n- Nicholas  the  elder  - my  brother [name day: 12-06]\n- Anna\n\n## Reposed\n- Maria\n"));
+        Intercessions names(path, {}, QDate(2026, 12, 22));
+        names.load();
+        const QByteArray before = read(path);
+        // The same words, whatever the space between them, are no change, and nobody is without a name.
+        names.rename(keyOf(names, "living", 0), " Nicholas the elder");
+        names.setNote(keyOf(names, "living", 0), "my brother ");
+        names.rename(keyOf(names, "living", 0), "  ");
+        names.rename(keyOf(names, "living", 9), "Peter");
+        QCOMPARE(read(path), before);
+        names.rename(keyOf(names, "living", 1), "Anna  Maria");
+        names.setNote(keyOf(names, "living", 1), "my aunt");
+        QVERIFY(read(path).contains("- Anna Maria \u2014 my aunt\n"));
+        names.setNote(keyOf(names, "living", 1), "");
+        QVERIFY(read(path).contains("- Anna Maria\n"));
+
+        // One who has reposed keeps their name day in the file, and tells where they are now.
+        names.move(keyOf(names, "living", 0), "departed");
+        QCOMPARE(names.living().size(), 1);
+        QVERIFY(read(path).endsWith("## Reposed\n- Maria\n- Nicholas  the  elder  - my  brother [name day: 12-06]\n"));
+        QVERIFY(!names.departed().at(1).toMap().contains("nameDay"));
+        const QByteArray moved = read(path);
+        names.move(keyOf(names, "departed", 0), "departed");
+        names.move(keyOf(names, "departed", 5), "living");
+        names.move(keyOf(names, "departed", 0), "elsewhere");
+        QCOMPARE(names.add("elsewhere", "Sophia"), 0);
+        QCOMPARE(read(path), moved);
+        const int peter = names.add("living", " Peter ", " a  friend");
+        QCOMPARE(peter, keyOf(names, "living", 1));
+        QCOMPARE(names.add("living", " ", "nobody"), 0);
+        QCOMPARE(names.living().at(1).toMap().value("note").toString(), QStringLiteral("a friend"));
+        names.remove(keyOf(names, "living", 0));
+        QCOMPARE(names.living().size(), 1);
+
+        // A change that can't be saved says why.
+        QSignalSpy failed(&names, &Intercessions::failed);
+        QVERIFY(QFile::setPermissions(dir.path(), QFile::ReadOwner | QFile::ExeOwner));
+        const int unsaved = names.add("living", "Sophia");
+        QVERIFY(QFile::setPermissions(dir.path(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QCOMPARE(unsaved, 0);
+        QCOMPARE(names.living().size(), 1);
+        QCOMPARE(failed.size(), 1);
+        failed.clear();
+        QVERIFY(QFile::remove(path));
+        QVERIFY(QDir().mkpath(path));
+        QCOMPARE(names.add("living", "Sophia"), 0);
+        QCOMPARE(failed.size(), 1);
+        QVERIFY(!failed.first().first().toString().isEmpty());
+    }
+
+    void theDaySaysWhoIsRemembered() {
+        const Speaking english;
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/intercessions.md";
+        QVERIFY(write(path, "## For the Living\n- Nicholas [name day: 12-06]\n- Anna [name day: 07-25]\n\n"
+                            "## For Those in Need\n- Klaus [name day: 12-06]\n\n"
+                            "## For the Departed\n- Maria [reposed: 2026-10-28]\n- Peter [reposed: 2023-12-06]\n- John [name day: 12-06]\n"));
+        Intercessions names(path, {}, QDate(2026, 12, 22));
+        names.load();
+        const auto on = [&names](const QDate &date, CalendarStyle style = CalendarStyle::RevisedJulian) {
+            return names.rememberedOn(Liturgical::dayInfo(date, style)).lines;
+        };
+        // Whoever has reposed is remembered by their repose, and no longer by their name day.
+        QCOMPARE(on({2026, 12, 6}), (QStringList{"Name day: Nicholas and Klaus", "Memorial: Maria (40th day) and Peter (3 years)"}));
+        QCOMPARE(on({2027, 7, 25}), QStringList{"Name day: Anna"});
+        QCOMPARE(on({2026, 12, 22}), QStringList());
+        QCOMPARE(on({2023, 12, 6}), QStringList{"Name day: Nicholas and Klaus"});
+        QCOMPARE(on({2027, 3, 6}), QStringList{"Remember the departed by name"});
+        QCOMPARE(on({2027, 3, 13}), QStringList());
+        names.setPractice(CalendarStyle::OldCalendar, Archdiocese::Greek);
+        QCOMPARE(on({2027, 3, 13}, CalendarStyle::OldCalendar), QStringList{"Remember the departed by name"});
+        QCOMPARE(on({2026, 12, 19}, CalendarStyle::OldCalendar), QStringList{"Name day: Nicholas and Klaus"});
+
+        // A memorial on a feast of the Lord is held on another day.
+        names.setPractice(CalendarStyle::RevisedJulian, Archdiocese::Antiochian);
+        names.setRepose(keyOf(names, "departed", 0), "November 16, 2026");
+        const auto feast = names.rememberedOn(Liturgical::dayInfo({2026, 12, 25}));
+        QCOMPARE(feast.lines, QStringList{"Memorial: Maria (40th day)"});
+        QCOMPARE(feast.note, QStringLiteral("No memorial service is held on this day. Ask your priest which day to keep instead."));
+        QCOMPARE(names.rememberedOn(Liturgical::dayInfo({2026, 11, 24})).note, QString());
+        QCOMPARE(names.rememberedOn(Liturgical::dayInfo({2027, 5, 2})).note, QString()); // nobody's memorial
+        for (int i = 0; i < 3; ++i)
+            names.remove(keyOf(names, "departed", 0));
+        QCOMPARE(on({2027, 3, 6}), QStringList());
+    }
+
+    void thePagesOfADayRememberTheNames() {
+        const Speaking english;
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/intercessions.md", "## For the Living\n- Nicholas\n\n## For the Departed\n- Maria [reposed: 2026-11-16]\n"));
+        Backend backend(dir.path(), QDate(2026, 12, 6));
+        QCOMPARE(backend.remembered(), QString());
+        QSignalSpy told(&backend, &Backend::rememberedChanged);
+        QSignalSpy liturgical(&backend, &Backend::liturgicalChanged);
+        QSignalSpy turned(backend.churchDay(), &ChurchDay::turned);
+        QSignalSpy page(backend.churchDay(), &ChurchDay::changed);
+        backend.intercessions()->setNameDay(keyOf(*backend.intercessions(), "living", 0), "12-06");
+        QCOMPARE(told.size(), 1);
+        QCOMPARE(page.size(), 1);
+        QCOMPARE(liturgical.size(), 0); // the fast and the readings stay as they were
+        QCOMPARE(backend.remembered(), QStringLiteral("Name day: Nicholas"));
+        QCOMPARE(backend.churchDay()->page().value("remembered").toStringList(), QStringList{"Name day: Nicholas"});
+        QCOMPARE(backend.churchDay()->page().value("rememberedNote").toString(), QString());
+        // The page has changed, but the reader is still on the same day.
+        QCOMPARE(turned.size(), 0);
+        backend.churchDay()->show("2026-12-25");
+        QCOMPARE(turned.size(), 1);
+        QCOMPARE(backend.churchDay()->page().value("remembered").toStringList(), QStringList{"Memorial: Maria (40th day)"});
+        QVERIFY(!backend.churchDay()->page().value("rememberedNote").toString().isEmpty());
+        backend.previousDay();
+        QCOMPARE(backend.remembered(), QString());
+
+        // At midnight the names and the pages go on to the next day together.
+        backend.churchDay()->showToday();
+        turned.clear();
+        backend.refreshToday(QDate(2026, 12, 7));
+        QCOMPARE(turned.size(), 1);
+        QCOMPARE(backend.intercessions()->living().first().toMap().value("next").toString(), QStringLiteral("Mon, Dec 6"));
+        // A name changed by another hand is changed in the window.
+        QVERIFY(write(dir.path() + "/intercessions.md", "## For the Living\n- Klaus\n"));
+        QTRY_COMPARE(backend.intercessions()->living().first().toMap().value("name").toString(), QStringLiteral("Klaus"));
+    }
+
+    void theGreekArchdioceseHasMoreSaturdaysOfSouls() {
+        const Speaking english;
+        QTemporaryDir dir;
+        Backend backend(dir.path(), QDate(2027, 3, 20));
+        const auto onTheDay = [&backend](const char *iso) {
+            backend.churchDay()->show(QString::fromLatin1(iso));
+            const QVariantMap page = backend.churchDay()->page();
+            return QStringList{page.value("title").toString()} + page.value("others").toStringList();
+        };
+        const QString souls = QStringLiteral("Saturday of Souls"), theodore = QStringLiteral("St. Theodore the Tyro and the Miracle of the Kollyva");
+        QCOMPARE(onTheDay("2027-03-06").count(souls), 1);
+        QVERIFY(!onTheDay("2027-03-13").contains(souls));
+        QVERIFY(!onTheDay("2027-03-20").contains(souls));
+        QVERIFY(!backend.liturgicalSummary().contains(souls));
+        QCOMPARE(backend.intercessions()->saturdayOfSouls(), QStringLiteral("Sat, Jun 19"));
+        backend.setArchdiocese("greek");
+        QCOMPARE(backend.intercessions()->saturdayOfSouls(), QStringLiteral("today"));
+        QCOMPARE(onTheDay("2027-03-06").count(souls), 1);
+        QCOMPARE(onTheDay("2027-03-13").first(), souls);
+        QCOMPARE(onTheDay("2027-03-20").first(2), (QStringList{theodore, souls}));
+        QVERIFY(backend.liturgicalSummary().contains(souls));
     }
 
     void customPromptsOverrideAndResetCleanly() {
@@ -3026,7 +3947,7 @@ private slots:
         QVERIFY(notice->isVisible());
         app.backend.dismissNotice();
         QVERIFY(!notice->isVisible());
-        app.backend.addCommemoration(QStringLiteral("living"), QStringLiteral("Anna"));
+        app.backend.intercessions()->add(QStringLiteral("living"), QStringLiteral("Anna"));
         QVERIFY(notice->isVisible());
         app.backend.dismissNotice();
 
@@ -3321,12 +4242,12 @@ private slots:
         QVERIFY(browser.pages.isEmpty());
 
         // The settings list every source, tall enough here to see them all.
-        app.window->resize(1140, 5600);
+        app.window->resize(1140, 5900);
         app.press(Qt::Key_Comma, Qt::ControlModifier);
         QVERIFY(!app.find("sourcesList"));
         auto *toggle = app.find("sourcesToggle");
         QVERIFY(toggle);
-        QTRY_COMPARE(app.window->contentItem()->height(), 5600.0);
+        QTRY_COMPARE(app.window->contentItem()->height(), 5900.0);
         app.click(toggle);
         QTRY_VERIFY(app.find("sourcesList"));
         app.picture("sources");
@@ -3354,7 +4275,7 @@ private slots:
             }
         };
         gather(app.find("sourcesList"));
-        QCOMPARE(rows.size(), known + 8);
+        QCOMPARE(rows.size(), known + 12);
         for (QQuickItem *row : std::as_const(rows)) {
             app.click(item(row, "words"));
             QVERIFY2(browser.pages.size() == 1 && browser.pages.first().scheme() == "https", qPrintable(row->objectName()));
@@ -3940,6 +4861,623 @@ private slots:
         QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
     }
 
+    // Whatever is typed about a name is kept, however the field is left.
+    void aNameIsOpenedAndWrittenOn() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/intercessions.md";
+        QVERIFY(write(path, "## For the Living\n- Nicholas\n- Anna — my sister\n\n## For the Departed\n- Maria\n"));
+        TestWindow app(dir.path(), QDate(2026, 12, 23));
+        QVERIFY(app.isReady());
+        const OpenNames names(app);
+        const auto saved = [&] { return QString::fromUtf8(read(path)); };
+        app.press(Qt::Key_P, Qt::ControlModifier);
+        QTRY_VERIFY(names.row("departed", 0));
+        QCOMPARE(names.open(), QStringList());
+
+        // A click opens it, ready to be written on, and Enter closes it.
+        app.click(names.in("living", 0, "commemorationTitle"));
+        QCOMPARE(names.open(), QStringList{"living 0"});
+        QVERIFY(names.in("living", 0, "commemorationName")->hasActiveFocus());
+        names.writeInstead("Nikolai");
+        app.press(Qt::Key_Return);
+        QCOMPARE(names.open(), QStringList());
+        QVERIFY2(saved().contains("- Nikolai\n"), qPrintable(saved()));
+
+        // Going on to another name keeps what was written about the first.
+        app.click(names.in("living", 0, "commemorationTitle"));
+        app.click(names.in("living", 0, "commemorationNote"));
+        app.type("my brother");
+        app.click(names.in("living", 1, "commemorationTitle"));
+        QCOMPARE(names.open(), QStringList{"living 1"});
+        QVERIFY2(saved().contains("- Nikolai — my brother\n"), qPrintable(saved()));
+
+        // Escape closes the name and keeps it too, then leaves the page.
+        app.click(names.in("living", 1, "commemorationNote"));
+        names.writeInstead("my sister, in Boston");
+        app.press(Qt::Key_Escape);
+        QCOMPARE(names.open(), QStringList());
+        QCOMPARE(app.window->property("activeView").toString(), QString("intercessions"));
+        QVERIFY2(saved().contains("- Anna — my sister, in Boston\n"), qPrintable(saved()));
+        app.press(Qt::Key_Escape);
+        QCOMPARE(app.window->property("activeView").toString(), QString("journal"));
+
+        // So does going to another page.
+        app.press(Qt::Key_P, Qt::ControlModifier);
+        QTRY_VERIFY(names.row("living", 1));
+        app.click(names.in("living", 1, "commemorationTitle"));
+        app.click(names.in("living", 1, "commemorationNote"));
+        names.writeInstead("");
+        app.press(Qt::Key_G, Qt::ControlModifier);
+        QVERIFY2(saved().contains("- Anna\n"), qPrintable(saved()));
+        app.press(Qt::Key_P, Qt::ControlModifier);
+        QTRY_VERIFY(names.row("living", 1));
+        QCOMPARE(names.open(), QStringList());
+
+        // A name can't be emptied away: that is what Remove is for.
+        app.click(names.in("living", 1, "commemorationTitle"));
+        names.writeInstead("");
+        app.press(Qt::Key_Return);
+        QCOMPARE(names.in("living", 1, "commemorationTitle")->property("text").toString(), QString("Anna"));
+        app.click(names.in("living", 1, "commemorationTitle"));
+        names.writeInstead("");
+        app.press(Qt::Key_Tab);
+        QCOMPARE(names.text("living", 1, "commemorationName"), QString("Anna"));
+        // The note is shown as it is saved, and can be taken away. Enter closes the
+        // name from there too.
+        for (const char *typed : {"  my   sister ", "my sister  "}) {
+            names.writeInstead(typed);
+            app.press(Qt::Key_Tab);
+            QCOMPARE(names.text("living", 1, "commemorationNote"), QString("my sister"));
+            app.press(Qt::Key_Backtab, Qt::ShiftModifier);
+        }
+        names.writeInstead("");
+        app.press(Qt::Key_Return);
+        QCOMPARE(names.open(), QStringList());
+        QVERIFY2(saved().contains("- Anna\n"), qPrintable(saved()));
+        app.click(names.in("living", 1, "commemorationTitle"));
+        app.click(names.in("living", 1, "commemorationRemove"));
+        QVERIFY2(!saved().contains("Anna"), qPrintable(saved()));
+        QTRY_VERIFY(!names.row("living", 1));
+        QCOMPARE(names.open(), QStringList());
+        app.press(Qt::Key_Escape);
+        QCOMPARE(app.window->property("activeView").toString(), QString("journal"));
+        app.press(Qt::Key_P, Qt::ControlModifier);
+
+        // What is being written goes with a name that is moved.
+        app.click(names.in("living", 0, "commemorationTitle"));
+        app.click(names.in("living", 0, "commemorationNote"));
+        app.type(", in Aarhus");
+        app.click(names.in("living", 0, "commemorationMove_in_need"));
+        QTRY_VERIFY(names.row("in_need", 0));
+        QVERIFY2(saved().contains("- Nikolai \u2014 my brother, in Aarhus\n"), qPrintable(saved()));
+        QVERIFY(!names.row("living", 0));
+        QCOMPARE(names.open(), QStringList());
+
+        // And closing the window.
+        app.click(names.in("in_need", 0, "commemorationTitle"));
+        names.writeInstead("Klaus");
+        app.press(Qt::Key_Q, Qt::ControlModifier);
+        QVERIFY2(saved().contains("- Klaus — my brother, in Aarhus\n"), qPrintable(saved()));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    void aNameDayIsTakenOrLookedFor() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/intercessions.md";
+        QVERIFY(write(path, "## For the Living\n- Anna\n- Zebulon\n- Nicholas [name day: 12-06]\n"));
+        TestWindow app(dir.path(), QDate(2026, 12, 23));
+        QVERIFY(app.isReady());
+        const OpenNames names(app);
+        const auto saved = [&] { return QString::fromUtf8(read(path)); };
+        const auto next = [&](int index) { return names.in("living", index, "commemorationNext")->property("text").toString(); };
+        app.press(Qt::Key_P, Qt::ControlModifier);
+        QTRY_VERIFY(names.row("living", 2));
+
+        // The page asks nothing until a name is pointed at. Then the usual day of
+        // that name is a click away.
+        auto *asks = names.in("living", 0, "commemorationAsks");
+        QVERIFY(!asks->isVisible());
+        QCOMPARE(next(2), QString("Mon, Dec 6"));
+        names.hover(names.in("living", 0, "commemorationTitle"));
+        QTRY_VERIFY(asks->isVisible());
+        QCOMPARE(asks->property("text").toString(), QString("Name day December 9?"));
+        QCOMPARE(QQmlProperty::read(asks, "ToolTip.text", QQmlEngine::contextForObject(asks)).toString(), QString("The Conception by St. Anna of the Most Holy Theotokos"));
+        app.click(asks);
+        QCOMPARE(names.open(), QStringList());
+        QVERIFY2(saved().contains("- Anna [name day: 12-09]\n"), qPrintable(saved()));
+        QTRY_COMPARE(next(0), QString("Thu, Dec 9"));
+        QVERIFY(!asks->isVisible());
+
+        // A name without a usual day opens to be asked, and is looked for by any
+        // saint. Enter takes the first that is found, and says whose day it is.
+        names.hover(names.in("living", 1, "commemorationTitle"));
+        asks = names.in("living", 1, "commemorationAsks");
+        QTRY_VERIFY(asks->isVisible());
+        QCOMPARE(asks->property("text").toString(), QString("Name day?"));
+        app.click(asks);
+        QCOMPARE(names.open(), QStringList{"living 1"});
+        auto *day = names.in("living", 1, "commemorationDay");
+        QVERIFY(day->hasActiveFocus());
+        auto *nothing = names.in("living", 1, "commemorationNoMatch");
+        QVERIFY(!nothing->isVisible());
+        app.type("zzz");
+        QTRY_VERIFY(nothing->isVisible());
+        app.picture("name-day-unknown");
+        // What isn't found is neither saved nor swept away.
+        app.press(Qt::Key_Return);
+        QCOMPARE(day->property("text").toString(), QString("zzz"));
+        QCOMPARE(names.open(), QStringList{"living 1"});
+        QVERIFY2(saved().contains("- Zebulon\n"), qPrintable(saved()));
+        app.click(names.in("living", 2, "commemorationTitle"));
+        QCOMPARE(names.open(), QStringList{"living 1"});
+        QVERIFY(day->hasActiveFocus());
+        // Somebody else can be written down meanwhile.
+        app.click(app.find("intercessionName_in_need"));
+        app.type("Tabitha");
+        app.press(Qt::Key_Return);
+        QTRY_VERIFY(names.row("in_need", 0));
+        QCOMPARE(names.open(), QStringList{"living 1"});
+        QCOMPARE(day->property("text").toString(), QString("zzz"));
+        app.click(day);
+        names.writeInstead("basil");
+        QTRY_VERIFY(names.in("living", 1, "nameDay_1"));
+        QVERIFY(!nothing->isVisible());
+        // The one that Enter takes stands out.
+        QCOMPARE(item(names.in("living", 1, "nameDay_0"), "words")->property("color").value<QColor>(), app.theme.accent());
+        QVERIFY(item(names.in("living", 1, "nameDay_1"), "words")->property("color").value<QColor>() != app.theme.accent());
+        app.picture("name-day-found");
+        app.press(Qt::Key_Return);
+        QVERIFY2(saved().contains("- Zebulon [name day: 01-01]\n"), qPrintable(saved()));
+        QCOMPARE(names.open(), QStringList{"living 1"});
+        QCOMPARE(day->property("text").toString(), QString("January 1"));
+        auto *whose = names.in("living", 1, "commemorationWhose");
+        QVERIFY(whose->isVisible());
+        QCOMPARE(whose->property("text").toString(), QString("Circumcision of the Lord \u00b7 Basil the Great, Archbishop of Caesarea in Cappadocia"));
+        app.picture("name-day-taken");
+        // The same day in other words is shown as it was. While something else is
+        // typed, it doesn't stand under it whose day this one is.
+        names.writeInstead("jan 1");
+        QVERIFY(!whose->isVisible());
+        app.press(Qt::Key_Return);
+        QCOMPARE(day->property("text").toString(), QString("January 1"));
+        QVERIFY(whose->isVisible());
+        app.press(Qt::Key_Return);
+        QCOMPARE(names.open(), QStringList());
+        QCOMPARE(next(1), QString("Fri, Jan 1"));
+
+        // A date is as good, and a click on what is found.
+        app.click(names.in("living", 1, "commemorationTitle"));
+        app.click(day = names.in("living", 1, "commemorationDay"));
+        names.writeInstead("dec 4");
+        app.click(names.in("living", 1, "commemorationDone"));
+        QCOMPARE(names.open(), QStringList());
+        QVERIFY(!names.hasKeyboard("living", 1, "nameResting"));
+        QVERIFY2(saved().contains("- Zebulon [name day: 12-04]\n"), qPrintable(saved()));
+        app.click(names.in("living", 1, "commemorationTitle"));
+        app.click(day = names.in("living", 1, "commemorationDay"));
+        names.writeInstead("nich");
+        QTRY_VERIFY(names.in("living", 1, "nameDay_1"));
+        const QString second = names.in("living", 1, "nameDay_1")->property("modelData").toMap().value("day").toString();
+        app.click(names.in("living", 1, "nameDay_1"));
+        QVERIFY2(saved().contains("- Zebulon [name day: " + second + "]\n"), qPrintable(saved()));
+        // Then there is nothing more to choose, also when it is the day that was
+        // there already.
+        const QString chosen = day->property("text").toString();
+        QVERIFY(!chosen.contains("nich"));
+        QVERIFY(!day->hasActiveFocus());
+        QTRY_VERIFY(!names.in("living", 1, "nameDay_0"));
+        app.click(day);
+        names.writeInstead("nich");
+        QTRY_VERIFY(names.in("living", 1, "nameDay_1"));
+        app.click(names.in("living", 1, "nameDay_1"));
+        QCOMPARE(day->property("text").toString(), chosen);
+        QTRY_VERIFY(!names.in("living", 1, "nameDay_0"));
+
+        // Of several, none is taken for the user: the name stays open to choose.
+        app.click(day = names.in("living", 1, "commemorationDay"));
+        names.writeInstead("nich");
+        app.click(names.in("living", 1, "commemorationDone"));
+        QCOMPARE(names.open(), QStringList{"living 1"});
+        QVERIFY(day->hasActiveFocus());
+        QCOMPARE(day->property("text").toString(), QString("nich"));
+        QTRY_VERIFY(names.in("living", 1, "nameDay_1"));
+        QVERIFY2(saved().contains("- Zebulon [name day: " + second + "]\n"), qPrintable(saved()));
+        // They wait there while something else is written.
+        app.click(names.in("living", 1, "commemorationNote"));
+        QTest::qWait(50);
+        QVERIFY(names.in("living", 1, "nameDay_1"));
+        app.click(day);
+
+        // An empty field takes the day away.
+        names.writeInstead("");
+        app.press(Qt::Key_Return);
+        QVERIFY2(saved().contains("- Zebulon\n"), qPrintable(saved()));
+        app.press(Qt::Key_Return);
+
+        // Whoever has a day is offered the other usual ones of that name.
+        app.backend.intercessions()->rename(keyOf(*app.backend.intercessions(), "living", 1), "John");
+        app.backend.intercessions()->setNameDay(keyOf(*app.backend.intercessions(), "living", 1), "06-24");
+        app.click(names.in("living", 1, "commemorationTitle"));
+        app.click(names.in("living", 1, "commemorationDay"));
+        QTRY_VERIFY(names.in("living", 1, "nameDay_0"));
+        for (int i = 0; names.in("living", 1, QString("nameDay_%1").arg(i)); ++i)
+            QVERIFY(!item(names.in("living", 1, QString("nameDay_%1").arg(i)), "words")->property("text").toString().startsWith("June 24"));
+        // Having the only one, nothing.
+        app.press(Qt::Key_Escape);
+        app.backend.intercessions()->rename(keyOf(*app.backend.intercessions(), "living", 1), "Zebulon");
+        app.backend.intercessions()->setNameDay(keyOf(*app.backend.intercessions(), "living", 1), "Sunday of All Saints");
+        app.click(names.in("living", 1, "commemorationTitle"));
+        app.click(names.in("living", 1, "commemorationDay"));
+        QTest::qWait(50);
+        QVERIFY(!names.in("living", 1, "nameDay_0"));
+        QVERIFY(!names.in("living", 1, "commemorationNoMatch")->isVisible());
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    void theDayOfReposeIsAskedFor() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/intercessions.md";
+        QVERIFY(write(path, "## For the Living\n- Nicholas [name day: 12-06]\n- Maria — grandmother\n\n## For the Departed\n- Peter\n"));
+        TestWindow app(dir.path(), QDate(2026, 12, 23));
+        QVERIFY(app.isReady());
+        const OpenNames names(app);
+        const auto saved = [&] { return QString::fromUtf8(read(path)); };
+        app.press(Qt::Key_P, Qt::ControlModifier);
+        QTRY_VERIFY(names.row("living", 1));
+
+        // Whoever is moved to the departed is asked for the day at once.
+        app.click(names.in("living", 1, "commemorationTitle"));
+        app.click(names.in("living", 1, "commemorationMove_departed"));
+        QTRY_COMPARE(names.open(), QStringList{"departed 1"});
+        QVERIFY2(saved().endsWith("- Peter\n- Maria — grandmother\n"), qPrintable(saved()));
+        QCOMPARE(names.in("departed", 1, "commemorationTitle")->property("text").toString(), QString("Maria"));
+        auto *day = names.in("departed", 1, "commemorationDay");
+        auto *problem = names.in("departed", 1, "commemorationProblem");
+        QVERIFY(day->hasActiveFocus());
+        QVERIFY(!problem->isVisible());
+
+        // A date that can't be read, or is still to come, stays there to be
+        // corrected, and so does the row.
+        app.type("the other day");
+        app.press(Qt::Key_Return);
+        QVERIFY(problem->isVisible());
+        QCOMPARE(problem->property("text").toString(), QString("Write it as a date, such as February 3, 1987."));
+        app.click(names.in("departed", 1, "commemorationDone"));
+        QCOMPARE(names.open(), QStringList{"departed 1"});
+        QCOMPARE(day->property("text").toString(), QString("the other day"));
+        QVERIFY(day->hasActiveFocus());
+        app.picture("repose-unread");
+        names.writeInstead("1 may 2027");
+        QVERIFY(!problem->isVisible());
+        app.press(Qt::Key_Return);
+        QCOMPARE(problem->property("text").toString(), QString("This day is still to come."));
+        QVERIFY2(saved().endsWith("- Maria — grandmother\n"), qPrintable(saved()));
+
+        // Once it is right the memorials to come stand beneath it, and it is said
+        // when no service is held for one.
+        QVERIFY(!names.in("departed", 1, "memorial_0"));
+        names.writeInstead("nov 16");
+        QTest::qWait(50);
+        QVERIFY(!names.in("departed", 1, "nameDay_0"));
+        app.press(Qt::Key_Return);
+        QTRY_VERIFY(names.in("departed", 1, "memorial_1"));
+        const auto memorial = [&](int index, const char *what) {
+            auto *shown = item(names.in("departed", 1, QString("memorial_%1").arg(index)), what);
+            return shown && shown->isVisible() ? shown->property("text").toString() : QString();
+        };
+        QCOMPARE(memorial(0, "memorialWords"), QString("40th day"));
+        QCOMPARE(memorial(0, "memorialDate"), QString("Fri, Dec 25, 2026"));
+        QCOMPARE(memorial(0, "memorialNote"), QString("No memorial service is held on this day. Ask your priest which day to keep instead."));
+        QCOMPARE(memorial(1, "memorialNote"), QString());
+        names.writeInstead("nov 14");
+        app.press(Qt::Key_Return);
+        QVERIFY2(saved().endsWith("- Maria — grandmother [reposed: 2026-11-14]\n"), qPrintable(saved()));
+        QCOMPARE(day->property("text").toString(), QString("November 14, 2026"));
+        QCOMPARE(names.open(), QStringList{"departed 1"});
+        app.picture("repose-saved");
+        app.press(Qt::Key_Return);
+        QCOMPARE(names.open(), QStringList());
+        auto *next = names.in("departed", 1, "commemorationNext");
+        QCOMPARE(next->property("text").toString(), QString("40th day · today"));
+        QCOMPARE(next->property("color").value<QColor>(), app.window->property("goldLeaf").value<QColor>());
+
+        // Escape leaves a date that can't be read, and nothing of it is kept.
+        app.click(names.in("departed", 1, "commemorationTitle"));
+        app.click(names.in("departed", 1, "commemorationDay"));
+        names.writeInstead("soon");
+        app.press(Qt::Key_Escape);
+        QCOMPARE(names.open(), QStringList());
+        app.click(names.in("departed", 1, "commemorationTitle"));
+        QCOMPARE(names.in("departed", 1, "commemorationDay")->property("text").toString(), QString("November 14, 2026"));
+        QVERIFY(!names.in("departed", 1, "commemorationProblem")->isVisible());
+        app.press(Qt::Key_Escape);
+
+        // A day that was written in the file is left as it is until it is touched.
+        QVERIFY(write(path, "## For the Departed\n- Peter [reposed: 2030-01-01]\n"));
+        QTRY_VERIFY(!names.row("departed", 1));
+        app.click(names.in("departed", 0, "commemorationTitle"));
+        app.click(names.in("departed", 0, "commemorationDay"));
+        QCOMPARE(names.text("departed", 0, "commemorationDay"), QString("January 1, 2030"));
+        app.click(names.in("departed", 0, "commemorationDone"));
+        QCOMPARE(names.open(), QStringList());
+        QVERIFY2(saved().contains("- Peter [reposed: 2030-01-01]\n"), qPrintable(saved()));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    void aNameIsAddedAndAsksForItsDay() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/intercessions.md";
+        TestWindow app(dir.path(), QDate(2026, 12, 23));
+        QVERIFY(app.isReady());
+        const OpenNames names(app);
+        const auto saved = [&] { return QString::fromUtf8(read(path)); };
+        app.press(Qt::Key_P, Qt::ControlModifier);
+        auto *name = app.find("intercessionName_living"), *note = app.find("intercessionNote_living");
+        QTRY_VERIFY(name->isVisible());
+        QVERIFY(!app.find("saturdayOfSouls")->isVisible()); // there is nobody to remember on it
+
+        // Enter adds a name, from its note as well, and the next can be typed at once.
+        app.click(name);
+        app.type("Basil");
+        app.press(Qt::Key_Tab);
+        QVERIFY(note->hasActiveFocus());
+        app.type("my godson");
+        app.press(Qt::Key_Return);
+        QVERIFY2(saved().contains("- Basil \u2014 my godson\n"), qPrintable(saved()));
+        QVERIFY(name->hasActiveFocus());
+        QCOMPARE(name->property("text").toString(), QString());
+        QCOMPARE(note->property("text").toString(), QString());
+
+        // The one just added asks for its day without being pointed at.
+        QTRY_COMPARE(names.text("living", 0, "commemorationAsks"), QString("Name day January 1?"));
+        app.type("Anna");
+        app.press(Qt::Key_Return);
+        QTRY_COMPARE(names.text("living", 1, "commemorationAsks"), QString("Name day December 9?"));
+        QCOMPARE(names.text("living", 0, "commemorationAsks"), QString());
+        // It has asked once another name is opened, or the page is left.
+        app.click(names.in("living", 0, "commemorationTitle"));
+        app.press(Qt::Key_Return);
+        QCOMPARE(names.open(), QStringList());
+        QCOMPARE(names.text("living", 1, "commemorationAsks"), QString());
+        app.click(app.find("intercessionName_departed"));
+        app.type("Peter");
+        app.press(Qt::Key_Return);
+        QTRY_COMPARE(names.text("departed", 0, "commemorationAsks"), QString("Date of repose?"));
+        QVERIFY(app.find("saturdayOfSouls")->isVisible());
+        app.press(Qt::Key_G, Qt::ControlModifier);
+        app.press(Qt::Key_P, Qt::ControlModifier);
+        QTRY_VERIFY(names.row("departed", 0) && names.row("departed", 0)->isVisible());
+        QCOMPARE(names.text("departed", 0, "commemorationAsks"), QString());
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    // Its dates and words change with the calendar and the desktop's language while
+    // it is open.
+    void thePageOfNamesFollowsTheSettings() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/intercessions.md", "## For the Living\n- Nicholas [name day: 12-06]\n"));
+        QVERIFY(write(dir.path() + "/language", "en\n"));
+        TestWindow app(dir.path(), QDate(2026, 12, 1));
+        QVERIFY(app.isReady());
+        const OpenNames names(app);
+        app.press(Qt::Key_P, Qt::ControlModifier);
+        QTRY_COMPARE(names.text("living", 0, "commemorationNext"), QString("Sun, Dec 6"));
+        app.backend.setCalendarStyle("julian");
+        QTRY_COMPARE(names.text("living", 0, "commemorationNext"), QString("Sat, Dec 19"));
+        QVERIFY(write(dir.path() + "/language", "da\n"));
+        QTRY_COMPARE(names.text("living", 0, "commemorationNext"), QString("l\u00f8r. den 19. dec."));
+        app.click(names.in("living", 0, "commemorationTitle"));
+        QCOMPARE(names.text("living", 0, "commemorationDayLabel"), QString("Navnedag efter den gamle kalender"));
+        app.backend.setCalendarStyle("revised");
+        QCOMPARE(names.text("living", 0, "commemorationDayLabel"), QString("Navnedag"));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    // In a small window with many names, the one being read or written on is in view.
+    void theNameThatIsOpenIsInView() {
+        QTemporaryDir dir;
+        QByteArray list = "## For the Living\n";
+        for (int i = 0; i < 24; ++i)
+            list += "- Nicholas\n";
+        QVERIFY(write(dir.path() + "/intercessions.md", list));
+        TestWindow app(dir.path(), QDate(2026, 12, 23));
+        QVERIFY(app.isReady());
+        app.window->resize(780, 560);
+        QTRY_COMPARE(app.window->contentItem()->height(), 560.0);
+        const OpenNames names(app);
+        app.press(Qt::Key_P, Qt::ControlModifier);
+        QTRY_VERIFY(names.row("living", 23));
+        auto *sheet = app.find("mainFlick");
+        const auto inView = [&](int index) {
+            const auto *row = names.row("living", index);
+            const qreal top = row->mapToItem(sheet, QPointF()).y();
+            return top >= 0 && top + row->height() <= sheet->height();
+        };
+        QVERIFY(!inView(20));
+        for (int i = 0; i <= 20; ++i)
+            app.press(Qt::Key_Tab);
+        QVERIFY(names.hasKeyboard("living", 20, "nameResting"));
+        QTRY_VERIFY(inView(20));
+        const qreal resting = names.row("living", 20)->height();
+        app.press(Qt::Key_Return);
+        QTRY_VERIFY(names.row("living", 20)->height() > resting * 4);
+        QTRY_VERIFY(inView(20));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    void theNamesAreReachedFromTheKeyboard() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/intercessions.md";
+        QVERIFY(write(path, "## For the Living\n- Nicholas\n- Anna\n- Basil\n"));
+        TestWindow app(dir.path(), QDate(2026, 12, 23));
+        QVERIFY(app.isReady());
+        const OpenNames names(app);
+        app.press(Qt::Key_P, Qt::ControlModifier);
+        QTRY_VERIFY(names.row("living", 2));
+
+        // Tab goes from name to name, and Enter opens the one it is on.
+        app.press(Qt::Key_Tab);
+        QVERIFY(names.in("living", 0, "nameResting")->hasActiveFocus());
+        QVERIFY(names.in("living", 0, "commemorationAsks")->isVisible());
+        app.press(Qt::Key_Tab);
+        QVERIFY(names.in("living", 1, "nameResting")->hasActiveFocus());
+        // A mark in the margin shows where it is.
+        QVERIFY(names.in("living", 1, "nameMark")->isVisible());
+        QVERIFY(!names.in("living", 0, "nameMark")->isVisible());
+        app.press(Qt::Key_Return);
+        QCOMPARE(names.open(), QStringList{"living 1"});
+        QVERIFY(names.in("living", 1, "nameMark")->isVisible());
+
+        // Inside it Tab goes on through the fields and what can be done.
+        for (const char *stop : {"commemorationName", "commemorationNote", "commemorationDay", "commemorationDone",
+                                 "commemorationMove_in_need", "commemorationMove_departed", "commemorationRemove"}) {
+            QVERIFY2(names.in("living", 1, stop)->hasActiveFocus(), stop);
+            QCOMPARE(names.in("living", 1, "commemorationDone")->property("font").value<QFont>().underline(), stop == QByteArray("commemorationDone"));
+            app.press(Qt::Key_Tab);
+        }
+        QVERIFY(names.in("living", 2, "nameResting")->hasActiveFocus());
+        QCOMPARE(names.open(), QStringList{"living 1"});
+
+        // Closed from the keyboard, it keeps its place there.
+        app.press(Qt::Key_Return);
+        QCOMPARE(names.open(), QStringList{"living 2"});
+        app.type("a");
+        app.press(Qt::Key_Return);
+        QCOMPARE(names.open(), QStringList());
+        QVERIFY(names.in("living", 2, "nameResting")->hasActiveFocus());
+        app.press(Qt::Key_Backtab, Qt::ShiftModifier);
+        QVERIFY(names.in("living", 1, "nameResting")->hasActiveFocus());
+        app.press(Qt::Key_Space);
+        app.press(Qt::Key_Escape);
+        QCOMPARE(names.open(), QStringList());
+        QVERIFY(names.in("living", 1, "nameResting")->hasActiveFocus());
+        // Any of the keys that press a button does.
+        for (const Qt::Key key : {Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}) {
+            app.press(key);
+            QCOMPARE(names.open(), QStringList{"living 1"});
+            for (int i = 0; i < 3; ++i)
+                app.press(Qt::Key_Tab);
+            QVERIFY(names.hasKeyboard("living", 1, "commemorationDone"));
+            app.press(key);
+            QCOMPARE(names.open(), QStringList());
+            QVERIFY(names.hasKeyboard("living", 1, "nameResting"));
+        }
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    // It opens with what is said at each name, and ends with those who were forgotten.
+    void thePageOfNamesLeadsToTheServiceBook() {
+        Browser browser;
+        QTemporaryDir dir;
+        TestWindow app(dir.path(), QDate(2026, 12, 23));
+        QVERIFY(app.isReady());
+        app.window->resize(1140, 1100);
+        QTRY_COMPARE(app.window->contentItem()->height(), 1100.0);
+        app.press(Qt::Key_P, Qt::ControlModifier);
+
+        const Intercessions *names = app.backend.intercessions();
+        const auto shows = [&](const char *name, const QString &words) {
+            auto *shown = app.find(name);
+            return shown && shown->isVisible() && !words.isEmpty() && shown->property("text").toString() == words;
+        };
+        QTRY_VERIFY(app.find("namesHeader") && app.find("namesHeader")->isVisible());
+        QCOMPARE(app.find("namesHeader")->property("title").toString(), names->atEachName().text);
+        QVERIFY(shows("atEachNameSource", names->atEachName().reference));
+        QVERIFY(shows("forTheForgotten", names->forTheForgotten().text));
+        QVERIFY(shows("forTheForgottenSource", names->forTheForgotten().reference));
+
+        app.click(item(app.find("atEachNameSource"), "words"));
+        app.click(item(app.find("forTheForgottenSource"), "words"));
+        QCOMPARE(browser.pages, (QList<QUrl>{QUrl(names->atEachName().link), QUrl(names->forTheForgotten().link)}));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    // Another program may write the file, such as one that brings it from another
+    // computer.
+    void aNameBeingWrittenIsLeftAlone() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/intercessions.md";
+        QVERIFY(write(path, "## For the Living\n- Nicholas\n- Anna\n"));
+        TestWindow app(dir.path(), QDate(2026, 12, 23));
+        QVERIFY(app.isReady());
+        const OpenNames names(app);
+        app.press(Qt::Key_P, Qt::ControlModifier);
+        QTRY_VERIFY(names.row("living", 1));
+        app.click(names.in("living", 1, "commemorationTitle"));
+        app.click(names.in("living", 1, "commemorationNote"));
+        app.type("my sis");
+        QVERIFY(write(path, "## For the Living\n- Nicholas — my brother\n- Anna\n- Basil\n"));
+        QTRY_VERIFY(names.row("living", 2));
+        QVERIFY(names.in("living", 1, "commemorationNote")->hasActiveFocus());
+        app.type("ter");
+        app.press(Qt::Key_Return);
+        QCOMPARE(read(path), QByteArray("## For the Living\n- Nicholas — my brother\n- Anna — my sister\n- Basil\n"));
+
+        // The rows stand as the names do in the file, and it goes with its own.
+        const auto shown = [&] {
+            QStringList all;
+            for (int i = 0; names.row("living", i); ++i)
+                all << names.in("living", i, "commemorationTitle")->property("text").toString();
+            return all.join(' ');
+        };
+        app.click(names.in("living", 2, "commemorationTitle"));
+        app.click(names.in("living", 2, "commemorationNote"));
+        app.type("in Athens");
+        QVERIFY(write(path, "## For the Living\n- Zoe\n- Basil\n- Peter\n- Nicholas — my brother\n- Anna — my sister\n"));
+        QTRY_COMPARE(shown(), QString("Zoe Basil Peter Nicholas Anna"));
+        QCOMPARE(names.open(), QStringList{"living 1"});
+        QCOMPARE(names.text("living", 1, "commemorationNote"), QString("in Athens"));
+        app.press(Qt::Key_Return);
+        QVERIFY(read(path).contains("- Zoe\n- Basil — in Athens\n- Peter\n"));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    void theNamesComeUpOnTheirDays() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/intercessions.md",
+                      "## For the Living\n- Nicholas [name day: 12-06]\n\n## For the Departed\n- Maria [reposed: 2026-11-16]\n"));
+        TestWindow app(dir.path(), QDate(2026, 12, 6));
+        QVERIFY(app.isReady());
+        app.window->resize(1000, 640);
+
+        // On the journal's page, in a line that opens the names.
+        auto *line = app.find("rememberedLabel");
+        QVERIFY(line->isVisible());
+        QCOMPARE(line->property("text").toString(), QString("Name day: Nicholas"));
+        app.click(item(line, "words"));
+        QCOMPARE(app.window->property("activeView").toString(), QString("intercessions"));
+        app.press(Qt::Key_Escape);
+        app.backend.previousDay();
+        QVERIFY(!line->isVisible());
+        app.backend.nextDay();
+
+        // And on The Day, which stays where it was read when a name changes.
+        app.press(Qt::Key_G, Qt::ControlModifier);
+        QTRY_VERIFY(app.find("dayRemembered_0"));
+        QCOMPARE(app.find("dayRemembered_0")->property("text").toString(), QString("Name day: Nicholas"));
+        QVERIFY(!app.find("dayRememberedNote")->isVisible());
+        auto *flick = app.find("mainFlick");
+        app.press(Qt::Key_Down);
+        QTRY_VERIFY(flick->property("contentY").toReal() > 0);
+        QTest::qWait(300);
+        const qreal there = flick->property("contentY").toReal();
+        app.backend.intercessions()->rename(keyOf(*app.backend.intercessions(), "living", 0), "Klaus");
+        QTRY_COMPARE(app.find("dayRemembered_0")->property("text").toString(), QString("Name day: Klaus"));
+        QTest::qWait(300);
+        QCOMPARE(flick->property("contentY").toReal(), there);
+        app.backend.churchDay()->show("2026-12-25");
+        QTRY_COMPARE(app.find("dayRemembered_0")->property("text").toString(), QString("Memorial: Maria (40th day)"));
+        QTRY_VERIFY(app.find("dayRememberedNote")->isVisible());
+        app.picture("day-memorial-feast");
+        app.backend.churchDay()->show("2026-12-26");
+        QTRY_VERIFY(!app.find("dayRemembered")->isVisible());
+        app.backend.churchDay()->show("2026-12-25");
+        QTRY_VERIFY(app.find("dayRemembered_0"));
+        app.click(item(app.find("dayRemembered_0"), "words"));
+        QCOMPARE(app.window->property("activeView").toString(), QString("intercessions"));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
     void windowLoadsAnswersKeyboardAndPersistsJournal() {
         QTemporaryDir dir;
         const QDate today(2026, 12, 21);
@@ -4054,9 +5592,9 @@ private slots:
         note->forceActiveFocus();
         app.type("grandfather");
         QTest::keyClick(window, Qt::Key_Return);
-        QCOMPARE(backend.departedList().size(), 1);
-        QCOMPARE(backend.departedList().first().toMap().value("note").toString(), QString("grandfather"));
-        QVERIFY(item(window->contentItem(), "commemoration_departed_0"));
+        QCOMPARE(backend.intercessions()->departed().size(), 1);
+        QCOMPARE(backend.intercessions()->departed().first().toMap().value("note").toString(), QString("grandfather"));
+        QVERIFY(app.find("nameRow_departed_0"));
 
         // Past examinations stay folded until asked for, and fold on leaving.
         QTest::keyClick(window, Qt::Key_K, Qt::ControlModifier);

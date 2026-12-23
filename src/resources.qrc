@@ -26,6 +26,8 @@
         <file alias="HoverWords.qml">HoverWords.qml</file>
         <file alias="PromptSection.qml">PromptSection.qml</file>
         <file alias="IntercessionsView.qml">IntercessionsView.qml</file>
+        <file alias="NameFields.qml">NameFields.qml</file>
+        <file alias="NameRow.qml">NameRow.qml</file>
         <file alias="ConfessionPrepView.qml">ConfessionPrepView.qml</file>
         <file alias="DayView.qml">DayView.qml</file>
         <file alias="BookView.qml">BookView.qml</file>
@@ -46,6 +48,8 @@
         <file alias="fonts/EBGaramond-Italic.ttf">fonts/EBGaramond-Italic.ttf</file>
         <file alias="data/books.json">data/books.json</file>
         <file alias="data/church-year.txt">data/church-year.txt</file>
+        <file alias="data/name-days.txt">data/name-days.txt</file>
+        <file alias="data/prayers.json">data/prayers.json</file>
         <file alias="data/saints.json">data/saints.json</file>
         <file alias="data/sayings.json">data/sayings.json</file>
         <file alias="data/scripture.txt">data/scripture.txt</file>

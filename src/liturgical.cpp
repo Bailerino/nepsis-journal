@@ -1,5 +1,10 @@
 #include "liturgical.h"
 
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+
 namespace {
 
 struct CalendarDate {
@@ -325,6 +330,28 @@ LiturgicalDay dayInfo(const QDate &date, CalendarStyle style) {
             info.feasts.append(sunday.name);
     }
     return info;
+}
+
+QStringList saintsOn(int month, int day) {
+    static const QJsonObject calendar = [] {
+        QFile file(QStringLiteral(":/data/saints.json"));
+        if (!file.open(QIODevice::ReadOnly))
+            qFatal("The calendar of saints is missing from the program");
+        return QJsonDocument::fromJson(file.readAll()).object();
+    }();
+    QStringList names;
+    const QString date = QStringLiteral("%1-%2").arg(month, 2, 10, QLatin1Char('0')).arg(day, 2, 10, QLatin1Char('0'));
+    for (const QJsonValue &name : calendar.value(date).toArray())
+        names << name.toString();
+    return names;
+}
+
+QString feastOn(int month, int day) {
+    for (const FixedFeast &feast : fixedFeasts) {
+        if (feast.month == month && feast.day == day)
+            return QCoreApplication::translate("LiturgicalDay", feast.name);
+    }
+    return {};
 }
 
 } // namespace Liturgical

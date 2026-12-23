@@ -1,12 +1,9 @@
 #include "churchday.h"
 
 #include "dates.h"
+#include "remembrance.h"
 #include "scripture.h"
 
-#include <QFile>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QLocale>
 
 namespace {
@@ -32,10 +29,14 @@ const GospelSunday gospelSundays[] = {
 
 } // namespace
 
-ChurchDay::ChurchDay(const QDate &today, QObject *parent)
+ChurchDay::ChurchDay(const QDate &today, const Intercessions *names, QObject *parent)
     : QObject(parent)
+    , m_names(names)
     , m_today(today)
-    , m_date(today) {}
+    , m_date(today) {
+    if (names)
+        connect(names, &Intercessions::changed, this, &ChurchDay::changed);
+}
 
 void ChurchDay::show(const QString &isoDate) {
     setDate(QDate::fromString(isoDate, Qt::ISODate));
@@ -54,15 +55,18 @@ void ChurchDay::setDate(const QDate &date) {
         return;
     m_date = date;
     emit changed();
+    emit turned();
 }
 
 void ChurchDay::setToday(const QDate &today) {
     if (today == m_today)
         return;
-    if (m_date == m_today)
-        m_date = today;
+    const bool goesOn = m_date == m_today;
     m_today = today;
-    emit changed();
+    if (goesOn)
+        setDate(today);
+    else
+        emit changed();
 }
 
 void ChurchDay::setPractice(CalendarStyle style, Archdiocese archdiocese) {
@@ -77,7 +81,7 @@ QVariantMap ChurchDay::page() const {
     const LiturgicalDay day = Liturgical::dayInfo(m_date, m_style);
     const QList<Reading> readings = ChurchYear::readings(day, m_style, m_archdiocese);
 
-    QStringList names = day.feastNames();
+    QStringList names = feasts(day, m_archdiocese);
     if (names.isEmpty())
         names << sundayName(day, readings, m_archdiocese);
     names += saints(day, m_archdiocese);
@@ -104,6 +108,12 @@ QVariantMap ChurchDay::page() const {
         page.insert(QStringLiteral("fastNote"), note.join(' '));
     }
 
+    if (m_names) {
+        const Intercessions::Remembered remembered = m_names->rememberedOn(day);
+        page.insert(QStringLiteral("remembered"), remembered.lines);
+        page.insert(QStringLiteral("rememberedNote"), remembered.note);
+    }
+
     QVariantList passages;
     for (const Reading &reading : readings) {
         const bool old = reading.kind == Reading::OldTestament;
@@ -125,22 +135,21 @@ QString ChurchDay::readingsInShort(const LiturgicalDay &day, CalendarStyle style
     return references.join(QStringLiteral("  ·  "));
 }
 
+QStringList ChurchDay::feasts(const LiturgicalDay &day, Archdiocese archdiocese) {
+    QStringList names = day.feastNames();
+    const QString souls = QCoreApplication::translate("LiturgicalDay", "Saturday of Souls");
+    if (Remembrance::isSaturdayOfSouls(day, archdiocese) && !names.contains(souls))
+        names << souls;
+    return names;
+}
+
 QStringList ChurchDay::saints(const LiturgicalDay &day, Archdiocese archdiocese) {
-    static const QJsonObject calendar = [] {
-        QFile file(QStringLiteral(":/data/saints.json"));
-        if (!file.open(QIODevice::ReadOnly))
-            qFatal("The calendar of saints is missing from the program");
-        return QJsonDocument::fromJson(file.readAll()).object();
-    }();
     QStringList names;
     // The first bishop consecrated in America, glorified in 2000. His day
     // follows the week and not the date.
     if (archdiocese == Archdiocese::Antiochian && day.month == 11 && day.day <= 7 && day.date.dayOfWeek() == Qt::Saturday)
         names << QStringLiteral("Raphael, Bishop of Brooklyn");
-    const QString date = QStringLiteral("%1-%2").arg(day.month, 2, 10, QLatin1Char('0')).arg(day.day, 2, 10, QLatin1Char('0'));
-    for (const QJsonValue &name : calendar.value(date).toArray())
-        names << name.toString();
-    return names;
+    return names + Liturgical::saintsOn(day.month, day.day);
 }
 
 QString ChurchDay::sundayName(const LiturgicalDay &day, const QList<Reading> &readings, Archdiocese archdiocese) {

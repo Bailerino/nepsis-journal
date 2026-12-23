@@ -4,10 +4,10 @@
 usage: tools/check-texts.py [--cache DIR] [TEXT…]
 
 Opens the page each text names and looks for it there word for word: the sayings,
-by their numbers, and what Evagrius says of the eight thoughts, by their names
-("anger"). Run it when a text changes, with or without the ones to check. It needs
-the internet, and takes several minutes the first time: CCEL asks for ten seconds
-between pages.
+by their numbers, and by their names what Evagrius says of the eight thoughts
+("anger") and the prayers ("each-name"). Run it when a text changes, with or without
+the ones to check. It needs the internet, and takes several minutes the first time:
+CCEL asks for ten seconds between pages.
 
 Two kinds of page are read. CCEL's and Fr. Luke Dysinger's are typed out, so a text
 must stand on them exactly. The Internet Archive's are photographs with a machine's
@@ -337,6 +337,7 @@ def main():
     books = read("books.json")
     texts = read("sayings.json")["sayings"]
     texts += [{"id": thought["key"], **thought} for thought in read("thoughts.json")["thoughts"]]
+    texts += [{"id": name, **prayer} for name, prayer in read("prayers.json").items()]
     if args.texts:
         if unknown := set(args.texts) - {str(t["id"]) for t in texts}:
             parser.error(f"there is no text {min(unknown)}")

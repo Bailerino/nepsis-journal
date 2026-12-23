@@ -280,6 +280,7 @@ ApplicationWindow {
     // decides what happens to it.
     property bool quitting: false
     onClosing: function(close) {
+        putDownPen() // a field saves what is typed in it when it is left
         if (quitting || backend.settle())
             return
         close.accepted = false
@@ -304,7 +305,7 @@ ApplicationWindow {
     Connections {
         target: backend.churchDay
         enabled: win.onTheDay
-        function onChanged() {
+        function onTurned() {
             pageScroll.stop()
             mainFlick.contentY = 0
             pageFade.restart()
@@ -329,7 +330,14 @@ ApplicationWindow {
         sequence: "Escape"
         // The sidebar's search closes first, by its own key.
         enabled: (win.activeView !== "journal" || win.drawerOpen) && !sidebar.typing && win.inFront
-        onActivated: win.drawerOpen ? win.drawerOpen = false : win.openJournalView()
+        onActivated: {
+            if (win.drawerOpen)
+                win.drawerOpen = false
+            else if (intercessionsView.nameOpen)
+                intercessionsView.close()
+            else
+                win.openJournalView()
+        }
     }
     Shortcut { sequence: "Ctrl+B"; onActivated: win.toggleSidebar() }
     Shortcut {
@@ -690,6 +698,7 @@ ApplicationWindow {
                             compact: win.writing
                             onContemplateRequested: iconLightbox.open()
                             onDayRequested: win.showView("day")
+                            onNamesRequested: win.showView("intercessions")
 
                             // Resizing above the visible part would move the
                             // text being read, so scroll by the same amount. The
@@ -819,6 +828,7 @@ ApplicationWindow {
                             objectName: "dayView"
                             winRoot: win
                             onWriteRequested: function(iso) { win.openJournalOn(iso) }
+                            onNamesRequested: win.showView("intercessions")
                         }
                     }
 

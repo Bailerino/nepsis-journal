@@ -145,6 +145,28 @@ ColumnLayout {
                 details: qsTr("Its page for each day, for the names the other lists don't have")
             }
 
+            Group { text: qsTr("The name days and memorials:") }
+            Source {
+                name: "Greek-namedays"
+                link: "https://github.com/alexstyl/Greek-namedays"
+                details: qsTr("The name days kept in Greece, which those suggested are checked against · Unlicense")
+            }
+            Source {
+                name: "grecal"
+                link: "https://github.com/pasiopou/grecal"
+                details: qsTr("Another list of them · MIT License")
+            }
+            Source {
+                name: qsTr("Antiochian Archdiocese · Liturgical Instructions")
+                link: "https://antiochianprodsa.blob.core.windows.net/liturgicalinstructions/Liturgical%20Instructions%20Spring%202026.pdf"
+                details: qsTr("The days on which no memorial service is held")
+            }
+            Source {
+                name: qsTr("Greek Archdiocese · Special Services and Blessings")
+                link: "https://www.goarch.org/-/special-services-and-blessings"
+                details: qsTr("The same, for its own parishes")
+            }
+
             Group { text: qsTr("The icons, from photographs in the public domain:") }
             Repeater {
                 model: {

@@ -3,6 +3,7 @@
 #include "textfile.h"
 
 #include <QFileInfo>
+#include <QRegularExpression>
 
 namespace {
 
@@ -53,7 +54,7 @@ int find(const BulletFile &file, const QString &list, int index, const Commemora
         const auto &bullet = file.bullets()[i];
         if (listUnder(bullet.heading) != list)
             continue;
-        const bool matches = CommemorationEntry::fromText(bullet.text).text() == expected.text();
+        const bool matches = CommemorationEntry::fromText(bullet.text) == expected;
         if (matches && position == index)
             return i;
         if (matches && sameText == -1)
@@ -63,21 +64,83 @@ int find(const BulletFile &file, const QString &list, int index, const Commemora
     return sameText;
 }
 
-} // namespace
-
-QString CommemorationEntry::text() const {
-    const QString cleanName = name.simplified();
-    const QString cleanNote = note.simplified();
-    return cleanNote.isEmpty() ? cleanName : cleanName + QStringLiteral(" — ") + cleanNote;
+QDate dateIn(const QString &text) {
+    static const QRegularExpression date(QStringLiteral("^(\\d{4})-(\\d{1,2})-(\\d{1,2})$"));
+    const QRegularExpressionMatch match = date.match(text);
+    return match.hasMatch() ? QDate(match.capturedView(1).toInt(), match.capturedView(2).toInt(), match.capturedView(3).toInt()) : QDate();
 }
 
+// The marks in a line that can be understood, the first of each kind, each with
+// the space before it.
+struct Marks {
+    explicit Marks(const QString &line) {
+        static const QRegularExpression mark(QStringLiteral("\\s*\\[\\s*(name day|reposed)\\s*:\\s*([^\\]]*?)\\s*\\]"),
+                                             QRegularExpression::CaseInsensitiveOption);
+        for (auto it = mark.globalMatch(line); it.hasNext();) {
+            const QRegularExpressionMatch found = it.next();
+            const bool ofRepose = found.capturedView(1).compare(QLatin1String("reposed"), Qt::CaseInsensitive) == 0;
+            if (ofRepose && !reposed.hasMatch() && dateIn(found.captured(2)).isValid())
+                reposed = found;
+            else if (!ofRepose && !nameDay.hasMatch() && NameDay::fromText(found.captured(2)).isValid())
+                nameDay = found;
+        }
+    }
+
+    QRegularExpressionMatch nameDay;
+    QRegularExpressionMatch reposed;
+};
+
+// A mark's new value goes where the old one stood. Without a value the mark goes,
+// and one that is new comes last.
+void setMark(QString &line, const QRegularExpressionMatch &old, const QString &kind, const QString &value) {
+    if (value.isEmpty())
+        line = line.remove(old.capturedStart(), old.capturedLength()).trimmed();
+    else if (old.hasMatch())
+        line.replace(old.capturedStart(2), old.capturedLength(2), value);
+    else
+        line += QStringLiteral(" [%1: %2]").arg(kind, value);
+}
+
+} // namespace
+
 CommemorationEntry CommemorationEntry::fromText(const QString &text) {
-    qsizetype separator = text.indexOf(QStringLiteral(" — "));
+    const Marks marks(text);
+    QString words = text;
+    // From the end, so that the first one's place is still right.
+    const bool nameDayFirst = marks.nameDay.capturedStart() < marks.reposed.capturedStart();
+    for (const QRegularExpressionMatch *mark : {nameDayFirst ? &marks.reposed : &marks.nameDay, nameDayFirst ? &marks.nameDay : &marks.reposed}) {
+        if (mark->hasMatch())
+            words.remove(mark->capturedStart(), mark->capturedLength());
+    }
+    const NameDay nameDay = NameDay::fromText(marks.nameDay.captured(2));
+    const QDate reposed = dateIn(marks.reposed.captured(2));
+
+    qsizetype separator = words.indexOf(QStringLiteral(" — "));
     if (separator == -1)
-        separator = text.indexOf(QStringLiteral(" - "));
+        separator = words.indexOf(QStringLiteral(" - "));
     if (separator <= 0)
-        return {text.trimmed(), {}};
-    return {text.left(separator).trimmed(), text.mid(separator + 3).trimmed()};
+        return {words.trimmed(), {}, nameDay, reposed};
+    return {words.left(separator).trimmed(), words.mid(separator + 3).trimmed(), nameDay, reposed};
+}
+
+QString CommemorationEntry::writtenInto(const QString &line) const {
+    const CommemorationEntry was = fromText(line);
+    QString text = line;
+    if (name != was.name || note != was.note) {
+        text = name.simplified();
+        if (const QString words = note.simplified(); !words.isEmpty())
+            text += QStringLiteral(" — ") + words;
+        const Marks marks(line);
+        for (const QRegularExpressionMatch &mark : {marks.nameDay, marks.reposed}) {
+            if (mark.hasMatch())
+                text += ' ' + mark.captured().trimmed();
+        }
+    }
+    if (!(nameDay == was.nameDay))
+        setMark(text, Marks(text).nameDay, QStringLiteral("name day"), nameDay.text());
+    if (reposed != was.reposed)
+        setMark(text, Marks(text).reposed, QStringLiteral("reposed"), reposed.toString(Qt::ISODate));
+    return text;
 }
 
 PomyanikData PomyanikData::fromMarkdown(const QString &markdown) {
@@ -115,7 +178,7 @@ PomyanikData PomyanikStore::load(QString *problem) const {
     return PomyanikData::fromMarkdown(file.text);
 }
 
-bool PomyanikStore::change(const std::function<bool(BulletFile &)> &edit, QString *problem) const {
+bool PomyanikStore::edit(const std::function<bool(BulletFile &)> &change, QString *problem) const {
     const TextFile file = TextFile::read(sourcePath());
     if (file.state == TextFile::Unreadable) {
         if (problem)
@@ -123,11 +186,14 @@ bool PomyanikStore::change(const std::function<bool(BulletFile &)> &edit, QStrin
         return false;
     }
     BulletFile bullets(file.state == TextFile::Missing ? newFile() : file.text);
-    return edit(bullets) && TextFile::write(m_filePath, bullets.markdown().toUtf8(), problem);
+    if (!change(bullets))
+        return false;
+    const bool same = file.state == TextFile::Readable && bullets.markdown() == file.text;
+    return same || TextFile::write(m_filePath, bullets.markdown().toUtf8(), problem);
 }
 
 bool PomyanikStore::add(const QString &list, const CommemorationEntry &entry, QString *problem) const {
-    return change([&](BulletFile &file) {
+    return edit([&](BulletFile &file) {
         file.add({QStringLiteral("- ") + entry.text()}, under(list), newHeading(list));
         return true;
     }, problem);
@@ -135,14 +201,25 @@ bool PomyanikStore::add(const QString &list, const CommemorationEntry &entry, QS
 
 bool PomyanikStore::remove(const QString &list, int index, const CommemorationEntry &expected,
                            QString *problem) const {
-    return change([&](BulletFile &file) {
+    return edit([&](BulletFile &file) {
         return !file.take(find(file, list, index, expected)).isEmpty();
+    }, problem);
+}
+
+bool PomyanikStore::change(const QString &list, int index, const CommemorationEntry &was,
+                           const CommemorationEntry &entry, QString *problem) const {
+    return edit([&](BulletFile &file) {
+        const int at = find(file, list, index, was);
+        if (at == -1)
+            return false;
+        file.rewrite(at, entry.writtenInto(file.bullets()[at].text));
+        return true;
     }, problem);
 }
 
 bool PomyanikStore::move(const QString &from, int index, const CommemorationEntry &expected, const QString &to,
                          QString *problem) const {
-    return change([&](BulletFile &file) {
+    return edit([&](BulletFile &file) {
         const QStringList lines = file.take(find(file, from, index, expected));
         if (lines.isEmpty())
             return false;
