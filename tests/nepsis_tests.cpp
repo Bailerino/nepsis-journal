@@ -7,9 +7,12 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLibraryInfo>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QProcess>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlProperty>
 #include <QQuickItem>
@@ -50,6 +53,7 @@
 #include "theme.h"
 #include "thoughts.h"
 #include "throughthefast.h"
+#include "today.h"
 #include "translator.h"
 
 namespace {
@@ -191,6 +195,31 @@ struct Speaking {
     Translator translator;
 };
 
+// The program itself, started where there is no display and no session, as over
+// ssh or by a timer, by a user whose home is this folder.
+struct Printed {
+    Printed(const QString &home, const QStringList &arguments, const QString &dataFolder = {}) {
+        QProcessEnvironment environment;
+        environment.insert("HOME", home);
+        environment.insert("XDG_RUNTIME_DIR", home);
+        environment.insert("LC_ALL", "C.UTF-8");
+        if (!dataFolder.isEmpty())
+            environment.insert("NEPSIS_DATA_DIR", dataFolder);
+        QProcess program;
+        program.setProcessEnvironment(environment);
+        program.start(QCoreApplication::applicationDirPath() + "/nepsis", arguments);
+        if (program.waitForFinished(20000) && program.exitStatus() == QProcess::NormalExit)
+            exitCode = program.exitCode();
+        out = QString::fromUtf8(program.readAllStandardOutput());
+        errors = QString::fromUtf8(program.readAllStandardError());
+    }
+    QJsonObject json() const { return QJsonDocument::fromJson(out.toUtf8()).object(); }
+
+    int exitCode = -1; // unless it came to its own end
+    QString out;
+    QString errors;
+};
+
 // Every file and folder there is in a folder, hidden ones too.
 QStringList everythingIn(const QString &folder) {
     QStringList found;
@@ -200,6 +229,56 @@ QStringList everythingIn(const QString &folder) {
     found.sort();
     return found;
 }
+
+// The widget on Omarchy's bar, with stand-ins for the shell around it.
+struct BarWidget {
+    explicit BarWidget(const QVariantMap &settings = {}, bool vertical = false) {
+        const QString shell = QFINDTESTDATA("shell/qs");
+        engine.setImportPathList({QFileInfo(shell).absolutePath(), QLibraryInfo::path(QLibraryInfo::QmlImportsPath)});
+        QObject::connect(&engine, &QQmlEngine::warnings, &engine, [this](const QList<QQmlError> &errors) {
+            for (const QQmlError &error : errors)
+                warnings << error.toString();
+        });
+        QQmlComponent host(&engine);
+        host.setData("import QtQuick\n"
+                     "QtObject {\n"
+                     "    property bool vertical: false\n"
+                     "    property bool sessionLocked: false\n"
+                     "    property var ran: []\n"
+                     "    property string tooltip\n"
+                     "    function run(command) { ran = ran.concat([command]) }\n"
+                     "    function showTooltip(target, text) { tooltip = text }\n"
+                     "}\n", {});
+        bar.reset(host.create());
+        bar->setProperty("vertical", vertical);
+        QQmlComponent file(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../share/omarchy-plugin/BarWidget.qml")));
+        widget.reset(file.createWithInitialProperties({{"bar", QVariant::fromValue(bar.data())}, {"settings", settings}}));
+        for (const QQmlError &error : file.errors())
+            warnings << error.toString();
+    }
+    ~BarWidget() {
+        for (const QString &warning : std::as_const(warnings))
+            QTest::qFail(qPrintable(warning), __FILE__, __LINE__);
+    }
+
+    QObject *part(const char *name) const { return widget->findChild<QObject *>(name); }
+    QObject *button() const { return part("button"); }
+    QString label() const { return button()->property("labelText").toString(); }
+    QString tooltip() const { return button()->property("tooltipText").toString(); }
+
+    // Whether it has asked nepsis, and waits for the answer.
+    bool asks() const { return part("process")->property("running").toBool(); }
+    void answer(const QJsonObject &day, int exitCode = 0) { answer(QJsonDocument(day).toJson(), exitCode); }
+    void answer(const QByteArray &printed, int exitCode = 0) {
+        QMetaObject::invokeMethod(part("process"), "ended", Q_ARG(QVariant, exitCode), Q_ARG(QVariant, QString::fromUtf8(printed)));
+    }
+    bool hover(bool over) const { return button()->setProperty("tooltipHovered", over); }
+
+    QQmlEngine engine;
+    QScopedPointer<QObject> bar;
+    QScopedPointer<QObject> widget;
+    QStringList warnings;
+};
 
 // The app's real window, on a journal in a folder of its own.
 struct TestWindow {
@@ -2972,6 +3051,410 @@ private slots:
         page.showToday();
         page.setToday(QDate(2026, 12, 27));
         QCOMPARE(page.dateIso(), QStringLiteral("2026-12-27"));
+    }
+
+    void todayIsToldToOtherPrograms() {
+        const Speaking english;
+        const auto told = [](const QDate &date, CalendarStyle style = CalendarStyle::RevisedJulian,
+                             Archdiocese archdiocese = Archdiocese::Antiochian) { return Today::json(date, style, archdiocese); };
+
+        const QJsonObject tuesday = told({2026, 12, 22});
+        QCOMPARE(tuesday["date"].toString(), QString("2026-12-22"));
+        QCOMPARE(tuesday["season"].toString(), QString("Nativity Fast  ·  Forefeast of the Nativity of Christ  ·  Tone 4"));
+        QCOMPARE(tuesday["title"].toString(), QString("Anastasia the Great Martyr"));
+        QCOMPARE(tuesday["others"].toArray().at(0).toString(), QString("Chrysogonos, Theodota, Evodias, & Eutychianus, the Martyrs"));
+        QCOMPARE(tuesday["feasts"], QJsonValue(QJsonArray()));
+        QCOMPARE(tuesday["isFast"], QJsonValue(true));
+        QCOMPARE(tuesday["fast"].toString(), QString("Strict fast"));
+        QCOMPARE(tuesday["allowance"].toString(), QString("No meat, fish, dairy, eggs, wine, or oil."));
+        QCOMPARE(tuesday["reason"].toString(), QString("Part of the Nativity Fast."));
+        QCOMPARE(tuesday["readings"], QJsonValue(QJsonArray({"Hebrews 9:8–23", "Mark 10:2–12"})));
+        QVERIFY(!tuesday.contains("churchDate"));
+
+        // A feast names its day and is told apart from it, so that a bar can
+        // leave out the saints of an ordinary one.
+        const QJsonObject theophany = told({2027, 1, 6});
+        QCOMPARE(theophany["feasts"], QJsonValue(QJsonArray({"Theophany of the Lord"})));
+        QCOMPARE(theophany["title"].toString(), QString("Theophany of the Lord"));
+        QVERIFY(!theophany["others"].toArray().contains("Theophany of the Lord"));
+        QCOMPARE(theophany["isFast"], QJsonValue(false));
+        QCOMPARE(theophany["fast"].toString(), QString("No fast")); // on a Wednesday
+        QCOMPARE(theophany["allowance"], QJsonValue(""));
+        QCOMPARE(theophany["reason"].toString(), QString("The feast of Theophany is never a fast."));
+        // On an ordinary Tuesday nobody asks.
+        QCOMPARE(told({2026, 7, 7})["isFast"], QJsonValue(false));
+        for (const char *name : {"fast", "allowance", "reason"})
+            QCOMPARE(told({2026, 7, 7})[name], QJsonValue(""));
+
+        // As the user keeps it.
+        QCOMPARE(told({2026, 5, 6})["fast"].toString(), QString("No fast"));
+        QCOMPARE(told({2026, 5, 6}, CalendarStyle::RevisedJulian, Archdiocese::Greek)["fast"].toString(), QString("Fish allowed"));
+        const QJsonObject old = told({2027, 1, 7}, CalendarStyle::OldCalendar);
+        QCOMPARE(old["feasts"], QJsonValue(QJsonArray({"Nativity of Christ"})));
+        QCOMPARE(old["churchDate"].toString(), QString("December 25 on the Old Calendar"));
+
+        // Beyond the table's years it doesn't say whether there is a fast.
+        const QJsonObject later = told({2101, 12, 25});
+        QCOMPARE(later["feasts"], QJsonValue(QJsonArray({"Nativity of Christ"})));
+        QVERIFY(!later.contains("isFast"));
+        for (const char *name : {"fast", "allowance", "reason"})
+            QCOMPARE(later[name], QJsonValue(""));
+        QCOMPARE(later["readings"], QJsonValue(QJsonArray()));
+    }
+
+    void todayIsToldInATerminal() {
+        const Speaking english;
+        const auto told = [](const QDate &date, CalendarStyle style = CalendarStyle::RevisedJulian) {
+            return Today::text(date, style, Archdiocese::Antiochian);
+        };
+        QCOMPARE(told({2026, 7, 7}), QString("Tuesday, July 7, 2026\n"
+                                             "Tone 4\n"
+                                             "\n"
+                                             "Kyriake the Great Martyr\n"
+                                             "Thomas the Righteous of Malea\n"
+                                             "Akakios of Sinai\n"
+                                             "Willibald, Bishop of Eichstatt\n"
+                                             "\n"
+                                             "No fast.\n"
+                                             "Galatians 3:23–4:5  ·  Mark 5:24–34\n"));
+        QVERIFY2(told({2026, 12, 22}).contains("\nStrict fast. No meat, fish, dairy, eggs, wine, or oil. Part of the Nativity Fast.\n"),
+                 qPrintable(told({2026, 12, 22})));
+        // A fast that isn't strict is told by what it allows.
+        QVERIFY2(told({2026, 4, 9}).contains("\n\nWine is allowed, but no meat, fish, dairy, eggs, or oil. Part of Holy Week.\n"),
+                 qPrintable(told({2026, 4, 9})));
+        QVERIFY2(told({2026, 4, 12}).contains("\n\nNo fast. Bright Week has no fasts.\n"), qPrintable(told({2026, 4, 12})));
+        QVERIFY2(told({2027, 1, 7}, CalendarStyle::OldCalendar).startsWith("Thursday, January 7, 2027\nDecember 25 on the Old Calendar\n"),
+                 qPrintable(told({2027, 1, 7}, CalendarStyle::OldCalendar)));
+        // What isn't known is left out, with no gap where it would stand.
+        for (const QDate &date : {QDate(2101, 12, 25), QDate(2026, 12, 25), QDate(2027, 5, 2)}) {
+            const QString day = told(date);
+            QVERIFY2(!day.contains("\n\n\n") && day.endsWith('\n') && !day.endsWith("\n\n"), qPrintable(day));
+            QCOMPARE(day.contains("ast."), date.year() < 2100);
+        }
+    }
+
+    // Over ssh, in a script, and for the bar, which has no use for a window.
+    void theProgramTellsTheDayWithoutADisplay() {
+        QTemporaryDir home;
+        const QString date = QDate::currentDate().toString(Qt::ISODate);
+        const Printed today(home.path(), {"today", "--json"});
+        QCOMPARE(today.exitCode, 0);
+        QCOMPARE(today.errors, QString());
+        QVERIFY2(today.json()["date"] == date || today.json()["date"] == QDate::currentDate().toString(Qt::ISODate), qPrintable(today.out));
+        QCOMPARE(today.json()["settings"].toString(), home.path() + "/.local/share/nepsis/nepsis.json");
+        const Printed feast(home.path(), {"--date", "2027-01-06", "today"});
+        QCOMPARE(feast.exitCode, 0);
+        QVERIFY2(feast.out.startsWith("Wednesday, January 6, 2027\n") && feast.out.contains("\nTheophany of the Lord\n"), qPrintable(feast.out));
+        // And it leaves nothing behind.
+        QCOMPARE(everythingIn(home.path()), QStringList());
+
+        // As the settings have it. This Wednesday between Pascha and the
+        // Ascension is a fast for the one archdiocese and not for the other.
+        QVERIFY(QDir().mkpath(home.path() + "/greek"));
+        QVERIFY(write(home.path() + "/greek/nepsis.json", R"({"archdiocese": "greek"})"));
+        QCOMPARE(Printed(home.path(), {"today", "--json", "--date", "2026-05-06"}).json()["isFast"], QJsonValue(false));
+        QCOMPARE(Printed(home.path(), {"today", "--json", "--date", "2026-05-06"}, home.path() + "/greek/entries").json()["isFast"],
+                 QJsonValue(true));
+
+        // In the desktop's language, from right to left too.
+        QVERIFY(QDir().mkpath(home.path() + "/.config/omarchy") && QDir().mkpath(home.path() + "/journal"));
+        QVERIFY(write(home.path() + "/.config/omarchy/language", "da\n"));
+        QVERIFY(write(home.path() + "/journal/nepsis.json", R"({"calendarStyle": "julian", "archdiocese": "greek"})"));
+        const Printed danish(home.path(), {"today", "--json", "--date=2027-01-07"}, home.path() + "/journal/entries");
+        QCOMPARE(danish.json()["feasts"], QJsonValue(QJsonArray({"Kristi fødsel"})));
+        QCOMPARE(danish.json()["settings"].toString(), home.path() + "/journal/nepsis.json");
+        QCOMPARE(Printed(home.path(), {"today", "--json", "--date", "2027-01-07"}).json()["feasts"], QJsonValue(QJsonArray()));
+        QVERIFY(write(home.path() + "/.config/omarchy/language", "ar\n"));
+        const Printed arabic(home.path(), {"today"});
+        QCOMPARE(arabic.exitCode, 0);
+        QVERIFY(!arabic.out.isEmpty());
+
+        for (const char *option : {"--version", "--help", "-h"}) {
+            const Printed asked(home.path(), {option});
+            QCOMPARE(asked.exitCode, 0);
+            QVERIFY2(asked.out.contains("nepsis"), qPrintable(asked.out + asked.errors));
+        }
+        QVERIFY(Printed(home.path(), {"--help"}).out.contains("nepsis today"));
+        QVERIFY(Printed(home.path(), {"today", "--help"}).out.contains("--json"));
+    }
+
+    void theProgramSaysWhatIsWrong() {
+        QTemporaryDir home;
+        const auto refuses = [&home](const QStringList &arguments, const QString &why) {
+            const Printed asked(home.path(), arguments, home.path() + "/entries");
+            if (asked.exitCode == 1 && asked.out.isEmpty() && asked.errors.contains(why) && asked.errors.count('\n') < 4)
+                return true;
+            qWarning().noquote() << arguments << asked.exitCode << asked.out << asked.errors;
+            return false;
+        };
+        QVERIFY(refuses({"today", "--date", "Christmas"}, "Christmas"));
+        QVERIFY(refuses({"today", "--date", "2027-02-30"}, "2027-02-30"));
+        QVERIFY(refuses({"today", "--jason"}, "jason"));
+        QVERIFY(refuses({"today", "tomorrow"}, "tomorrow"));
+        QVERIFY(refuses({"tomorrow", "today"}, "tomorrow"));
+        // The settings say whose calendar it is, and a guess could be another's.
+        QVERIFY(write(home.path() + "/nepsis.json", "{\"calendarStyle\": "));
+        QVERIFY(refuses({"today"}, home.path() + "/nepsis.json"));
+        QVERIFY(refuses({"today", "--json"}, home.path() + "/nepsis.json"));
+        QCOMPARE(everythingIn(home.path()), QStringList({"nepsis.json"}));
+    }
+
+    // Nothing that was written, and nobody's name, can come up on the bar.
+    void todayKeepsWhatIsPrivate() {
+        QTemporaryDir home;
+        QVERIFY(QDir().mkpath(home.path() + "/entries"));
+        QVERIFY(write(home.path() + "/entries/2026-12-06.md", "## Morning\n\n### Gratitude\nA quiet word\n\n## Through the Fast\nAnother word\n"));
+        QVERIFY(write(home.path() + "/intercessions.md", "# Intercessions\n\n## For the Living\n- Nicholas \u2014 my brother [name day: 12-06]\n\n"
+                                                         "## For the Departed\n- Wulfstan [reposed: 2025-12-06]\n"));
+        QVERIFY(write(home.path() + "/confession-prep.md", "A hard word\n"));
+        {
+            Backend backend(home.path() + "/entries", QDate(2026, 12, 6));
+            QVERIFY(backend.churchDay()->page()["remembered"].toStringList().join(' ').contains("Wulfstan"));
+        }
+        for (const QStringList &way : {QStringList{"today", "--date", "2026-12-06"}, QStringList{"today", "--json", "--date", "2026-12-06"}}) {
+            const Printed told(home.path(), way, home.path() + "/entries");
+            QCOMPARE(told.exitCode, 0);
+            QVERIFY(told.out.contains("Nicholas the Wonderworker"));
+            for (const char *word : {"brother", "Wulfstan", "word"})
+                QVERIFY2(!told.out.contains(word), qPrintable(told.out));
+        }
+    }
+
+    void theBarSaysWhatIsKeptAndEaten() {
+        const Speaking english;
+        const auto told = [](const QDate &date) { return Today::json(date, CalendarStyle::RevisedJulian, Archdiocese::Antiochian); };
+        BarWidget widget;
+        QVERIFY(widget.widget && widget.button());
+        QCOMPARE(widget.widget->property("moduleName").toString(), QString("bailerino.nepsis"));
+        QCOMPARE(widget.part("process")->property("command").toStringList(), QStringList({"nepsis", "today", "--json"}));
+        // It asks as it appears, and until it knows says nothing.
+        QVERIFY(widget.asks());
+        QCOMPARE(widget.label() + widget.tooltip(), QString());
+        QVERIFY(!widget.button()->property("dimmed").toBool());
+
+        const QList<std::pair<QDate, QString>> days = {
+            {{2026, 12, 22}, "Strict fast"},
+            {{2026, 7, 7}, ""}, // an ordinary Tuesday
+            {{2026, 12, 25}, "Nativity of Christ  ·  No fast"},
+            {{2026, 11, 21}, "Entry of the Theotokos  ·  Fish allowed"},
+            {{2026, 7, 6}, ""},
+            {{2027, 1, 6}, "Theophany of the Lord  ·  No fast"},
+            {{2027, 5, 2}, "Holy Pascha"},
+            // Only the leading one of two, and no more of a long name than a bar
+            // has room for.
+            {{2026, 4, 14}, "Bright Tuesday  ·  No fast"},
+            {{2026, 8, 29}, "Beheading of St. John the Baptist  ·  Wine and oil allowed"},
+            {{2025, 10, 12}, "Sunday of the Fathers…"},
+            {{2026, 2, 28}, "St. Theodore the Tyro…  ·  Wine and oil allowed"},
+        };
+        for (const auto &[date, words] : days) {
+            widget.answer(told(date));
+            QCOMPARE(widget.label(), words);
+            QVERIFY(!widget.button()->property("dimmed").toBool());
+        }
+
+        // The rest comes up on hovering, in lines that fit a screen.
+        widget.answer(told({2026, 12, 22}));
+        QCOMPARE(widget.tooltip(), QString("Nativity Fast  ·  Forefeast of the Nativity of Christ  ·  Tone 4\n"
+                                           "\n"
+                                           "Anastasia the Great Martyr\n"
+                                           "\n"
+                                           "No meat, fish, dairy, eggs, wine, or oil.\n"
+                                           "Part of the Nativity Fast.\n"
+                                           "\n"
+                                           "Hebrews 9:8–23\n"
+                                           "Mark 10:2–12"));
+        QStringList said;
+        for (QDate date(2026, 1, 1); date.year() < 2028; date = date.addDays(1)) {
+            widget.answer(told(date));
+            for (const QString &line : widget.tooltip().split('\n')) {
+                QVERIFY2(line.size() <= 72 && line == line.trimmed(), qPrintable(date.toString(Qt::ISODate) + ": " + line));
+                said << line;
+            }
+            QVERIFY(!widget.tooltip().contains("\n\n\n") && !widget.tooltip().startsWith('\n') && !widget.tooltip().endsWith('\n'));
+            QVERIFY2(widget.label().size() <= 60, qPrintable(widget.label()));
+        }
+        QVERIFY(said.contains("Matthew 26:1–20; John 13:3–17; Matthew 26:21–39; Luke 22:43–44;"));
+        widget.answer(Today::json({2027, 1, 7}, CalendarStyle::OldCalendar, Archdiocese::Antiochian));
+        QVERIFY2(widget.tooltip().startsWith("December 25 on the Old Calendar\n"), qPrintable(widget.tooltip()));
+
+        // It opens the page this is from.
+        QMetaObject::invokeMethod(widget.button(), "pressed", Q_ARG(int, Qt::LeftButton));
+        QCOMPARE(widget.bar->property("ran").toStringList(), QStringList("nepsis --mode day"));
+    }
+
+    // Drawn, and not written: the character for it belongs to the emoji font,
+    // which makes a purple sign of it.
+    void theBarHasACrossOfItsOwnColor() {
+        BarWidget widget;
+        QCOMPARE(widget.button()->property("text").toString(), QString());
+        auto *icon = widget.button()->property("iconComponent").value<QQmlComponent *>();
+        QVERIFY(icon);
+        const QScopedPointer<QObject> made(icon->create(qmlContext(widget.widget.data())));
+        auto *cross = qobject_cast<QQuickItem *>(made.data());
+        QVERIFY2(cross, qPrintable(icon->errorString()));
+        widget.button()->setProperty("foreground", QColor("#abcdef"));
+        QCOMPARE(cross->property("color").value<QColor>(), QColor("#abcdef"));
+
+        QQuickWindow window;
+        window.setColor(Qt::black);
+        window.resize(cross->width() + 20, cross->height() + 20);
+        cross->setParentItem(window.contentItem());
+        cross->setPosition({10, 10});
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const QImage picture = window.grabWindow();
+        const auto drawn = [&](qreal x, qreal y) {
+            const QColor color = picture.pixelColor(((QPointF(x * cross->width(), y * cross->height()) + QPointF(10, 10))
+                                                     * picture.devicePixelRatio()).toPoint());
+            return color.blue() > 120;
+        };
+        // The upright and its three bars, the lowest one higher on the left.
+        for (const double y : {0.03, 0.5, 0.97})
+            QVERIFY(drawn(0.5, y) && !drawn(0.2, y) && !drawn(0.8, y));
+        QVERIFY(drawn(0.3, 0.147) && drawn(0.7, 0.147) && !drawn(0.05, 0.147));
+        QVERIFY(drawn(0.05, 0.382) && drawn(0.95, 0.382));
+        QVERIFY(drawn(0.25, 0.71) && drawn(0.75, 0.82) && !drawn(0.25, 0.85) && !drawn(0.75, 0.68));
+        cross->setParentItem(nullptr);
+    }
+
+    void theBarHasRoomForTheCrossAlone() {
+        const Speaking english;
+        const QJsonObject feast = Today::json({2026, 11, 21}, CalendarStyle::RevisedJulian, Archdiocese::Antiochian);
+        BarWidget upright({}, true);
+        BarWidget wordless({{"words", false}});
+        BarWidget typed({{"words", "false"}}); // as `omarchy bar set` keeps it without --json
+        BarWidget wordy({{"words", true}});
+        for (BarWidget *widget : {&upright, &wordless, &typed, &wordy}) {
+            widget->answer(feast);
+            QCOMPARE(widget->label().isEmpty(), widget != &wordy);
+            QVERIFY(widget->tooltip().contains("Entry of the Theotokos\n"));
+        }
+    }
+
+    // Midnight passes unnoticed while the computer sleeps, since a timer sleeps
+    // with it. Nothing asks again and again whether it has.
+    void theBarKeepsUpWithTheDay() {
+        const QJsonObject today = {{"date", QDate::currentDate().toString(Qt::ISODate)}, {"title", "Today"}, {"settings", "/home/me/nepsis.json"}};
+        const QJsonObject yesterday = {{"date", QDate::currentDate().addDays(-1).toString(Qt::ISODate)}, {"title", "Yesterday"}};
+        BarWidget widget;
+        QObject *midnight = widget.part("midnight");
+        QVERIFY(midnight && midnight->property("running").toBool() && !midnight->property("repeat").toBool());
+        const qint64 left = QDateTime::currentDateTime().msecsTo(QDate::currentDate().addDays(1).startOfDay());
+        QVERIFY2(qAbs(midnight->property("interval").toLongLong() - qMax<qint64>(left, 60000)) < 5000, qPrintable(QString::number(left)));
+        // A timer that strikes a moment early isn't set for that moment again
+        // and again, and a day of one digit is written with two.
+        QQmlComponent file(&widget.engine);
+        file.setData("import QtQml\n"
+                     "import \"Day.js\" as Day\n"
+                     "QtObject {\n"
+                     "    property int left: Day.untilMidnight(new Date(2026, 6, 7, 23, 59, 59, 900))\n"
+                     "    property bool found: Day.isFor({date: \"2026-07-07\"}, new Date(2026, 6, 7))\n"
+                     "}\n", QUrl::fromLocalFile(QFINDTESTDATA("../share/omarchy-plugin/BarWidget.qml")));
+        const QScopedPointer<QObject> days(file.create());
+        QVERIFY2(days, qPrintable(file.errorString()));
+        QCOMPARE(days->property("left").toInt(), 60000);
+        QVERIFY(days->property("found").toBool());
+
+        const auto unlock = [&widget] {
+            widget.bar->setProperty("sessionLocked", true);
+            if (widget.asks())
+                return false; // it has time until someone looks
+            widget.bar->setProperty("sessionLocked", false);
+            return widget.asks();
+        };
+        const auto hover = [&widget] {
+            widget.hover(true);
+            const bool asks = widget.asks();
+            widget.hover(false);
+            return asks;
+        };
+        const auto strikes = [&widget, midnight] {
+            QMetaObject::invokeMethod(midnight, "triggered");
+            return widget.asks() && midnight->property("running").toBool();
+        };
+        for (const std::function<bool()> &event : {std::function<bool()>(unlock), std::function<bool()>(hover), std::function<bool()>(strikes)}) {
+            widget.answer(today);
+            QVERIFY(!event());
+            widget.answer(yesterday);
+            QVERIFY(event());
+        }
+        // What is under the pointer is changed under it, and nothing comes up
+        // when no one is there to look.
+        widget.answer(yesterday);
+        QCOMPARE(widget.bar->property("tooltip").toString(), QString());
+        widget.hover(true);
+        widget.answer(today);
+        QCOMPARE(widget.bar->property("tooltip").toString(), widget.tooltip());
+        QVERIFY(widget.tooltip().contains("Today"));
+        widget.hover(false);
+
+        // Another calendar, archdiocese or language is another day.
+        QObject *settings = widget.part("file");
+        QCOMPARE(settings->property("path").toString(), QString("/home/me/nepsis.json"));
+        QVERIFY(settings->property("watchChanges").toBool() && !settings->property("preload").toBool());
+        const int watched = settings->property("watched").toInt();
+        QMetaObject::invokeMethod(settings, "fileChanged");
+        QVERIFY(widget.asks());
+        QVERIFY(settings->property("watched").toInt() > watched); // the file is another one now
+        widget.answer(today);
+        QVERIFY(!widget.asks());
+        auto *i18n = widget.engine.singletonInstance<QObject *>("qs.Commons", "I18n");
+        QVERIFY(i18n);
+        i18n->setProperty("language", "da");
+        QVERIFY(widget.asks());
+    }
+
+    void theBarSaysWhenItCannotTell() {
+        const Speaking english;
+        const QJsonObject day = Today::json(QDate::currentDate(), CalendarStyle::RevisedJulian, Archdiocese::Antiochian);
+        BarWidget widget;
+        const auto cannot = [&widget] {
+            return widget.label().isEmpty() && widget.tooltip() == "unknown" && widget.button()->property("dimmed").toBool();
+        };
+        // Neither a program that isn't there, nor one that fails, nor another
+        // than ours, whatever it prints. Each leaves nothing of the day before.
+        const auto isMissing = [&widget] { return QMetaObject::invokeMethod(widget.part("process"), "neverBegan"); };
+        QVERIFY(isMissing() && cannot());
+        widget.answer(day);
+        QVERIFY(!cannot());
+        QVERIFY(isMissing() && cannot());
+        const QList<std::pair<QByteArray, int>> answers = {
+            {QJsonDocument(day).toJson(), 1}, {"", 0}, {"nepsis: no", 0}, {"[]", 0}, {"null", 0}, {"{\"title\": \"A day\"}", 0}, {"{\"date\": 5}", 0},
+        };
+        for (const auto &[printed, exitCode] : answers) {
+            QVERIFY(widget.hover(true)); // it tries again when someone looks
+            QVERIFY(widget.hover(false));
+            QVERIFY(widget.asks());
+            widget.answer(day);
+            QVERIFY(!cannot());
+            widget.answer(printed, exitCode);
+            QVERIFY2(cannot(), printed.constData());
+        }
+        // What is missing or of another kind is left out.
+        widget.answer("{\"date\": \"2026-12-25\", \"feasts\": \"Nativity\", \"fast\": 3, \"readings\": [4, \"Mark 1:1\"], \"title\": null}");
+        QCOMPARE(widget.label(), QString());
+        QCOMPARE(widget.tooltip(), QString("Mark 1:1"));
+    }
+
+    void theBarWidgetIsWhole() {
+        const QString folder = QFileInfo(QFINDTESTDATA("../share/omarchy-plugin/manifest.json")).absolutePath();
+        const QJsonObject manifest = readCatalog(folder + "/manifest.json");
+        QCOMPARE(manifest["id"].toString(), QString("bailerino.nepsis"));
+        QVERIFY(QFileInfo::exists(folder + '/' + manifest["entryPoints"]["barWidget"].toString()));
+        // It asks for a command that came with this version of the program.
+        QCOMPARE(Printed(QDir::tempPath(), {"--version"}).out.trimmed(), "nepsis " + manifest["version"].toString());
+
+        const QJsonObject english = readCatalog(folder + "/i18n/en.json");
+        const QString code = QString::fromUtf8(read(folder + "/BarWidget.qml"));
+        QStringList used;
+        for (auto it = QRegularExpression("strings\\.t\\(\"([^\"]+)\"\\)").globalMatch(code); it.hasNext();)
+            used << it.next().captured(1);
+        used.sort();
+        QCOMPARE(used, english.keys());
+        QCOMPARE(readCatalog(folder + "/i18n/da.json").keys(), english.keys());
+        for (const QString &key : english.keys())
+            QVERIFY(readCatalog(folder + "/i18n/da.json")[key] != english[key]);
     }
 
     void pomyanikRoundTripAndMutations() {

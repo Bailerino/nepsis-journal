@@ -9,6 +9,7 @@
 - **Daily Iconography, Liturgical Rhythm & Patristic Sayings**: Each day opens with an icon and a saying from the Desert Fathers, St. John Chrysostom, St. Basil the Great, St. Isaac the Syrian, St. John of Kronstadt, and others. The 171 sayings are quoted word for word from printed books, with the page beneath each one a click away, and feasts, saints' days, and Great Lent have their own. Includes a 100% offline Orthodox calendar, New or Old, that names each day's feast or season and its fast as the Antiochian or the Greek Archdiocese keeps it. Press `Ctrl+I` (or click the icon) to contemplate it alone, filling the window; `Space` brings the next icon and `Esc` returns to the page.
 - **The Day** (`Ctrl+G`, or click the gold line above the date): One page for the day as the Church keeps it: its feast or Sunday, its saints, the tone, what may be eaten and why, and the Epistle and Gospel in full, or the Old Testament readings of Great Lent. It knows every day from 2000 to 2099, on either calendar, as the Antiochian or the Greek Archdiocese appoints it, and opens a day in the journal with one click.
   - **Through the fasts**: On each day of Great Lent, Holy Week, and the Nativity Fast, one of the Fathers is read after the Scripture, from St. Athanasius on Clean Monday to St. Gregory the Theologian on the eve of the Nativity, with room to write beside his words. What you write is kept in that day's own file, under `## Through the Fast`, and shown on its page in the journal.
+  - **On your bar, and in a terminal**: A [widget](#the-day-on-your-bar) for Omarchy's bar sets the day's feast and what may be eaten beside a small cross, and tells the rest when the pointer rests on it. `nepsis today` tells the day in a terminal. Neither ever shows what you wrote, or whom you pray for.
 - **Morning & Evening Check-ins**:
   - **Morning**: Inner-state check-in (*Peaceful, Grateful, Watchful, Hopeful, Distracted, Restless, Heavy*) plus guided reflections on *Gratitude*, *Watchfulness (Nepsis)*, and *Service & Intention*.
   - **Evening**: Evening inner-state check-in plus *Thanksgiving*, *Examination of Conscience*, and *Entrusting to God*.
@@ -65,7 +66,21 @@ nepsis --mode book
 nepsis --mode intercessions
 nepsis --mode settings
 nepsis ~/.local/share/nepsis/entries/2026-12-21.md
+nepsis today                      # the day in the terminal, without a window
+nepsis today --date 2027-05-02
+nepsis today --json               # for other programs
 ```
+
+## The Day on Your Bar
+
+`share/omarchy-plugin/` holds a widget for Omarchy's bar. It asks the installed `nepsis` for the day, so [install that](#building--testing) first:
+
+```bash
+cp -rT share/omarchy-plugin ~/.config/omarchy/plugins/bailerino.nepsis
+omarchy bar put bailerino.nepsis --section right
+```
+
+A click opens The Day. The widget turns at midnight, and follows the calendar and archdiocese in Nepsis's settings. `omarchy bar set bailerino.nepsis words false` leaves the cross by itself, with the words on hovering, and `omarchy plugin disable bailerino.nepsis` takes it off the bar.
 
 ## Building & Testing
 

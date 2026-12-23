@@ -1,0 +1,28 @@
+{
+    "schemaVersion": 1,
+    "id": "bailerino.nepsis",
+    "name": "Nepsis",
+    "version": "0.3.0",
+    "author": "Bailerino",
+    "license": "MIT",
+    "description": "The Church's day on the bar: its feast, and what may be eaten",
+    "kinds": ["bar-widget"],
+    "entryPoints": { "barWidget": "BarWidget.qml" },
+    "barWidget": {
+        "displayName": "Nepsis",
+        "description": "The Church's day: its feast, its fast, its saint and its readings. A click opens it in Nepsis.",
+        "category": "Info",
+        "allowMultiple": false,
+        "defaultSection": "right",
+        "defaults": { "words": true },
+        "schema": [
+            {
+                "key": "words",
+                "type": "boolean",
+                "label": "Feast and fast in words",
+                "description": "Beside the cross. Without them they come up on hovering.",
+                "defaultValue": true
+            }
+        ]
+    }
+}

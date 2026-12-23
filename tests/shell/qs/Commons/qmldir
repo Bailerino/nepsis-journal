@@ -1,0 +1,4 @@
+module qs.Commons
+singleton I18n I18n.qml
+singleton Style Style.qml
+Translations Translations.qml

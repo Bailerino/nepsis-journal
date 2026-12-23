@@ -17,6 +17,7 @@
 #include <QTimer>
 #include <QUrl>
 
+#include <algorithm>
 #include <csignal>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -25,6 +26,7 @@
 #include "journalstore.h"
 #include "singleinstance.h"
 #include "theme.h"
+#include "today.h"
 #include "translator.h"
 
 namespace {
@@ -49,9 +51,22 @@ void quitOnSignals(QGuiApplication *app) {
         ::sigaction(number, &action, nullptr);
 }
 
+bool isAsked(int argc, char *argv[], std::initializer_list<const char *> options) {
+    return std::any_of(argv + 1, argv + argc, [options](const char *argument) {
+        return std::any_of(options.begin(), options.end(), [argument](const char *option) { return qstrcmp(argument, option) == 0; });
+    });
+}
+
 } // namespace
 
 int main(int argc, char *argv[]) {
+    // What only prints has to work over ssh and under a timer too. Without a
+    // display a QGuiApplication ends the program as it is made, so this can't
+    // wait for the parser.
+    const bool today = isAsked(argc, argv, {"today"});
+    if (today || isAsked(argc, argv, {"-h", "--help", "--help-all", "-v", "--version"}))
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+
     QGuiApplication app(argc, argv);
     app.setApplicationName("nepsis");
     app.setApplicationVersion("0.3.0");
@@ -62,8 +77,19 @@ int main(int argc, char *argv[]) {
     app.setDesktopFileName("nepsis");
     app.setWindowIcon(QIcon::fromTheme("nepsis", QIcon(":/nepsis.svg")));
 
+    // Installed before anything is translated, and every qsTr() binding is
+    // re-evaluated when the Omarchy language changes.
+    Translator translator;
+    app.installTranslator(&translator);
+
+    const QString envDir = qEnvironmentVariable("NEPSIS_DATA_DIR");
+    QString storageDir = envDir.isEmpty() ? JournalStore::defaultDirectory() : envDir;
+    if (today)
+        return Today::run(app.arguments(), storageDir);
+
     QCommandLineParser parser;
-    parser.setApplicationDescription("Nepsis — Orthodox daily journal of watchfulness and reflection");
+    parser.setApplicationDescription("Nepsis — Orthodox daily journal of watchfulness and reflection\n\n"
+                                     "nepsis today tells the day's feast, fast and readings in the terminal.");
     parser.addHelpOption();
     parser.addVersionOption();
     QCommandLineOption dateOpt(QStringList{"d", "date"}, "Open journal on a specific date (YYYY-MM-DD).", "date");
@@ -77,15 +103,7 @@ int main(int argc, char *argv[]) {
     parser.process(app);
 
     QQuickStyle::setStyle("Material");
-
-    // Installed before anything is translated, and every qsTr() binding is
-    // re-evaluated when the Omarchy language changes.
-    Translator translator;
-    app.installTranslator(&translator);
-
     Theme theme;
-    const QString envDir = qEnvironmentVariable("NEPSIS_DATA_DIR");
-    QString storageDir = envDir.isEmpty() ? JournalStore::defaultDirectory() : envDir;
     QString initialDateIso = parser.value(dateOpt).trimmed();
 
     // Support `nepsis /path/to/YYYY-MM-DD.md` (matching `Exec=nepsis %f` in nepsis.desktop).

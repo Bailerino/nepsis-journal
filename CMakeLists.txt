@@ -28,6 +28,7 @@ target_link_libraries(nepsis PRIVATE nepsis_core)
 enable_testing()
 add_executable(nepsis_tests tests/nepsis_tests.cpp src/resources.qrc)
 target_link_libraries(nepsis_tests PRIVATE nepsis_core Qt6::QuickTest Qt6::Test)
+add_dependencies(nepsis_tests nepsis) # some of them start the program
 add_test(NAME nepsis_tests COMMAND nepsis_tests)
 set_tests_properties(nepsis_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
