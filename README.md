@@ -25,10 +25,13 @@
 - **Mini Month Calendar, Filters & "Looking Back" Patterns** (`Ctrl+M`): Collapsible monthly calendar in the sidebar with great feasts in gold, *Notes* and *State of the Heart* filters, and a calm reflection view showing state distributions, Morning → Evening settling shifts, when each of the eight thoughts tends to come (told in words once it was marked on three days, and never scored), and *"On This Day"*: this date in every past year, and the same feast or day of Great Lent, so that Pascha brings back Pascha.
 - **Personal Rule & Settings** (`Ctrl+,`): Customize any of the Morning/Evening prompt questions, add personal sayings (`custom-quotes.md`) rotated alongside the Church Fathers, switch calendars, optionally enable gentle Morning/Evening desktop reminders via `systemd --user` timers, and see every book, calendar, and icon the app draws on under *Sources*.
 - **Plain Markdown Storage & External Sync**: Entries are saved atomically (`QSaveFile`) to `~/.local/share/nepsis/entries/YYYY-MM-DD.md` (override with `NEPSIS_DATA_DIR`), preserve unknown YAML frontmatter, roll over cleanly at midnight, and watch for external sync edits (Syncthing/Git) without clobbering active typing.
+- **Nothing Lost**: What you add to a day's file by hand, in sections of your own or above the headings, stays where you put it. When a day changes on disk while you write, you choose which version to keep, and the other goes to `backups/replaced`. Once a week, when something has changed, the journal, the lists, and the settings are copied to `~/.local/share/nepsis/backups/`, and the last eight copies are kept; restore one from the settings page. Confession notes are left out of the copies on purpose. They guard against mistakes, not against a failed disk.
 - **Native Omarchy Integration**: Follows your desktop theme (dark/light colors, accent, Hyprland corner rounding) and language live, with full right-to-left mirroring support.
 
-| Contemplating the icon | Intercessions, in a light theme |
+| The Day | The book, saved as a PDF |
 | --- | --- |
+| ![The Day, with its saints, its fast, and the Epistle](docs/screenshot-day.png) | ![Two printed pages of a journal kept through the Nativity Fast](docs/screenshot-book.png) |
+| **Contemplating the icon** | **Intercessions, in a light theme** |
 | ![An icon filling the window](docs/screenshot-icon.png) | ![Intercessions in a light theme](docs/screenshot-light.png) |
 
 ## Keyboard Shortcuts
