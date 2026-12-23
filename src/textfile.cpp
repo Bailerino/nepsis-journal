@@ -1,4 +1,5 @@
 #include "textfile.h"
+#include "privatestorage.h"
 
 #include <QDir>
 #include <QFile>
@@ -43,18 +44,16 @@ TextFile TextFile::read(const QString &path) {
 
 bool TextFile::write(const QString &path, const QByteArray &bytes, QString *problem) {
     const QString folder = QFileInfo(path).absolutePath();
-    if (!QDir().mkpath(folder)) {
+    if (!PrivateStorage::makePath(folder)) {
         if (problem)
             *problem = tr("The folder %1 can't be created").arg(folder);
         return false;
     }
-    // Without the fallback, a folder that takes no temporary file fails the
-    // save instead of having the old file cut short and rewritten in place.
     QSaveFile file(path);
-    file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+    const QString error = PrivateStorage::open(file);
+    if (!error.isEmpty() || file.write(bytes) != bytes.size() || !file.commit()) {
         if (problem)
-            *problem = file.errorString();
+            *problem = error.isEmpty() ? file.errorString() : error;
         return false;
     }
     return true;

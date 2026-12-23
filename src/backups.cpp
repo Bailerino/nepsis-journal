@@ -1,6 +1,7 @@
 #include "backups.h"
 #include "journalstore.h"
 #include "textfile.h"
+#include "privatestorage.h"
 
 #include <QDir>
 #include <QFile>
@@ -8,6 +9,7 @@
 #include <QFuture>
 #include <QPromise>
 #include <QThreadPool>
+#include <QTemporaryDir>
 #include <algorithm>
 
 namespace {
@@ -18,7 +20,6 @@ constexpr int ReplacedKept = 20;
 
 const QString StampFormat = QStringLiteral("yyyy-MM-dd_HH-mm-ss");
 const QString BeforeRestore = QStringLiteral("_before-restore");
-const QString Partial = QStringLiteral(".partial");
 
 // What Nepsis keeps beside the days. An older journal may still have its
 // commemorations under their first name.
@@ -35,13 +36,19 @@ BackupStore::BackupStore(const QString &data, const QString &entries)
     : m_data(QDir::cleanPath(data))
     , m_entries(QDir(m_data).relativeFilePath(QDir::cleanPath(entries))) {}
 
-BackupStore::Files BackupStore::filesIn(const QString &data) const {
+BackupStore::Files BackupStore::filesIn(const QString &data, QStringList *leftOut) const {
     Files files;
     const auto add = [&](const QString &path, const QFileInfo &info) {
-        if (info.isFile())
+        if (info.isSymLink()) {
+            if (leftOut)
+                *leftOut << info.fileName();
+        } else if (info.isFile())
             files.insert(path, {info.size(), info.lastModified()});
     };
-    for (const QFileInfo &info : QDir(data + '/' + m_entries).entryInfoList({QStringLiteral("*.md")}, QDir::Files)) {
+    const QDir days(data + '/' + m_entries);
+    if (QFileInfo(days.path()).isSymLink())
+        return files;
+    for (const QFileInfo &info : days.entryInfoList({QStringLiteral("*.md")}, QDir::Files)) {
         if (JournalStore::dayOf(info.fileName()).isValid())
             add(QDir::cleanPath(m_entries + '/' + info.fileName()), info);
     }
@@ -55,7 +62,9 @@ BackupStore::Files BackupStore::filesIn(const QString &data) const {
 
 QVector<BackupStore::Copy> BackupStore::copies() const {
     QVector<Copy> copies;
-    for (const QFileInfo &info : QDir(folder()).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+    if (QFileInfo(folder()).isSymLink())
+        return copies;
+    for (const QFileInfo &info : QDir(folder()).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks)) {
         Copy copy;
         copy.name = info.fileName();
         QString stamp = copy.name;
@@ -86,7 +95,11 @@ bool BackupStore::isDue(const QDateTime &now) const {
 
 BackupStore::Result BackupStore::make(const QDateTime &now) const {
     Result result;
-    const Files files = filesIn(m_data);
+    if (QFileInfo(m_data + '/' + m_entries).isSymLink()) {
+        result.problem = TextFile::tr("Choose a journal folder without a symbolic link.");
+        return result;
+    }
+    const Files files = filesIn(m_data, &result.leftOut);
     const QVector<Copy> made = copies();
     if (files.isEmpty() || (!made.isEmpty() && filesIn(folder() + '/' + made.first().name) == files))
         return result;
@@ -103,11 +116,18 @@ BackupStore::Result BackupStore::make(const QDateTime &now) const {
 bool BackupStore::copyTo(const QString &name, const Files &files, Result *result) const {
     // Under another name until it is whole, so a copy cut short by a full disk
     // or a power cut is never taken for a good one.
-    const QString partial = folder() + '/' + Partial;
-    QDir(partial).removeRecursively();
+    if (QFileInfo(folder()).isSymLink() || !PrivateStorage::makePath(folder())) {
+        result->problem = TextFile::tr("The folder %1 can't be created").arg(folder());
+        return false;
+    }
+    QTemporaryDir partial(folder() + "/.partial-XXXXXX");
+    if (!partial.isValid()) {
+        result->problem = partial.errorString();
+        return false;
+    }
     for (auto it = files.cbegin(); it != files.cend(); ++it) {
-        const QString to = partial + '/' + it.key();
-        if (!QDir().mkpath(QFileInfo(to).absolutePath())) {
+        const QString to = partial.filePath(it.key());
+        if (!PrivateStorage::makePath(QFileInfo(to).absolutePath())) {
             result->problem = TextFile::tr("The folder %1 can't be created").arg(QFileInfo(to).absolutePath());
             return false;
         }
@@ -117,36 +137,52 @@ bool BackupStore::copyTo(const QString &name, const Files &files, Result *result
             result->leftOut << QFileInfo(it.key()).fileName();
             continue;
         }
-        original.close();
-        if (!original.copy(to)) {
-            result->problem = original.errorString();
-            QDir(partial).removeRecursively();
+        // Copy the bytes, never the source permissions. The timestamp tells
+        // the next backup whether this entry has changed.
+        QFile copy(to);
+        if (!copy.open(QIODevice::WriteOnly | QIODevice::NewOnly, PrivateStorage::FileMode)) {
+            result->problem = copy.errorString();
             return false;
         }
-        // The time says later whether the day has changed since. A day marked
-        // read-only comes with that mark, which would keep the time from it.
-        QFile copy(to);
-        copy.setPermissions(copy.permissions() | QFileDevice::WriteOwner);
-        if (copy.open(QIODevice::ReadWrite))
-            copy.setFileTime(it->modified, QFileDevice::FileModificationTime);
+        while (!original.atEnd()) {
+            const QByteArray block = original.read(65536);
+            if (original.error() != QFileDevice::NoError || copy.write(block) != block.size()) {
+                result->problem = original.error() != QFileDevice::NoError ? original.errorString() : copy.errorString();
+                return false;
+            }
+        }
+        if (copy.pos() != it->size) {
+            result->problem = TextFile::tr("A file changed during the backup. Please try again.");
+            return false;
+        }
+        if (!copy.flush() || !copy.setFileTime(it->modified, QFileDevice::FileModificationTime)) {
+            result->problem = copy.errorString();
+            return false;
+        }
     }
-    if (!QDir(folder()).rename(Partial, name)) {
+    if (!QDir().rename(partial.path(), folder() + '/' + name)) {
         result->problem = TextFile::tr("The folder %1 can't be created").arg(folder() + '/' + name);
         return false;
     }
+    partial.setAutoRemove(false);
     return true;
 }
 
 BackupStore::Result BackupStore::restore(const QString &name, const QDateTime &now) const {
     Result result;
     const QString from = folder() + '/' + name;
-    const Files wanted = filesIn(from);
-    if (name.contains('/') || wanted.isEmpty()) {
+    if (name.isEmpty() || name.startsWith('.') || name.contains('/') || QFileInfo(folder()).isSymLink()
+        || QFileInfo(from).isSymLink() || QFileInfo(m_data + '/' + m_entries).isSymLink()) {
+        result.problem = TextFile::tr("There is nothing in this copy");
+        return result;
+    }
+    const Files wanted = filesIn(from, &result.leftOut);
+    if (wanted.isEmpty()) {
         result.problem = TextFile::tr("There is nothing in this copy");
         return result;
     }
 
-    const Files present = filesIn(m_data);
+    const Files present = filesIn(m_data, &result.leftOut);
     if (!present.isEmpty()) {
         QDateTime stamp = now;
         while (QFileInfo::exists(folder() + '/' + stamp.toString(StampFormat) + BeforeRestore))
@@ -167,8 +203,12 @@ BackupStore::Result BackupStore::restore(const QString &name, const QDateTime &n
             continue;
         }
         const QByteArray bytes = copy.readAll();
+        if (copy.error() != QFileDevice::NoError) {
+            result.problem = copy.errorString();
+            return result;
+        }
         const TextFile current = TextFile::read(path);
-        if (current.state != TextFile::Missing && current.bytes == bytes)
+        if (current.state == TextFile::Readable && current.bytes == bytes)
             continue;
         if (!TextFile::write(path, bytes, &result.problem))
             return result;
@@ -190,6 +230,11 @@ void BackupStore::prune() const {
 
 bool BackupStore::keepReplaced(const QDate &day, const QByteArray &bytes, const QDateTime &now, QString *problem) const {
     const QString replaced = folder() + QStringLiteral("/replaced");
+    if (QFileInfo(folder()).isSymLink() || QFileInfo(replaced).isSymLink()) {
+        if (problem)
+            *problem = TextFile::tr("The folder %1 can't be created").arg(replaced);
+        return false;
+    }
     QString path;
     for (QDateTime stamp = now; path.isEmpty() || QFileInfo::exists(path); stamp = stamp.addSecs(1))
         path = replaced + '/' + day.toString(Qt::ISODate) + QStringLiteral("_replaced-") + stamp.toString(StampFormat)

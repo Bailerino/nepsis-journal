@@ -1,4 +1,5 @@
 #include "printedbook.h"
+#include "privatestorage.h"
 
 #include <QFontDatabase>
 #include <QPainter>
@@ -99,9 +100,9 @@ PrintedBook::PrintedBook(const QString &title, const QList<Paragraph> &text)
 
 QString PrintedBook::save(const QString &path) const {
     QSaveFile file(path);
-    file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly))
-        return file.errorString();
+    const QString problem = PrivateStorage::open(file);
+    if (!problem.isEmpty())
+        return problem;
     draw(&file);
     return file.commit() ? QString() : file.errorString();
 }

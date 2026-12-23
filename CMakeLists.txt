@@ -35,6 +35,7 @@ set_tests_properties(nepsis_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscre
 # `cmake --install build --prefix ~/.local` puts the app in the launcher
 # before it is packaged; a package installs the same files under /usr.
 include(GNUInstallDirs)
+install(FILES tools/private-data.py DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/nepsis)
 install(TARGETS nepsis RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES share/nepsis.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES share/nepsis.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)

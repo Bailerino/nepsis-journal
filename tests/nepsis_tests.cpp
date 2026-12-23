@@ -38,6 +38,7 @@
 #include <functional>
 #include <numeric>
 #include <sys/resource.h>
+#include <sys/stat.h>
 
 #include "backend.h"
 #include "backups.h"
@@ -2865,6 +2866,98 @@ private slots:
         QTRY_VERIFY(backend.confessionNotes().isEmpty());
         QVERIFY(backend.settle());
         QVERIFY(!QFileInfo::exists(path));
+    }
+
+    void newAndReplacedFilesArePrivate() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString root = dir.path() + "/nepsis";
+        const QString days = root + "/entries";
+        const QString day = days + "/2026-12-01.md";
+        const QString pdf = dir.path() + "/book.pdf";
+        const auto mode = [](const QString &path) {
+            struct stat st{};
+            return ::lstat(QFile::encodeName(path).constData(), &st) == 0 ? int(st.st_mode & 0777) : -1;
+        };
+        // Even a permissive environment must leave every new component private.
+        QVERIFY(::chmod(QFile::encodeName(dir.path()).constData(), 0755) == 0);
+        JournalEntry entry;
+        entry.date = QDate(2026, 12, 1);
+        entry.morningGratitude = "A test day";
+        const JournalStore journal(days);
+        QVERIFY(journal.save(entry));
+        QCOMPARE(mode(root), 0700);
+        QCOMPARE(mode(days), 0700);
+        QCOMPARE(mode(day), 0600);
+        QVERIFY(::chmod(QFile::encodeName(day).constData(), 0644) == 0);
+        entry.morningGratitude = "An edit";
+        QVERIFY(journal.save(entry));
+        QCOMPARE(mode(day), 0600);
+
+        QString error;
+        NotesFile notes(root + "/confession-prep.md");
+        notes.setText("Fictional notes");
+        QVERIFY(notes.save(&error));
+        QCOMPARE(mode(notes.path()), 0600);
+        SettingsFile settings(root + "/nepsis.json");
+        QVERIFY(settings.save([](QJsonObject &s) { s.insert("demo", true); }, &error));
+        QCOMPARE(mode(settings.path()), 0600);
+        const PrintedBook book("Test", {{JournalBook::Paragraph::Words, "Example"}});
+        QCOMPARE(book.save(pdf), QString());
+        QCOMPARE(mode(pdf), 0600);
+        QVERIFY(::chmod(QFile::encodeName(pdf).constData(), 0644) == 0);
+        QCOMPARE(book.save(pdf), QString());
+        QCOMPARE(mode(pdf), 0600);
+        QCOMPARE(mode(dir.path()), 0755); // preserve the chosen export folder
+
+        const QDateTime now(entry.date, QTime(9, 0));
+        const BackupStore store(root, days);
+        const QByteArray before = read(day);
+        QVERIFY(::chmod(QFile::encodeName(day).constData(), 0644) == 0);
+        QVERIFY(store.make(now).made);
+        const QString name = store.copies().first().name;
+        const QString backup = store.folder() + "/" + name;
+        QCOMPARE(mode(store.folder()), 0700);
+        QCOMPARE(mode(backup), 0700);
+        QCOMPARE(mode(backup + "/entries"), 0700);
+        QCOMPARE(mode(backup + "/entries/2026-12-01.md"), 0600);
+        QCOMPARE(mode(backup + "/nepsis.json"), 0600);
+        QVERIFY(!QFileInfo::exists(backup + "/confession-prep.md"));
+        QVERIFY(write(day, "Another edit"));
+        QVERIFY(store.restore(name, now.addSecs(1)).made);
+        QCOMPARE(read(day), before);
+        QCOMPARE(mode(day), 0600);
+        QVERIFY(store.keepReplaced(entry.date, before, now, &error));
+        QCOMPARE(mode(store.folder() + "/replaced"), 0700);
+        QCOMPARE(mode(store.folder() + "/replaced/2026-12-01_replaced-2026-12-01_09-00-00.md"), 0600);
+    }
+
+    void privateWritesRespectLinksAndReadOnlyFiles() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString target = dir.path() + "/outside";
+        const QString link = dir.path() + "/2026-12-02.md";
+        QVERIFY(write(target, "Original"));
+        QVERIFY(QFile::link(target, link));
+        QString error;
+        QVERIFY(!TextFile::write(link, "Change", &error));
+        QVERIFY(!error.isEmpty());
+        QVERIFY(QFileInfo(link).isSymLink());
+        QVERIFY(QFile::setPermissions(target, QFile::ReadOwner));
+        QVERIFY(!TextFile::write(target, "Change", &error));
+        QCOMPARE(read(target), QByteArray("Original"));
+
+        const BackupStore store(dir.path(), dir.path());
+        const QDateTime now(QDate(2026, 12, 1), QTime(9, 0));
+        QVERIFY(store.make(now).leftOut.contains("2026-12-02.md"));
+        QTemporaryDir outside;
+        QVERIFY(outside.isValid());
+        QVERIFY(QFile::link(outside.path(), store.folder()));
+        QVERIFY(write(dir.path() + "/2026-12-01.md", "Sample"));
+        QVERIFY(!store.make(now).problem.isEmpty());
+        QVERIFY(!store.restore("..", now).made);
+        QVERIFY(!store.keepReplaced(now.date(), "Text", now, &error));
+        QVERIFY(QDir(outside.path()).isEmpty());
     }
 
     void weeklyCopiesAreMadeAndKept() {

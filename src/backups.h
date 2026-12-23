@@ -55,7 +55,7 @@ private:
     };
     using Files = QHash<QString, Stamp>; // by path, relative to the journal's folder
 
-    Files filesIn(const QString &data) const;
+    Files filesIn(const QString &data, QStringList *leftOut = nullptr) const;
     bool copyTo(const QString &name, const Files &files, Result *result) const;
     void prune() const;
 

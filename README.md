@@ -14,7 +14,21 @@ It is made for [Omarchy](https://omarchy.org), and follows its theme.
 
 ## Install
 
-On Omarchy or another Arch Linux, install what it is built with:
+On **Omarchy or Arch Linux**, run this as your normal user to install or update Nepsis.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Bailerino/nepsis-journal/master/install.sh | bash
+```
+
+This runs [the installer](install.sh) from GitHub. Read it first if you prefer.
+Only missing system packages need `sudo`. The installer checks the source
+commit against the SSH signing key in the script before building, installs to
+`~/.local` and removes the temporary build. The initial download relies on
+your trust in this repository and GitHub. Restart Nepsis after updating.
+
+### Build manually
+
+Install the build dependencies on Arch Linux.
 
 ```bash
 sudo pacman -S --needed git base-devel cmake dbus qt6-base qt6-declarative qt6-svg
@@ -31,7 +45,61 @@ cmake --install build --prefix ~/.local
 
 It is now in your launcher, and `~/.local/bin/nepsis` starts it from a terminal. The first time, it says which calendar and fasts it shows, and you keep them or choose others.
 
-To update, run `git pull` in that folder, then the last two commands again. To remove it, turn off any reminders in its settings and delete the files listed in `build/install_manifest.txt`; your journal in `~/.local/share/nepsis` stays.
+For a manual update, run `git pull` in that folder, then the last two commands again. To remove a manual install, disable reminders and remove the files listed in `build/install_manifest.txt`.
+For a quick install, disable reminders and remove `~/.local/bin/nepsis`,
+`~/.local/libexec/nepsis/private-data.py`, `~/.local/share/applications/nepsis.desktop`,
+`~/.local/share/icons/hicolor/scalable/apps/nepsis.svg` and `~/.local/share/licenses/nepsis/`.
+Your journal in `~/.local/share/nepsis/` stays.
+
+## Privacy and existing journals
+
+Nepsis saves **unencrypted text** on this computer. The standard data folder is
+`~/.local/share/nepsis/` (or `$XDG_DATA_HOME/nepsis/`). Daily Markdown files
+live in `entries/`. The folder also holds settings, prayer lists, custom sayings,
+`confession-prep.md` and any recovery drafts in `unsaved/`. If you set
+`NEPSIS_DATA_DIR`, it points to the days. When that directory is named
+`entries`, the other files live one level up. Otherwise they live beside the days.
+
+On Linux filesystems that support Unix permissions, Nepsis creates journal
+folders with owner-only access (`700`) and saves private files and exported
+PDFs with owner read/write access (`600`). Use a folder you control. Programs
+running as you and system administrators can still read your files. Other
+editors and sync services may change permissions or keep separate copies.
+
+### After updating
+
+Older files can still be readable by other accounts. Close Nepsis and pause
+sync. After installing, check the standard data folder with Python 3.
+
+```bash
+python3 ~/.local/libexec/nepsis/private-data.py
+```
+
+The check reports counts and changes nothing. To remove extra access, run
+`python3 ~/.local/libexec/nepsis/private-data.py --apply` as your normal user, then repeat the
+check. This also removes group access you may have granted on purpose.
+It keeps read-only files read-only and skips links. Review skipped items,
+custom locations and older exported PDFs separately. The app leaves
+existing parent folders alone.
+
+### Copies and removal
+
+- Nepsis keeps up to eight weekly copies when data changes, three copies
+  from before restores and twenty replaced days in `backups/`. These can
+  include examinations, names and settings. The separate confession scratchpad
+  stays out of these backups.
+- For disk failure, close the app and copy the data folder to encrypted
+  storage. A full manual copy **includes** the scratchpad unless you exclude
+  it. Keep personal data out of the source repository.
+- A PDF includes the selected book contents. Clipboard history may retain a
+  copied summary, including any details you choose to add. Links can open a
+  browser, and desktop reminders can appear on a locked screen.
+- To remove your data, disable reminders, close Nepsis, pause sync and
+  verify the folder location before deleting the dedicated journal folder.
+  In a shared folder, remove only your journal files. Check the trash, PDFs,
+  clipboard history, sync histories and external backups separately.
+
+[Report a security issue privately](SECURITY.md).
 
 ## A Look Inside
 

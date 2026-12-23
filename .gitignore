@@ -1,2 +1,31 @@
 /build/
 __pycache__/
+
+# Journals, local settings, recovery copies and exports
+entries/
+backups/
+unsaved/
+[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md
+confession-prep.md
+intercessions.md
+commemorations.md
+custom-quotes.md
+nepsis.json
+*.pdf
+
+# Credentials and local build artifacts
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_ed25519*
+id_rsa*
+*.log
+*.swp
+*~
+/build-*/
+/cmake-build-*/
+/CMakeUserPresets.json
