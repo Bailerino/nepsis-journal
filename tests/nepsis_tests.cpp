@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QGlyphRun>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -19,6 +20,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QRandomGenerator>
+#include <QRawFont>
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QTextBlock>
@@ -1600,6 +1602,26 @@ private slots:
         // Its feasts are those of the calendar that is kept.
         backend.setCalendarStyle("julian");
         QCOMPARE(told(*book), (QStringList{"Sunday, December 20", "Gratitude. Snow."}));
+    }
+
+    // The typeface came with signs that it drew instead of certain words, after an
+    // asterisk or a caret.
+    void everyWordIsDrawnInItsOwnLetters() {
+        for (const QString file : {":/fonts/EBGaramond.ttf", ":/fonts/EBGaramond-Italic.ttf"}) {
+            const QRawFont font(file, 20);
+            QVERIFY(font.isValid());
+            for (const QString word : {"*second*", "*source*", "*common*", "*direct*", "*unknown*", "*mediated*", "*recommend*",
+                                       "*co-author*", "*gossip*", "^second", "^source", "2^2", "x^10"}) {
+                QTextLayout layout(word);
+                layout.setRawFont(font);
+                layout.beginLayout();
+                layout.createLine();
+                layout.endLayout();
+                const QList<QGlyphRun> drawn = layout.glyphRuns();
+                QCOMPARE(drawn.size(), 1);
+                QVERIFY2(drawn[0].glyphIndexes() == font.glyphIndexesForString(word), qPrintable(file + ' ' + word));
+            }
+        }
     }
 
     // Every word has to stand somewhere in the day, whatever its case and accents.

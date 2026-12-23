@@ -92,7 +92,7 @@ cmake --install build --prefix ~/.local
 
 ## Typeface
 
-Headings and journal text are set in [EB Garamond](https://github.com/octaviopardo/EBGaramond12), bundled under the SIL Open Font License 1.1 (`src/fonts/OFL.txt`).
+Headings and journal text are set in [EB Garamond](https://github.com/octaviopardo/EBGaramond12), bundled under the SIL Open Font License 1.1 (`src/fonts/OFL.txt`) without the signs it draws instead of certain words (`tools/plain-font.py`).
 
 ## The Sayings and Their Books
 
