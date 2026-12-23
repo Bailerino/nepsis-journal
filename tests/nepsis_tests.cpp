@@ -34,6 +34,7 @@
 #include <QtQuickTest/quicktest.h>
 #include <QtTest>
 #include <csignal>
+#include <functional>
 #include <numeric>
 #include <sys/resource.h>
 
@@ -1053,6 +1054,23 @@ private slots:
             }
         }
         QVERIFY2(tooSoon.isEmpty(), qPrintable(tooSoon.join("; ")));
+    }
+
+    // Qt has no year before the first, whose Pascha this January would go by. A file
+    // with such a date must not keep the rest of the journal shut.
+    void theFirstOfAllDaysOpensToo() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/0001-01-01.md", "## Reflection\n\nLong ago.\n"));
+        Backend backend(dir.path(), QDate(2026, 12, 23));
+        QCOMPARE(backend.entries().size(), 1);
+        backend.selectDate(QStringLiteral("0001-01-01"));
+        QCOMPARE(backend.reflectionBody(), QStringLiteral("Long ago."));
+        for (const auto style : {CalendarStyle::RevisedJulian, CalendarStyle::OldCalendar}) {
+            for (QDate date(1, 1, 1); date.year() == 1; date = date.addDays(1))
+                QVERIFY2(!Sayings::forDay(date, style).text.isEmpty(), qPrintable(date.toString(Qt::ISODate)));
+        }
+        backend.previousDay();
+        QVERIFY(!backend.quoteText().isEmpty());
     }
 
     void markdownRoundTripAndAtomicSave() {
@@ -5636,6 +5654,56 @@ private slots:
         app.picture("put-back");
         QMetaObject::invokeMethod(confirm, "clicked");
         QTRY_COMPARE(app.backend.morningGratitude(), QStringLiteral("Before."));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    // Left to guess, Qt takes such words for markup and shows something else, or
+    // fetches a picture that they name.
+    void whatTheUserWroteIsShownAsItStands() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkdir("entries"));
+        QVERIFY(write(dir.path() + "/entries/2025-12-23.md", "## Morning\n\n### Gratitude\n<i>a memory</i>\n"));
+        QVERIFY(write(dir.path() + "/entries/2026-12-22.md",
+                      "---\nevening_states: [<i>a state</i>]\nevening_thoughts: [<i>a thought</i>]\n---\n\n"
+                      "## Morning\n\n### Watchfulness\n<i>a guard</i>\n\n## Evening\n\n### Examination\n<i>a failing</i>\n"));
+        QVERIFY(write(dir.path() + "/entries/2026-12-23.md",
+                      "---\nquote_text: \"<i>a saying</i>\"\nquote_author: \"<i>an elder</i>\"\nquote_source: \"<i>a letter</i>\"\n---\n\n"
+                      "<i>by hand</i>\n\n## Morning\n\n### Gratitude\n<i>a gift</i>\n"));
+        QVERIFY(write(dir.path() + "/intercessions.md",
+                      "## For the Living\n\n- <i>a name</i> — <i>a note</i> [name day: 12-23]\n"));
+        QVERIFY(write(dir.path() + "/custom-quotes.md", "- \"<i>my saying</i>\" — <i>my elder</i> (<i>my source</i>)\n"));
+        QVERIFY(write(dir.path() + "/confession-prep.md", "<i>my notes</i>\n"));
+        QVERIFY(write(dir.path() + "/nepsis.json", "{\"customPrompts\": {\"morningGratitude\": \"<i>my question</i>\"}}"));
+
+        TestWindow app(dir.path(), QDate(2026, 12, 23));
+        QVERIFY(app.isReady());
+        app.window->setProperty("mode", 0);
+        app.backend.setIncludeMorningWatchfulness(true);
+        QString met;
+        QStringList guessed;
+        const std::function<void(const QString &, QQuickItem *)> look = [&](const QString &view, QQuickItem *in) {
+            const QString shown = in->property("text").toString();
+            if (shown.contains(QStringLiteral("<i>")) && in->property("textFormat").isValid()) {
+                met += shown + '\n';
+                if (in->property("textFormat").toInt() != Qt::PlainText)
+                    guessed << view + ": " + shown;
+            }
+            for (QQuickItem *child : in->childItems()) {
+                if (child->isVisible())
+                    look(view, child);
+            }
+        };
+        for (const QString view : {"journal", "day", "intercessions", "confession", "patterns", "settings"}) {
+            QMetaObject::invokeMethod(app.window, "showView", Q_ARG(QVariant, view));
+            app.find("confessionView")->setProperty("covered", false);
+            app.find("confessionView")->setProperty("gatheredShown", true);
+            QVERIFY(QQuickTest::qWaitForPolish(app.window));
+            look(view, app.window->contentItem());
+        }
+        QVERIFY2(guessed.isEmpty(), qPrintable('\n' + guessed.join('\n')));
+        for (const char *words : {"a memory", "a state", "a thought", "a guard", "a failing", "a saying", "an elder", "a letter", "by hand", "a gift",
+                                  "a name", "a note", "my saying", "my elder", "my source", "my notes", "my question"})
+            QVERIFY2(met.contains(QStringLiteral("<i>%1</i>").arg(QLatin1String(words))), words);
         QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
     }
 

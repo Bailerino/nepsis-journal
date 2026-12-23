@@ -87,6 +87,7 @@ Item {
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignBaseline
                 text: root.entry.name || ""
+                textFormat: Text.PlainText
                 // At the edge where the row begins, in whatever letters it is written.
                 horizontalAlignment: Text.AlignLeft
                 font.family: root.winRoot.serifFont
@@ -127,6 +128,7 @@ Item {
             Layout.fillWidth: true
             visible: text.length > 0
             text: root.entry.note || ""
+            textFormat: Text.PlainText
             horizontalAlignment: Text.AlignLeft
             font.family: root.winRoot.serifFont
             font.pixelSize: root.winRoot.px(16)

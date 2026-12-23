@@ -194,9 +194,10 @@ QVector<int> openingsFrom(int year, CalendarStyle style) {
 }
 
 int openingOn(const LiturgicalDay &day, CalendarStyle style) {
-    if (!day.date.isValid())
-        return 0;
     const int year = day.pascha < 0 ? day.date.year() - 1 : day.date.year();
+    // No Pascha to count from comes before that of the first year.
+    if (!day.date.isValid() || year < 1)
+        return 0;
     // Days are read on another thread too, when files change.
     static QMutex mutex;
     static QHash<QPair<int, int>, QVector<int>> known;

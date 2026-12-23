@@ -60,6 +60,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: counts.length > 0
         text: counts.map(function(one) { return qsTr("%1 · %2").arg(one.label).arg(one.count) }).join("     ")
+        textFormat: Text.PlainText // a word of the user's own is told as it is
         font.pixelSize: root.winRoot.textUi
         lineHeight: 1.3
         wrapMode: Text.Wrap
@@ -225,6 +226,7 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 visible: text.length > 0
                                 text: entry.modelData.thoughts.join(" · ")
+                                textFormat: Text.PlainText
                                 font.pixelSize: root.winRoot.textUi
                                 wrapMode: Text.Wrap
                                 color: root.winRoot.textSecondary
@@ -233,6 +235,7 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 visible: text.length > 0
                                 text: entry.modelData.examination || ""
+                                textFormat: Text.PlainText
                                 font.family: root.winRoot.serifFont
                                 font.pixelSize: root.winRoot.textWriting
                                 wrapMode: Text.Wrap
@@ -242,6 +245,7 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 visible: (entry.modelData.watchfulness || "").length > 0
                                 text: qsTr("Morning watchfulness: %1").arg(entry.modelData.watchfulness || "")
+                                textFormat: Text.PlainText
                                 font.family: root.winRoot.serifFont
                                 font.pixelSize: root.winRoot.px(16)
                                 wrapMode: Text.Wrap

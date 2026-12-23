@@ -12,6 +12,7 @@ Label {
 
     color: opens && hover.hovered ? theme.accent : restingColor
     wrapMode: Text.Wrap
+    textFormat: Text.PlainText // they may be the user's own
 
     // Only the words answer, not the empty line after them.
     Item {

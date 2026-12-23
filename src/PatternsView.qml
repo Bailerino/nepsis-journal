@@ -314,6 +314,7 @@ ColumnLayout {
                         Label {
                             Layout.fillWidth: true
                             text: memory.modelData.excerpt || qsTr("Recorded reflection")
+                            textFormat: Text.PlainText
                             font.family: root.winRoot.serifFont
                             font.pixelSize: root.winRoot.textWriting
                             wrapMode: Text.Wrap

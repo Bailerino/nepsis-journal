@@ -229,6 +229,7 @@ ColumnLayout {
                         Label {
                             Layout.fillWidth: true
                             text: qsTr("“%1”").arg(quote.modelData.text)
+                            textFormat: Text.PlainText
                             font.family: root.winRoot.serifFont
                             font.pixelSize: root.winRoot.textWriting
                             wrapMode: Text.Wrap
@@ -239,6 +240,7 @@ ColumnLayout {
                             text: quote.modelData.source && quote.modelData.source.length > 0
                                 ? qsTr("— %1 · %2").arg(quote.modelData.author).arg(quote.modelData.source)
                                 : qsTr("— %1").arg(quote.modelData.author)
+                            textFormat: Text.PlainText
                             font.pixelSize: root.winRoot.px(12)
                             color: root.winRoot.textMuted
                             elide: Text.ElideRight

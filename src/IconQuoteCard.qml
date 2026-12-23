@@ -146,6 +146,7 @@ Item {
             objectName: "quoteTextLabel"
             Layout.fillWidth: true
             text: qsTr("“%1”").arg(backend.quoteText)
+            textFormat: Text.PlainText
             font.family: root.winRoot.serifFont
             // A long one is set smaller too, or it would push the page away.
             font.pixelSize: root.compact || saying.width < root.winRoot.px(360) || backend.quoteText.length > 240
@@ -170,6 +171,7 @@ Item {
                     objectName: "quoteAuthorLabel"
                     Layout.fillWidth: true
                     text: qsTr("— %1").arg(backend.quoteAuthor)
+                    textFormat: Text.PlainText
                     font.pixelSize: root.winRoot.textUi
                     color: root.winRoot.textSecondary
                     elide: Text.ElideRight

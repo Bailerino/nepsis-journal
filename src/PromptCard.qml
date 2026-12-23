@@ -71,6 +71,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: root.question.length > 0
         text: root.question
+        textFormat: Text.PlainText // it may be the user's own
         font.family: root.winRoot.serifFont
         font.pixelSize: root.winRoot.textQuestion
         wrapMode: Text.Wrap
