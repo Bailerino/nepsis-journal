@@ -35,8 +35,12 @@ ApplicationWindow {
     readonly property int pageWidth: px(680)
 
     // True from the first keystroke until the editor loses focus, so the
-    // saying steps back while the user writes.
+    // saying steps back while the user writes, if it is in view at all.
     property bool writing: false
+    function beginWriting() {
+        if (mainFlick.contentY < quoteCard.height)
+            writing = true
+    }
 
     // Gold marks what is sacred (icons, feasts, rubrics); the theme's accent
     // marks what the user acts on. Nothing takes both.
@@ -59,6 +63,8 @@ ApplicationWindow {
     property string activeView: typeof initialView !== "undefined" ? initialView : "journal"
     // The journal and the Church's day are each open on a date of their own.
     readonly property bool onTheDay: activeView === "day"
+    readonly property bool onTheJournalsDay: activeView === "journal"
+                                             || (onTheDay && backend.churchDay.dateIso === backend.currentDateIso)
     readonly property bool onTheBook: activeView === "book"
     readonly property string bookTitle: {
         void(translator.language)
@@ -157,24 +163,34 @@ ApplicationWindow {
             return
         if (entry.page >= 0)
             mode = entry.page
-        soughtWords = entry
-    }
-
-    // Brought into sight once the page they are on is laid out, and before it is
-    // drawn.
-    property var soughtWords: null
-    Connections {
-        target: win
-        enabled: win.soughtWords !== null
-        function onAfterAnimating() {
-            const sought = win.soughtWords
-            win.soughtWords = null
-            const words = sought.answer === "otherText" ? otherWriting : promptSection.cards[sought.answer]
+        onceLaidOut = function() {
+            const cards = Object.assign({ throughTheFast: fastCard, otherText: otherWriting }, promptSection.cards)
+            const words = cards[entry.answer]
             if (!words)
                 return
-            const place = words.input.mapToItem(mainFlick.contentItem, words.input.positionToRectangle(sought.at))
+            const place = words.input.mapToItem(mainFlick.contentItem, words.input.positionToRectangle(entry.at))
             if (place.y + 2 * place.height > mainFlick.height)
-                mainFlick.contentY = Math.min(place.y - mainFlick.height / 3, mainFlick.contentHeight - mainFlick.height)
+                jumpTo(place.y - mainFlick.height / 3)
+        }
+    }
+
+    // The Day, where one of the Fathers is read through the fast.
+    function openFastReading() {
+        showView("day")
+        onceLaidOut = function() {
+            jumpTo(dayView.item.fastReading.mapToItem(mainFlick.contentItem, 0, 0).y - 28)
+        }
+    }
+
+    // Finds a place on a page once it is laid out, and before it is drawn.
+    property var onceLaidOut: null
+    Connections {
+        target: win
+        enabled: win.onceLaidOut !== null
+        function onAfterAnimating() {
+            const find = win.onceLaidOut
+            win.onceLaidOut = null
+            find()
         }
     }
 
@@ -205,6 +221,9 @@ ApplicationWindow {
         backend.goToToday()
     }
 
+    function jumpTo(y) {
+        mainFlick.contentY = Math.max(0, Math.min(y, mainFlick.contentHeight - mainFlick.height))
+    }
     function scrollTo(y) {
         pageScroll.to = Math.max(0, Math.min(y, mainFlick.contentHeight - mainFlick.height))
         pageScroll.restart()
@@ -289,6 +308,7 @@ ApplicationWindow {
 
     Connections {
         target: backend
+        enabled: win.activeView === "journal"
         function onEntryReloaded() {
             mainFlick.contentY = 0
             pageFade.restart()
@@ -306,10 +326,17 @@ ApplicationWindow {
         target: backend.churchDay
         enabled: win.onTheDay
         function onTurned() {
+            if (!sidebar.typing)
+                win.putDownPen()
             pageScroll.stop()
             mainFlick.contentY = 0
             pageFade.restart()
         }
+    }
+    Binding {
+        target: backend.churchDay
+        property: "held"
+        value: win.writingOnTheDay
     }
 
     // Typing-safe shortcuts: every global shortcut uses Ctrl, Alt, or F1 so bare
@@ -335,6 +362,8 @@ ApplicationWindow {
                 win.drawerOpen = false
             else if (intercessionsView.nameOpen)
                 intercessionsView.close()
+            else if (win.writingOnTheDay)
+                win.putDownPen()
             else
                 win.openJournalView()
         }
@@ -362,9 +391,11 @@ ApplicationWindow {
 
     Shortcut { sequence: "Space"; enabled: win.confessionCovered && win.inFront; onActivated: confessionView.covered = false }
 
-    // The Day and the book are read and not written on, so there the bare keys turn
-    // the page. The sidebar's search, while it is typed in, keeps them for itself.
-    readonly property bool reading: (onTheDay || onTheBook) && inFront
+    // The Day and the book are for reading, so there the bare keys turn the page. The
+    // sidebar's search, while it is typed in, keeps them for itself, and so does the
+    // one place on The Day that is written on.
+    readonly property bool writingOnTheDay: onTheDay && dayView.item !== null && dayView.item.writing
+    readonly property bool reading: (onTheDay || onTheBook) && !writingOnTheDay && inFront
     Shortcut { sequences: ["Space", "PgDown"]; enabled: win.reading; onActivated: win.scrollBy(mainFlick.height * 0.85) }
     Shortcut { sequences: ["Shift+Space", "PgUp"]; enabled: win.reading; onActivated: win.scrollBy(-mainFlick.height * 0.85) }
     Shortcut { sequence: "Down"; enabled: win.reading; onActivated: win.scrollBy(win.px(72)) }
@@ -581,7 +612,7 @@ ApplicationWindow {
                 // being written: the user picks which to keep.
                 Banner {
                     objectName: "externalConflictBanner"
-                    visible: backend.externalConflict && win.activeView === "journal"
+                    visible: backend.externalConflict && win.onTheJournalsDay
                     winRoot: win
                     text: qsTr("This day was also changed outside Nepsis. The version you don't choose is kept in backups/replaced.")
                     Pill {
@@ -600,7 +631,7 @@ ApplicationWindow {
 
                 Banner {
                     objectName: "fileProblemBanner"
-                    visible: backend.fileProblem.length > 0 && win.activeView === "journal"
+                    visible: backend.fileProblem.length > 0 && win.onTheJournalsDay
                     winRoot: win
                     tint: theme.colors.red || "#b04040"
                     text: qsTr("%1 can't be read, so Nepsis is leaving it alone: %2").arg(backend.currentDateIso + ".md").arg(backend.fileProblem)
@@ -675,7 +706,7 @@ ApplicationWindow {
                         objectName: "barePage"
                         width: mainFlick.width
                         height: Math.max(mainFlick.height, mainFlick.contentHeight)
-                        enabled: win.activeView === "journal" || win.confessionCovered
+                        enabled: win.activeView === "journal" || win.writingOnTheDay || win.confessionCovered
                         onClicked: win.confessionCovered ? confessionView.covered = false : win.putDownPen()
                     }
 
@@ -698,6 +729,7 @@ ApplicationWindow {
                             compact: win.writing
                             onContemplateRequested: iconLightbox.open()
                             onDayRequested: win.showView("day")
+                            onFastRequested: win.openFastReading()
                             onNamesRequested: win.showView("intercessions")
 
                             // Resizing above the visible part would move the
@@ -797,14 +829,34 @@ ApplicationWindow {
                             // A file that can't be read can't be saved to either.
                             enabled: backend.fileProblem.length === 0
                             opacity: enabled ? 1 : 0.35
-                            onWritingStarted: {
-                                if (mainFlick.contentY < quoteCard.height)
-                                    win.writing = true
-                            }
+                            onWritingStarted: win.beginWriting()
                             onWritingEnded: win.writing = false
                             onCursorViewportRequested: function(ed, rect) {
                                 win.ensureCursorVisible(ed, rect)
                             }
+                        }
+
+                        // What was written on The Day beside the Fathers' words. It
+                        // isn't taken away under the pen when it is emptied.
+                        PromptCard {
+                            id: fastCard
+                            objectName: "throughTheFast"
+                            Layout.fillWidth: true
+                            // As far from the last question as they are from each other.
+                            Layout.topMargin: win.px(30) - mainColumn.spacing
+                            visible: backend.throughTheFast.trim().length > 0 || input.activeFocus
+                            winRoot: win
+                            eyebrow: qsTr("THROUGH THE FAST")
+                            question: ""
+                            placeholder: qsTr("Write what stays with you…")
+                            answer: backend.throughTheFast
+                            editorObjectName: "throughTheFastEditor"
+                            actionLabel: backend.fastReadingFrom.length > 0 ? qsTr("The reading") : ""
+                            onActionClicked: win.openFastReading()
+                            onEdited: function(v) { backend.setThroughTheFast(v) }
+                            onWritingStarted: win.beginWriting()
+                            onWritingEnded: win.writing = false
+                            onCursorViewportRequested: function(ed, rect) { win.ensureCursorVisible(ed, rect) }
                         }
 
                         OtherWriting {
@@ -950,7 +1002,9 @@ ApplicationWindow {
                         Item { Layout.fillWidth: true }
 
                         Label {
-                            text: win.onTheDay || win.onTheBook ? qsTr("Space Read On  ·  F1 Shortcuts")
+                            objectName: "footerHint"
+                            text: win.writingOnTheDay ? qsTr("Esc Back to Reading  ·  F1 Shortcuts")
+                                : win.onTheDay || win.onTheBook ? qsTr("Space Read On  ·  F1 Shortcuts")
                                 : win.confessionCovered ? qsTr("Space Uncover  ·  F1 Shortcuts")
                                 : qsTr("Ctrl+I Contemplate Icon  ·  F1 Shortcuts")
                             font.pixelSize: win.textCaption

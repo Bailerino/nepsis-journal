@@ -5,6 +5,7 @@
 
 #include <QDate>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 struct PatristicQuote {
@@ -21,8 +22,8 @@ struct PatristicQuote {
 namespace Sayings {
 
 const QVector<PatristicQuote> &all();
-// In the order the sayings come to them.
-const QVector<QuotedBook> &books();
+// The keys of their books, in the order the sayings come to them.
+const QStringList &books();
 
 // The saying a day opens with: one of its feast's or its saint's own when
 // there is one, or else one for the season, or for any day. The same day in

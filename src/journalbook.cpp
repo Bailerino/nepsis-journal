@@ -168,7 +168,7 @@ QString JournalBook::pageOf(const JournalEntry &day) const {
         + answer(tr("Thanksgiving"), {}, day.eveningThanksgiving);
     if (m_withExaminations)
         words += answer(tr("Examination"), day.eveningThoughts, day.eveningExamination);
-    words += answer(tr("Entrusting"), {}, day.eveningEntrusting);
+    words += answer(tr("Entrusting"), {}, day.eveningEntrusting) + answer(tr("Through the Fast"), {}, day.throughTheFast);
     if (day.hasReflection())
         words += paragraph("question", Patristics::inWords(day.reflectionPrompt)) + wordForWord(day.reflectionBody);
     if (hearts.isEmpty() && words.isEmpty())

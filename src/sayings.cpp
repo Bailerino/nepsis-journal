@@ -78,13 +78,10 @@ struct Collection {
     Collection() {
         const QJsonObject data = Library::dataFile(QStringLiteral("sayings.json"));
         const QJsonObject authors = data.value(QStringLiteral("authors")).toObject();
-        QStringList shelf;
         for (const QJsonValue &value : data.value(QStringLiteral("sayings")).toArray()) {
             const QString key = value[QStringLiteral("book")].toString();
-            if (!shelf.contains(key)) {
-                shelf << key;
-                books.append(Library::book(key));
-            }
+            if (!books.contains(key))
+                books << key;
             const QJsonObject author = authors.value(value[QStringLiteral("author")].toString()).toObject();
 
             Saying saying;
@@ -101,7 +98,7 @@ struct Collection {
         }
     }
 
-    QVector<QuotedBook> books;
+    QStringList books;
     QVector<Saying> sayings;
     QVector<PatristicQuote> quotes;
 };
@@ -225,7 +222,7 @@ const QVector<PatristicQuote> &all() {
     return collection().quotes;
 }
 
-const QVector<QuotedBook> &books() {
+const QStringList &books() {
     return collection().books;
 }
 

@@ -23,6 +23,7 @@
 #include <QThread>
 #include <QtQuickTest/quicktest.h>
 #include <QtTest>
+#include <numeric>
 
 #include "backend.h"
 #include "backups.h"
@@ -47,6 +48,7 @@
 #include "singleinstance.h"
 #include "theme.h"
 #include "thoughts.h"
+#include "throughthefast.h"
 #include "translator.h"
 
 namespace {
@@ -88,6 +90,19 @@ QQuickItem *item(QQuickItem *from, const QString &name) {
             return found;
     }
     return nullptr;
+}
+
+// The lines of a page that are shown with nothing in them, by what they stand in.
+QStringList blankLines(QQuickItem *page) {
+    QStringList blank;
+    for (QQuickItem *child : page->childItems()) {
+        if (!child->isVisible())
+            continue;
+        if (child->inherits("QQuickText") && child->height() > 0 && child->property("text").toString().isEmpty())
+            blank << QString::fromLatin1(page->metaObject()->className()) + ' ' + page->objectName();
+        blank << blankLines(child);
+    }
+    return blank;
 }
 
 JournalEntry markedDay(const QDate &date, const QStringList &evening, const QStringList &morning = {}) {
@@ -201,6 +216,11 @@ struct TestWindow {
         window->requestActivate();
         return QTest::qWaitForWindowActive(window);
     }
+    // The new size arrives as an event, and the page is laid out for it after that.
+    bool resize(const QSize &size) {
+        window->resize(size);
+        return QTest::qWaitFor([&] { return window->contentItem()->size() == size.toSizeF(); }) && QQuickTest::qWaitForPolish(window);
+    }
     QQuickItem *find(const QString &name) { return item(window->contentItem(), name); }
     void press(int key, Qt::KeyboardModifiers modifiers = {}) { QTest::keyClick(window, Qt::Key(key), modifiers); }
     void type(const QByteArray &text) {
@@ -265,6 +285,34 @@ struct OpenBook {
     bool isSettled() const {
         return QQuickTest::qWaitForPolish(app.window)
             && QTest::qWaitFor([this] { return !app.find("bookView")->property("onceLaidOut").value<QJSValue>().isCallable(); });
+    }
+
+    TestWindow &app;
+    QQuickItem *sheet;
+};
+
+// The Day in the window, with what the Fathers say on a day of the fast and the
+// place to write beside it.
+struct OpenDay {
+    explicit OpenDay(TestWindow &app) : app(app), sheet(app.find("mainFlick")) {}
+
+    QString view() const { return app.window->property("activeView").toString(); }
+    QString shown() const { return app.backend.churchDay()->dateIso(); }
+    QQuickItem *editor() const { return app.find("fastWritingEditor"); }
+    QString written() const { return editor()->property("text").toString(); }
+    qreal scrolled() const { return sheet->property("contentY").toReal(); }
+    qreal end() const { return sheet->property("contentHeight").toReal() - sheet->height(); }
+    bool isShown(const QString &name) const { return app.find(name) && app.find(name)->isVisible(); }
+    // The first line of what an item shows, from the top of the page's window.
+    qreal below(const QString &name) const { return app.find(name)->mapToItem(sheet, QPointF()).y(); }
+    // The writing at the foot of the page, with the pen in it.
+    bool takePen() const {
+        if (!QQuickTest::qWaitForPolish(app.window))
+            return false;
+        app.press(Qt::Key_End);
+        const bool there = QTest::qWaitFor([this] { return qFuzzyCompare(scrolled(), end()); });
+        app.press(Qt::Key_Tab);
+        return there && editor()->hasActiveFocus();
     }
 
     TestWindow &app;
@@ -520,6 +568,8 @@ private slots:
             quoted << saying["book"].toString();
             heard << saying["author"].toString();
         }
+        for (const QJsonValue &reading : object(":/data/fasts.json"))
+            quoted << reading["book"].toString();
         for (const QString &key : books.keys()) {
             const QJsonObject book = books[key].toObject();
             for (const char *field : {"title", "translation", "published", "link"})
@@ -537,10 +587,94 @@ private slots:
 
         // And all of it reaches the page.
         QCOMPARE(Sayings::all().size(), sayings.size());
-        QCOMPARE(Sayings::books().size(), books.size());
         QCOMPARE(Sayings::all().first().author, QStringLiteral("Abba Poemen"));
         QCOMPARE(Sayings::all().first().source,
                  QStringLiteral("The Paradise of the Holy Fathers, vol. II, p. 69, tr. E. A. Wallis Budge (1907)"));
+    }
+
+    // The settings list every book once, and those of one Father together, whether
+    // the sayings or the fasts quote them. A few books are nobody's in particular.
+    void theSourcesListEachBookOnce() {
+        QTemporaryDir dir;
+        const Backend backend(dir.path(), QDate(2026, 12, 23));
+        QStringList books, fathers;
+        for (const QVariant &value : backend.quotedBooks()) {
+            const QVariantMap book = value.toMap();
+            const QString author = book["author"].toString();
+            books << author + ": " + book["title"].toString();
+            if (!author.isEmpty() && (fathers.isEmpty() || fathers.last() != author))
+                fathers << author;
+        }
+        QCOMPARE(books.size(), QJsonDocument::fromJson(read(":/data/books.json")).object().size());
+        QVERIFY2(books.removeDuplicates() == 0, qPrintable(books.join("; ")));
+        QVERIFY2(fathers.removeDuplicates() == 0, qPrintable(fathers.join("; ")));
+        // One that only the fasts are read from comes after his others.
+        QCOMPARE(books.indexOf("St. Athanasius the Great: Festal Letters"),
+                 books.indexOf("St. Athanasius the Great: On the Incarnation of the Word") + 1);
+        QStringList ofTheFasts = ThroughTheFast::books();
+        QCOMPARE(ofTheFasts.removeDuplicates(), 0);
+    }
+
+    // Great Lent with Holy Week, and the Nativity Fast, have a reading for each of
+    // their days, in either calendar, and no other day has one.
+    void everyDayOfTheFastsHasItsReading() {
+        QStringList faults, heard;
+        for (const CalendarStyle style : {CalendarStyle::RevisedJulian, CalendarStyle::OldCalendar}) {
+            QStringList read;
+            for (QDate date(2027, 1, 14); date < QDate(2028, 1, 14); date = date.addDays(1)) {
+                const LiturgicalDay day = Liturgical::dayInfo(date, style);
+                const bool inFast = day.season == Season::GreatLent || day.season == Season::HolyWeek || day.season == Season::NativityFast;
+                const auto reading = ThroughTheFast::reading(day);
+                if (reading.has_value() != inFast)
+                    faults << date.toString(Qt::ISODate) + (inFast ? ": nothing to read" : ": read outside a fast");
+                if (!reading)
+                    continue;
+                read << reading->text;
+                const qsizetype words = reading->text.split(' ').size();
+                if (words < 60 || words > 180 || reading->text != reading->text.simplified() || reading->text.contains('"'))
+                    faults << date.toString(Qt::ISODate) + ": text";
+                static const QRegularExpression whole("^\\S.+, \\S.+, (tr\\.|Oxford translation).+ \\(18\\d\\d\\)$");
+                if (reading->from.isEmpty() || !whole.match(reading->reference).hasMatch())
+                    faults << date.toString(Qt::ISODate) + ": " + reading->from + " | " + reading->reference;
+                if (!reading->link.startsWith("https://www.ccel.org/ccel/schaff/"))
+                    faults << date.toString(Qt::ISODate) + ": " + reading->link;
+            }
+            QCOMPARE(read.size(), 88);
+            QCOMPARE(QSet<QString>(read.cbegin(), read.cend()).size(), 88);
+            if (heard.isEmpty())
+                heard = read;
+            QCOMPARE(read, heard);
+        }
+        QVERIFY2(faults.isEmpty(), qPrintable(faults.join("; ")));
+
+        // Each is read on the day it was chosen for.
+        const auto on = [](const QDate &date, CalendarStyle style = CalendarStyle::RevisedJulian) {
+            return ThroughTheFast::reading(Liturgical::dayInfo(date, style)).value_or(Passage());
+        };
+        QVERIFY(on({2027, 3, 15}).text.startsWith("Let us all take up our sacrifices"));
+        QCOMPARE(on({2027, 3, 15}).from, QString("St. Athanasius the Great"));
+        QVERIFY2(on({2027, 3, 15}).reference.startsWith("Festal Letters, XLV, "), qPrintable(on({2027, 3, 15}).reference));
+        QVERIFY(on({2027, 4, 24}).text.contains("Lazarus")); // his Saturday
+        QCOMPARE(on({2026, 12, 6}).text, on({2026, 12, 19}, CalendarStyle::OldCalendar).text); // St. Nicholas
+    }
+
+    // Both fasts are of forty days. Lent's end on the Friday before Lazarus is
+    // raised, and Holy Week comes after them.
+    void theFortyDaysAreCounted() {
+        const auto counted = [](const QDate &first, int days, CalendarStyle style) {
+            QList<int> numbers;
+            for (int i = 0; i < days; ++i)
+                numbers << ThroughTheFast::dayOfForty(Liturgical::dayInfo(first.addDays(i), style));
+            return numbers;
+        };
+        QList<int> forty(40);
+        std::iota(forty.begin(), forty.end(), 1);
+        for (const CalendarStyle style : {CalendarStyle::RevisedJulian, CalendarStyle::OldCalendar}) {
+            // Cheesefare Sunday, the forty days, and nine more to Pascha.
+            QCOMPARE(counted({2027, 3, 14}, 50, style), QList<int>{0} + forty + QList<int>(9, 0));
+            const QDate eve = style == CalendarStyle::RevisedJulian ? QDate(2027, 11, 14) : QDate(2027, 11, 27);
+            QCOMPARE(counted(eve, 42, style), QList<int>{0} + forty + QList<int>{0});
+        }
     }
 
     // So is what the names are read with, from the Church's own book.
@@ -748,6 +882,57 @@ private slots:
         QCOMPARE(loaded.reflectionBody, entry.reflectionBody);
         QCOMPARE(loaded.quoteAuthor, entry.quoteAuthor);
         QVERIFY(loaded.wordCount() > 30);
+    }
+
+    // What is written through the fast has a heading of its own in the day's file,
+    // before the reflection, which holds everything to the end.
+    void theFastsWritingHasItsPlaceInTheFile() {
+        QTemporaryDir dir;
+        JournalStore store(dir.path());
+        const QDate day(2026, 12, 23);
+        const QString path = dir.path() + "/2026-12-23.md";
+
+        // A day without any says nothing of it.
+        JournalEntry entry = store.load(day);
+        entry.eveningEntrusting = "My brother.";
+        entry.reflectionBody = "Snow.";
+        QVERIFY(store.save(entry));
+        QVERIFY(!read(path).contains("Fast"));
+        const int words = entry.wordCount();
+
+        entry.throughTheFast = "\nThe manger, again.\n\n### Later\nAnd the ox.\n";
+        QVERIFY(store.save(entry));
+        QVERIFY2(read(path).endsWith("### Entrusting\nMy brother.\n\n"
+                                     "## Through the Fast\n\nThe manger, again.\n\n### Later\nAnd the ox.\n\n"
+                                     "## Reflection\n\nSnow.\n"), read(path).constData());
+        const JournalEntry loaded = store.load(day);
+        QCOMPARE(loaded.throughTheFast, QString("The manger, again.\n\n### Later\nAnd the ox."));
+        QCOMPARE(loaded.eveningEntrusting, QString("My brother."));
+        QCOMPARE(loaded.reflectionBody, QString("Snow."));
+        QCOMPARE(loaded.otherText(), QString());
+        QCOMPARE(loaded.toMarkdown(), QString::fromUtf8(read(path)));
+        QCOMPARE(entry.wordCount(), words + 8);
+
+        // By itself it is reason enough to keep the day, and spaces are not.
+        JournalEntry alone = store.load(day.addDays(-1));
+        alone.throughTheFast = " \n";
+        QVERIFY(!alone.hasContent());
+        QVERIFY(store.save(alone));
+        QVERIFY(!store.exists(alone.date));
+        alone.throughTheFast = "The star.";
+        QVERIFY(alone.hasContent() && !alone.hasMorning() && !alone.hasEvening() && !alone.hasReflection());
+        QVERIFY(store.save(alone));
+        QCOMPARE(store.load(alone.date).throughTheFast, QString("The star."));
+
+        // In the list of days it comes after what was entrusted.
+        QCOMPARE(alone.excerpt(), QString("The star."));
+        QCOMPARE(entry.excerpt(), QString("My brother."));
+        entry.eveningEntrusting.clear();
+        QCOMPARE(entry.excerpt(), QString("The manger, again. ### Later And the ox."));
+
+        // Inside a reflection the same words are only words.
+        const QString reflected = "Snow.\n\n## Through the Fast\nA title of mine.";
+        QCOMPARE(JournalEntry::fromMarkdown(day, "## Reflection\n\n" + reflected + '\n').reflectionBody, reflected);
     }
 
     void theThoughtsStandAtTheTopOfTheDaysFile() {
@@ -1206,6 +1391,7 @@ private slots:
         day.eveningThanksgiving = "The river.";
         day.eveningExamination = "I was sharp.";
         day.eveningEntrusting = "My brother.";
+        day.throughTheFast = "The manger.\n\nAnd the ox.";
         day.reflectionPrompt = "Whom did you serve?";
         day.reflectionBody = "Nobody, I think.\n\n## Dreams\nA house.";
         // Only what is kept for confession is written on this one.
@@ -1224,7 +1410,7 @@ private slots:
             "Copied from the", "  train.", "Before the first question.",
             "Gratitude.   Bread & <b>salt</b>.", "And  two   spaces,", "then a line of its own.",
             "Watchfulness. The road.", "Intention. Patience.", "Late.", "Thanksgiving. The river.", "Entrusting. My brother.",
-            "Whom did you serve?", "Nobody, I think.", "## Dreams", "A house.",
+            "Through the Fast. The manger.", "And the ox.", "Whom did you serve?", "Nobody, I think.", "## Dreams", "A house.",
             "Monday, December 21", "Gratitude. 2026-12-21"};
         QCOMPARE(told(book), usual);
         QSignalSpy changed(&book, &JournalBook::changed);
@@ -1444,7 +1630,7 @@ private slots:
         // What is kept for confession is quoted only when nothing else has the words.
         const QList<QString JournalEntry::*> places = {
             &JournalEntry::morningGratitude, &JournalEntry::morningIntention, &JournalEntry::eveningThanksgiving,
-            &JournalEntry::eveningEntrusting, &JournalEntry::reflectionBody, &JournalEntry::aboveHeadings,
+            &JournalEntry::eveningEntrusting, &JournalEntry::reflectionBody, &JournalEntry::throughTheFast, &JournalEntry::aboveHeadings,
             &JournalEntry::morningWatchfulness, &JournalEntry::eveningExamination};
         for (const auto place : places)
             day.*place = "A lamp.";
@@ -1454,7 +1640,7 @@ private slots:
             (day.*place).clear();
         }
         QCOMPARE(quoted, (QStringList{"0 morningGratitude 2", "0 morningIntention 2", "1 eveningThanksgiving 2", "1 eveningEntrusting 2",
-                                      "2 reflectionBody 2", "-1 otherText 2", "0 morningWatchfulness 2", "1 eveningExamination 2"}));
+                                      "2 reflectionBody 2", "-1 throughTheFast 2", "-1 otherText 2", "0 morningWatchfulness 2", "1 eveningExamination 2"}));
     }
 
     // The list of days while searching: the user's own words first, and then the
@@ -1557,8 +1743,23 @@ private slots:
             << QByteArray("## Evening\nA long day.\n\n### Thanksgiving\nSoup.\n\n### My own heading\nMore.\n");
         QTest::newRow("a feeling of their own")
             << QByteArray("---\nmorning_states: [peaceful, joyful]\n---\n\n## Morning\n\n### Gratitude\nSun.\n");
+        QTest::newRow("through the fast, by hand")
+            << QByteArray("## Through the Fast\nThe manger.\n\n### Later\nThe ox.\n\n## Morning\n\n### Gratitude\nSun.\n");
+        QTest::newRow("through the fast, twice")
+            << QByteArray("## Through the Fast\nThe manger.\n\n## Evening\nLate.\n\n## Through the Fast\nThe ox.\n");
         QTest::newRow("front matter left open") << QByteArray("---\nJust a line under a rule.\n");
         QTest::newRow("only tags") << QByteArray("---\ntags: [lent]\n---\n");
+    }
+
+    // A heading typed by hand counts however it is capitalised, and one written
+    // twice gives both its texts.
+    void theFastsHeadingIsFoundAsItIsWritten() {
+        const auto written = [](const QString &markdown) { return JournalEntry::fromMarkdown({2026, 12, 23}, markdown); };
+        QCOMPARE(written("## through the fast\nThe manger.\n").throughTheFast, QString("The manger."));
+        const JournalEntry twice = written("## THROUGH THE FAST\nThe manger.\n\n## Evening\nLate.\n\n## Through the Fast\nThe ox.\n");
+        QCOMPARE(twice.throughTheFast, QString("The manger.\n\nThe ox."));
+        QCOMPARE(twice.underEvening, QString("Late."));
+        QCOMPARE(written("## Through the Fasts\nA book.\n").throughTheFast, QString());
     }
 
     void handWritingIsNeverLost() {
@@ -1744,6 +1945,144 @@ private slots:
         QVERIFY(std::any_of(kept.cbegin(), kept.cend(), [&](const QString &name) {
             return read(replaced.filePath(name)).contains("Given up later.");
         }));
+    }
+
+    // On The Day one writes in the journal of the day that is shown there, which is
+    // opened with the first key when the journal is on another.
+    void writingThroughTheFastGoesToItsDay() {
+        QTemporaryDir dir;
+        const QDate today(2026, 12, 23);
+        const auto file = [&dir](const char *day) { return read(dir.path() + '/' + day + ".md"); };
+        QVERIFY(write(dir.path() + "/2026-12-20.md", "## Morning\n\n### Gratitude\nSun.\n\n## Through the Fast\nThe star.\n"));
+        const QByteArray untouched = file("2026-12-20");
+        Backend backend(dir.path(), today);
+        QSignalSpy changed(&backend, &Backend::fastWritingChanged);
+        QCOMPARE(backend.fastWriting(), QString());
+
+        // Today's, which is open.
+        QVERIFY(backend.writeThroughTheFast("The manger."));
+        QCOMPARE(backend.throughTheFast(), QString("The manger."));
+        QCOMPARE(backend.fastWriting(), QString("The manger."));
+        QVERIFY(changed.count() > 0);
+        backend.setThroughTheFast("The manger, again."); // and from the journal's page
+        QCOMPARE(backend.fastWriting(), QString("The manger, again."));
+
+        // Another day's is read without opening it.
+        changed.clear();
+        backend.churchDay()->show("2026-12-20");
+        QVERIFY(changed.count() > 0);
+        QCOMPARE(backend.fastWriting(), QString("The star."));
+        QCOMPARE(backend.currentDate(), today);
+        QCOMPARE(file("2026-12-20"), untouched);
+        // Writing opens it, once the page before it is saved.
+        QVERIFY(backend.writeThroughTheFast("The star. And"));
+        QCOMPARE(backend.currentDateIso(), QString("2026-12-20"));
+        QVERIFY(file("2026-12-23").contains("## Through the Fast\n\nThe manger, again.\n"));
+        QCOMPARE(backend.morningGratitude(), QString("Sun."));
+        QVERIFY(backend.saveNow());
+        QVERIFY(file("2026-12-20").contains("## Through the Fast\n\nThe star. And\n"));
+        QVERIFY(file("2026-12-20").contains("Sun."));
+        backend.churchDay()->show("2026-12-23");
+        QCOMPARE(backend.fastWriting(), QString("The manger, again."));
+
+        // A day with nothing on it yet, and with nothing again.
+        backend.churchDay()->show("2026-12-19");
+        QCOMPARE(backend.fastWriting(), QString());
+        QVERIFY(backend.writeThroughTheFast("An ox."));
+        QVERIFY(backend.saveNow());
+        QVERIFY(file("2026-12-19").contains("An ox."));
+        QVERIFY(backend.writeThroughTheFast(""));
+        QVERIFY(backend.saveNow());
+        QVERIFY(!QFileInfo::exists(dir.path() + "/2026-12-19.md"));
+
+        // It follows what another program writes there.
+        backend.churchDay()->show("2026-12-20");
+        changed.clear();
+        QVERIFY(write(dir.path() + "/2026-12-20.md", "## Through the Fast\nWritten elsewhere.\n"));
+        QTRY_COMPARE_WITH_TIMEOUT(backend.fastWriting(), QString("Written elsewhere."), 3000);
+        QVERIFY(changed.count() > 0);
+
+        // Midnight takes an empty page of the journal with it. What is being written
+        // goes to the day it was begun on.
+        backend.goToToday();
+        backend.setThroughTheFast("");
+        QVERIFY(backend.saveNow());
+        backend.churchDay()->showToday();
+        backend.churchDay()->setHeld(true);
+        backend.refreshToday(today.addDays(1));
+        QCOMPARE(backend.currentDate(), today.addDays(1));
+        QCOMPARE(backend.churchDay()->date(), today);
+        QVERIFY(backend.writeThroughTheFast("Late."));
+        QCOMPARE(backend.currentDate(), today);
+        QVERIFY(backend.saveNow());
+        QVERIFY(file("2026-12-23").contains("Late."));
+    }
+
+    // Where words couldn't be kept, or would replace what the reader hasn't seen,
+    // none are taken, and what is there is shown.
+    void writingThroughTheFastIsRefusedWhereItWouldBeLost() {
+        const QDate today(2026, 12, 23);
+        {
+            QTemporaryDir dir;
+            const QByteArray latin1("## Through the Fast\nCaf\xe9.\n");
+            QVERIFY(write(dir.path() + "/2026-12-21.md", latin1));
+            QVERIFY(write(dir.path() + "/2026-12-20.md", "## Through the Fast\nThe star.\n"));
+            Backend backend(dir.path(), today);
+            // A day still to come.
+            backend.churchDay()->show("2026-12-24");
+            QVERIFY(!backend.writeThroughTheFast("Tomorrow."));
+            QCOMPARE(backend.currentDate(), today);
+            QVERIFY(!backend.hasReflection() && backend.throughTheFast().isEmpty());
+            // One whose file can't be read, which then says so.
+            backend.churchDay()->show("2026-12-21");
+            QVERIFY(!backend.writeThroughTheFast("Typed over it."));
+            QCOMPARE(backend.currentDateIso(), QString("2026-12-21"));
+            QVERIFY(!backend.fileProblem().isEmpty());
+            QCOMPARE(backend.fastWriting(), QString());
+            QVERIFY(backend.settle());
+            QCOMPARE(read(dir.path() + "/2026-12-21.md"), latin1);
+            // One another program has written on a moment ago.
+            backend.churchDay()->show("2026-12-20");
+            QCOMPARE(backend.fastWriting(), QString("The star."));
+            QVERIFY(write(dir.path() + "/2026-12-20.md", "## Through the Fast\nThe star, and the ox.\n"));
+            QVERIFY(!backend.writeThroughTheFast("The star. M"));
+            QCOMPARE(backend.fastWriting(), QString("The star, and the ox."));
+            QVERIFY(backend.writeThroughTheFast("The star, and the ox. M"));
+            QVERIFY(backend.saveNow());
+            QVERIFY(read(dir.path() + "/2026-12-20.md").contains("The star, and the ox. M"));
+        }
+        {
+            // The journal's own page can't be saved, so it stays open.
+            QTemporaryDir dir;
+            const QString folder = dir.path() + "/entries";
+            Backend backend(folder, today);
+            backend.setMorningGratitude("Not saved yet.");
+            QVERIFY(write(folder, "in the way"));
+            backend.churchDay()->show("2026-12-20");
+            QVERIFY(!backend.writeThroughTheFast("The star."));
+            QCOMPARE(backend.currentDate(), today);
+            QCOMPARE(backend.morningGratitude(), QString("Not saved yet."));
+            QCOMPARE(backend.fastWriting(), QString());
+        }
+        {
+            // A day with two versions opens on the one that was set aside.
+            QTemporaryDir dir;
+            const QString path = dir.path() + "/entries/2026-12-23.md";
+            Backend backend(dir.path() + "/entries", today);
+            backend.setThroughTheFast("First.");
+            QVERIFY(backend.saveNow());
+            backend.setThroughTheFast("Written here.");
+            QVERIFY(write(path, "## Through the Fast\nWritten in another editor.\n"));
+            QVERIFY(!backend.saveNow());
+            backend.previousDay();
+            backend.churchDay()->showToday();
+            QVERIFY(backend.fastWriting() != QString("Written here."));
+            QVERIFY(!backend.writeThroughTheFast(backend.fastWriting() + " M"));
+            QVERIFY(backend.externalConflict());
+            QCOMPARE(backend.fastWriting(), QString("Written here."));
+            QVERIFY(backend.writeThroughTheFast("Written here. M"));
+            QCOMPARE(read(path), QByteArray("## Through the Fast\nWritten in another editor.\n"));
+        }
     }
 
     // Each key puts the save off, but not for ever.
@@ -2539,6 +2878,50 @@ private slots:
         QVERIFY(!page.page().contains("fast"));
     }
 
+    // What the Fathers say on a day of the fast stands on its page, and whose words
+    // they are is told on the journal's.
+    void theDayHasItsReadingThroughTheFast() {
+        const Speaking english;
+        ChurchDay page(QDate(2026, 12, 23));
+        const auto told = [&page](const QString &day, const QString &what) {
+            page.show(day);
+            return page.page()["throughTheFast"].toMap()[what].toString();
+        };
+        QCOMPARE(told("2026-12-23", "eyebrow"), QString("THROUGH THE FAST  ·  DAY 39 OF 40"));
+        const Passage reading = ThroughTheFast::reading(Liturgical::dayInfo({2026, 12, 23})).value_or(Passage());
+        QCOMPARE(told("2026-12-23", "from"), reading.from);
+        QCOMPARE(told("2026-12-23", "reference"), reading.reference);
+        QCOMPARE(told("2026-12-23", "link"), reading.link);
+        // It is shown as HTML, and is not HTML itself.
+        QTextDocument shown;
+        shown.setHtml(told("2026-12-23", "text"));
+        QCOMPARE(shown.toPlainText(), reading.text);
+        QCOMPARE(told("2027-04-28", "eyebrow"), QString("THROUGH THE FAST")); // Great Wednesday
+        page.show("2026-12-25");
+        QVERIFY(!page.page().contains("throughTheFast"));
+
+        page.setPractice(CalendarStyle::OldCalendar, Archdiocese::Antiochian);
+        QCOMPARE(told("2026-12-23", "eyebrow"), QString("THROUGH THE FAST  ·  DAY 26 OF 40"));
+        {
+            const Speaking persian("fa");
+            QVERIFY2(told("2026-12-23", "eyebrow").contains(QLocale().toString(26)), qPrintable(told("2026-12-23", "eyebrow")));
+            QVERIFY(told("2026-12-23", "eyebrow").contains(QLocale().toString(40)));
+            QVERIFY(QLocale().toString(26) != "26");
+        }
+
+        QTemporaryDir dir;
+        Backend backend(dir.path(), QDate(2026, 12, 28));
+        const auto read = [&backend](const QString &day) {
+            backend.selectDate(day);
+            return backend.fastReadingFrom();
+        };
+        const auto whose = [](const QDate &date) { return ThroughTheFast::reading(Liturgical::dayInfo(date)).value_or(Passage()).from; };
+        QCOMPARE(read("2026-12-22"), whose({2026, 12, 22}));
+        QCOMPARE(read("2026-12-25"), QString());
+        backend.setCalendarStyle("julian");
+        QCOMPARE(read("2026-12-25"), whose({2026, 12, 12}));
+    }
+
     void theDaysPageHasADateOfItsOwn() {
         ChurchDay page(QDate(2026, 12, 22));
         QSignalSpy changes(&page, &ChurchDay::changed);
@@ -2568,6 +2951,16 @@ private slots:
         QVERIFY(page.canWrite());
         page.showToday();
         QCOMPARE(page.dateIso(), QStringLiteral("2026-12-25"));
+        // Nor does it turn a page that is being written on.
+        page.setHeld(true);
+        page.setToday(QDate(2026, 12, 26));
+        QCOMPARE(page.dateIso(), QStringLiteral("2026-12-25"));
+        QVERIFY(!page.isToday() && page.canWrite());
+        page.setHeld(false);
+        QCOMPARE(page.dateIso(), QStringLiteral("2026-12-25"));
+        page.showToday();
+        page.setToday(QDate(2026, 12, 27));
+        QCOMPARE(page.dateIso(), QStringLiteral("2026-12-27"));
     }
 
     void pomyanikRoundTripAndMutations() {
@@ -3921,6 +4314,38 @@ private slots:
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 
+    // What the editors show when they appear was not typed. A space that doesn't
+    // break would come back from them as an ordinary one.
+    void openingTheWindowChangesNothing() {
+        QTemporaryDir dir;
+        const QMap<QString, QByteArray> files = {
+            {"/entries/2026-12-23.md", "## Morning\n\n### Gratitude\nUp at 7\u00a0with the snow.\n\n## Through the Fast\nThe\u00a0ox.\n"},
+            {"/entries/2026-12-20.md", "## Through the Fast\nNo\u00a0room.\n"},
+            {"/confession-prep.md", "Ask Fr.\u00a0Thomas.\n"},
+        };
+        QVERIFY(QDir().mkpath(dir.path() + "/entries"));
+        for (auto it = files.cbegin(); it != files.cend(); ++it)
+            QVERIFY(write(dir.path() + it.key(), it.value()));
+        TestWindow app(dir.path(), QDate(2026, 12, 23));
+        QVERIFY(app.isReady());
+        QVERIFY(!app.find("quoteCard")->property("compact").toBool());
+
+        // Nor does The Day take the journal along to the day it opens on.
+        app.backend.churchDay()->show("2026-12-20");
+        app.window->setProperty("activeView", "day");
+        QCOMPARE(app.find("fastWritingEditor")->property("text").toString(), QString("No room."));
+        QCOMPARE(app.backend.currentDateIso(), QString("2026-12-23"));
+        app.press(Qt::Key_K, Qt::ControlModifier);
+        app.press(Qt::Key_Space);
+        QVERIFY(app.find("confessionNotesEditor")->isVisible());
+
+        app.press(Qt::Key_Q, Qt::ControlModifier);
+        QTRY_VERIFY(!app.window->isVisible());
+        for (auto it = files.cbegin(); it != files.cend(); ++it)
+            QCOMPARE(read(dir.path() + it.key()), it.value());
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
     // What the window says about files it leaves alone, and before it would
     // lose anything.
     void windowNeverHidesOrDropsWriting() {
@@ -4082,7 +4507,7 @@ private slots:
         QTemporaryDir dir;
         TestWindow app(dir.path(), QDate(2026, 12, 22));
         QVERIFY(app.isReady());
-        app.window->resize(1200, 900);
+        QVERIFY(app.resize({1200, 900}));
         const auto view = [&] { return app.window->property("activeView").toString(); };
         const auto text = [&](const char *name) {
             auto *label = app.find(name);
@@ -4157,11 +4582,321 @@ private slots:
         QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
     }
 
+    // On a day of the fast the journal's page names the Father who is read, and leads
+    // to his words, with a place under them to write.
+    void theFastIsReadAndWrittenOnTheDay() {
+        Browser browser;
+        QTemporaryDir dir;
+        TestWindow app(dir.path(), QDate(2026, 12, 23));
+        QVERIFY(app.isReady());
+        QVERIFY(app.resize({1000, 700}));
+        const OpenDay day(app);
+        const auto text = [&app](const QString &name) { return app.find(name)->property("text").toString(); };
+        const Passage reading = ThroughTheFast::reading(Liturgical::dayInfo({2026, 12, 23})).value_or(Passage());
+
+        QCOMPARE(text("fastReadingLabel"), "Through the fast: " + reading.from);
+        QVERIFY(!day.isShown("throughTheFastEditor"));
+        app.click(item(app.find("fastReadingLabel"), "words"));
+        QCOMPARE(day.view(), QString("day"));
+        // His words begin at the top of the window, and not the page.
+        QTRY_VERIFY(day.scrolled() > 200 && (qAbs(day.below("fastReadingEyebrow") - 28) < 1 || qAbs(day.scrolled() - day.end()) < 1));
+        QVERIFY(day.below("fastReadingEyebrow") > 27 && day.below("fastReadingEyebrow") < day.sheet->height() / 2);
+        QCOMPARE(text("fastReadingEyebrow"), QString("THROUGH THE FAST  \u00b7  DAY 39 OF 40"));
+        QCOMPARE(text("fastReadingFrom"), reading.from);
+        QTextDocument words;
+        words.setHtml(text("fastReadingText"));
+        QCOMPARE(words.toPlainText(), reading.text);
+        QCOMPARE(text("fastReadingReference"), reading.reference);
+        app.click(item(app.find("fastReadingReference"), "words"));
+        QCOMPARE(browser.pages, QList<QUrl>{QUrl(reading.link)});
+        QVERIFY(day.isShown("fastWritingEditor"));
+        QCOMPARE(blankLines(app.find("dayView")), QStringList());
+        app.picture("fast-reading");
+
+        // Tab takes the pen. What is typed then turns no page, up to the end of it.
+        QVERIFY(day.takePen());
+        const qreal at = day.scrolled();
+        app.type("The manger is ");
+        app.press(Qt::Key_Home);
+        app.press(Qt::Key_Down);
+        app.press(Qt::Key_End);
+        app.press(Qt::Key_PageUp);
+        app.press(Qt::Key_Down);
+        app.press(Qt::Key_End);
+        app.type("low.");
+        QTest::qWait(200);
+        QCOMPARE(day.written(), QString("The manger is low."));
+        QCOMPARE(day.scrolled(), at);
+        QCOMPARE(app.backend.throughTheFast(), QString("The manger is low."));
+        QCOMPARE(text("footerHint"), QString("Esc Back to Reading  \u00b7  F1 Shortcuts"));
+        app.picture("fast-writing");
+        // The page follows the pen down, however much is written.
+        for (int i = 0; i < 12; ++i)
+            app.press(Qt::Key_Return);
+        QVERIFY(QQuickTest::qWaitForPolish(app.window));
+        const qreal foot = day.editor()->property("cursorRectangle").toRectF().bottom() + day.below("fastWritingEditor");
+        QVERIFY2(foot > 0 && foot < day.sheet->height(), qPrintable(QString::number(foot)));
+        for (int i = 0; i < 12; ++i)
+            app.press(Qt::Key_Backspace);
+        QCOMPARE(day.written(), QString("The manger is low."));
+        // Escape puts it down, and then the page is read again.
+        app.press(Qt::Key_Escape);
+        QCOMPARE(day.view(), QString("day"));
+        QVERIFY(!day.editor()->hasActiveFocus());
+        QCOMPARE(text("footerHint"), QString("Space Read On  \u00b7  F1 Shortcuts"));
+        app.type("x");
+        app.press(Qt::Key_Home);
+        QTRY_COMPARE(day.scrolled(), 0.0);
+        QCOMPARE(day.written(), QString("The manger is low."));
+        app.press(Qt::Key_Escape);
+        QCOMPARE(day.view(), QString("journal"));
+        QTRY_VERIFY(read(dir.path() + "/entries/2026-12-23.md").contains("## Through the Fast\n\nThe manger is low.\n"));
+
+        // Outside the fasts there is nothing of it, and before its day nowhere to write.
+        app.press(Qt::Key_G, Qt::ControlModifier);
+        app.press(Qt::Key_Right, Qt::AltModifier);
+        QCOMPARE(day.shown(), QString("2026-12-24"));
+        QVERIFY(day.isShown("fastReadingText") && !day.isShown("fastWritingEditor"));
+        app.press(Qt::Key_Right, Qt::AltModifier);
+        QVERIFY(!day.isShown("fastReadingText") && !day.isShown("fastWritingEditor"));
+        app.backend.churchDay()->show("2026-11-14");
+        QVERIFY(!day.isShown("fastReadingText") && !day.isShown("fastWritingEditor"));
+        app.press(Qt::Key_Escape);
+        app.backend.selectDate("2026-11-14");
+        QVERIFY(!day.isShown("fastReadingLabel"));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    // Whatever day the journal is on, what is written on The Day goes to the day it
+    // shows, and the page stays where it is.
+    void anotherDayOfTheFastIsWrittenOn() {
+        QTemporaryDir dir;
+        const QString entries = dir.path() + "/entries/";
+        QVERIFY(QDir().mkpath(entries));
+        QVERIFY(write(entries + "2026-12-20.md", "## Through the Fast\nThe star.\n\n## Morning\n\n### Gratitude\nSnow.\n"));
+        QVERIFY(write(entries + "2026-12-18.md", "Caf\xe9.\n"));
+        TestWindow app(dir.path(), QDate(2026, 12, 23));
+        QVERIFY(app.isReady());
+        QVERIFY(app.resize({1000, 640}));
+        const OpenDay day(app);
+        app.press(Qt::Key_1, Qt::ControlModifier);
+        app.find("morningGratitudeEditor")->forceActiveFocus();
+        app.type("Bread.");
+        app.press(Qt::Key_G, Qt::ControlModifier);
+        app.click(app.find("day_21"));
+        QCOMPARE(day.shown(), QString("2026-12-20"));
+        QCOMPARE(app.backend.currentDateIso(), QString("2026-12-23"));
+        QCOMPARE(day.written(), QString("The star."));
+
+        QVERIFY(day.takePen());
+        QVERIFY(day.scrolled() > 100);
+        const qreal at = day.scrolled();
+        app.press(Qt::Key_End, Qt::ControlModifier);
+        app.type(" And an ox.");
+        QCOMPARE(day.written(), QString("The star. And an ox."));
+        QCOMPARE(app.backend.currentDateIso(), QString("2026-12-20"));
+        QTest::qWait(250);
+        QCOMPARE(day.scrolled(), at);
+        QVERIFY(day.editor()->hasActiveFocus());
+        QVERIFY(read(entries + "2026-12-23.md").contains("Bread."));
+        // Turning the page puts the pen down.
+        app.press(Qt::Key_Left, Qt::AltModifier);
+        QCOMPARE(day.scrolled(), 0.0);
+        QVERIFY(!day.editor()->hasActiveFocus());
+        app.type("x");
+        QCOMPARE(day.written(), QString());
+        QCOMPARE(app.backend.currentDateIso(), QString("2026-12-20"));
+        QVERIFY(app.backend.saveNow());
+        const QByteArray saved = read(entries + "2026-12-20.md");
+        QVERIFY2(saved.contains("## Through the Fast\n\nThe star. And an ox.\n") && saved.contains("Snow."), saved.constData());
+
+        // A day whose file can't be read takes nothing, and says why.
+        app.press(Qt::Key_Left, Qt::AltModifier);
+        QCOMPARE(day.shown(), QString("2026-12-18"));
+        QVERIFY(!day.isShown("fileProblemBanner"));
+        QVERIFY(day.takePen());
+        app.type("gone");
+        QCOMPARE(day.written(), QString());
+        QVERIFY(day.isShown("fileProblemBanner") && !day.editor()->isEnabled());
+        app.press(Qt::Key_Right, Qt::AltModifier);
+        QVERIFY(!day.isShown("fileProblemBanner") && day.editor()->isEnabled());
+
+        // Nor does one that was changed elsewhere a moment ago: it shows the change.
+        app.press(Qt::Key_Right, Qt::AltModifier);
+        QCOMPARE(day.shown(), QString("2026-12-20"));
+        QVERIFY(day.takePen());
+        QVERIFY(write(entries + "2026-12-20.md", "## Through the Fast\nThe star, and the ox.\n"));
+        app.type("M");
+        QCOMPARE(day.written(), QString("The star, and the ox."));
+        // While it is being written, the choice between the two is asked for here.
+        app.press(Qt::Key_End, Qt::ControlModifier);
+        app.type(" Mine.");
+        QVERIFY(write(entries + "2026-12-20.md", "## Through the Fast\nTheirs.\n"));
+        app.press(Qt::Key_S, Qt::ControlModifier);
+        QVERIFY(app.backend.externalConflict());
+        QVERIFY(day.isShown("externalConflictBanner"));
+        app.press(Qt::Key_Left, Qt::AltModifier);
+        QVERIFY(!day.isShown("externalConflictBanner"));
+        app.press(Qt::Key_Right, Qt::AltModifier);
+        QVERIFY(day.isShown("externalConflictBanner"));
+        app.backend.reloadFromDisk();
+        QCOMPARE(day.written(), QString("Theirs."));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    // Words of a passage can be marked and copied while the pen is in the writing,
+    // and midnight doesn't take the page from under it.
+    void thePenAndThePageOfTheDay() {
+        QTemporaryDir dir;
+        TestWindow app(dir.path(), QDate(2026, 12, 22));
+        QVERIFY(app.isReady());
+        QVERIFY(app.resize({1000, 640}));
+        const OpenDay day(app);
+        app.press(Qt::Key_G, Qt::ControlModifier);
+        QVERIFY(day.takePen());
+        app.type("Late");
+        auto *words = app.find("fastReadingText");
+        QMetaObject::invokeMethod(words, "select", Q_ARG(int, 0), Q_ARG(int, 9));
+        const QString marked = words->property("selectedText").toString();
+        QCOMPARE(marked.size(), 9);
+        app.press(Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), marked);
+        // Of the passage and the readings, only one is marked at a time.
+        QMetaObject::invokeMethod(app.find("readingText_0"), "select", Q_ARG(int, 3), Q_ARG(int, 15));
+        QCOMPARE(words->property("selectedText").toString(), QString());
+
+        // A click on the bare page puts the pen down here too.
+        QVERIFY(day.takePen());
+        QTest::mouseClick(app.window, Qt::LeftButton, {}, day.sheet->mapToScene({10, day.sheet->height() / 2}).toPoint());
+        QVERIFY(!day.editor()->hasActiveFocus());
+
+        QVERIFY(day.takePen());
+        const qreal at = day.scrolled();
+        app.backend.refreshToday(QDate(2026, 12, 23));
+        QCOMPARE(day.shown(), QString("2026-12-22"));
+        QVERIFY(day.editor()->hasActiveFocus());
+        app.press(Qt::Key_End, Qt::ControlModifier);
+        app.type(" snow.");
+        QCOMPARE(day.written(), QString("Late snow."));
+        QTest::qWait(250);
+        QCOMPARE(day.scrolled(), at);
+        QCOMPARE(app.backend.currentDateIso(), QString("2026-12-22"));
+        // Once it is put down, the next midnight turns the page of today.
+        app.press(Qt::Key_Escape);
+        app.press(Qt::Key_T, Qt::ControlModifier);
+        QCOMPARE(day.shown(), QString("2026-12-23"));
+        app.backend.refreshToday(QDate(2026, 12, 24));
+        QCOMPARE(day.shown(), QString("2026-12-24"));
+        // The search keeps the keyboard, whichever page is turned to.
+        app.press(Qt::Key_F, Qt::ControlModifier);
+        app.type("sn");
+        app.press(Qt::Key_Left, Qt::AltModifier);
+        QCOMPARE(day.shown(), QString("2026-12-23"));
+        app.type("ow");
+        QCOMPARE(app.backend.searchQuery(), QString("snow"));
+        app.press(Qt::Key_Escape);
+        app.press(Qt::Key_T, Qt::ControlModifier);
+        // Closing The Day with the pen in hand puts it down as well.
+        QVERIFY(day.takePen());
+        app.press(Qt::Key_K, Qt::ControlModifier);
+        app.backend.refreshToday(QDate(2026, 12, 25));
+        QCOMPARE(day.shown(), QString("2026-12-25"));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    // What was written on The Day stands at the foot of the day's own page, on each
+    // of its three tabs, and can be written on there.
+    void theFastsWritingIsOnTheJournalsPage() {
+        QTemporaryDir dir;
+        const QString entries = dir.path() + "/entries/";
+        QVERIFY(QDir().mkpath(entries));
+        QVERIFY(write(entries + "2026-12-23.md", "By hand.\n\n## Through the Fast\nThe manger.\n"));
+        QVERIFY(write(entries + "2026-10-01.md", "## Through the Fast\nOut of its season.\n"));
+        TestWindow app(dir.path(), QDate(2026, 12, 23));
+        QVERIFY(app.isReady());
+        QVERIFY(app.resize({1000, 640}));
+        const OpenDay day(app);
+        auto *foot = app.find("throughTheFastEditor");
+        QVERIFY(foot);
+        const auto written = [foot] { return foot->property("text").toString(); };
+        for (const int tab : {Qt::Key_3, Qt::Key_2, Qt::Key_1}) {
+            app.press(tab, Qt::ControlModifier);
+            QVERIFY(foot->isVisible());
+        }
+        QCOMPARE(written(), QString("The manger."));
+        // It comes after the day's own questions and before what was added by hand.
+        QVERIFY(QQuickTest::qWaitForPolish(app.window));
+        QVERIFY(day.below("morningIntentionEditor") < day.below("throughTheFastEditor"));
+        QVERIFY(day.below("throughTheFastEditor") < day.below("otherWriting"));
+
+        // Written on in either place, it is the same.
+        foot->forceActiveFocus();
+        app.press(Qt::Key_End, Qt::ControlModifier);
+        app.type(" Low.");
+        QCOMPARE(app.backend.fastWriting(), QString("The manger. Low."));
+        QCOMPARE(blankLines(app.find("throughTheFast")), QStringList());
+        // Out of sight, the saying has no need to step back.
+        QVERIFY(day.scrolled() > app.find("quoteCard")->height() && !app.find("quoteCard")->property("compact").toBool());
+        app.picture("fast-foot");
+        app.click(app.find("throughTheFastAction"));
+        QCOMPARE(day.view(), QString("day"));
+        QTRY_VERIFY(day.scrolled() > 200);
+        QVERIFY(day.below("fastReadingEyebrow") > 27 && day.below("fastReadingEyebrow") < day.sheet->height() / 2);
+        QCOMPARE(day.written(), QString("The manger. Low."));
+        QVERIFY(day.takePen());
+        app.press(Qt::Key_End, Qt::ControlModifier);
+        app.type(" Warm.");
+        app.press(Qt::Key_Escape);
+        app.press(Qt::Key_Escape);
+        QCOMPARE(day.view(), QString("journal"));
+        QCOMPARE(written(), QString("The manger. Low. Warm."));
+
+        // Where both are in view, the saying steps back for this writing as well.
+        auto *saying = app.find("quoteCard");
+        QVERIFY(app.resize({1000, 1600}));
+        QVERIFY(QQuickTest::qWaitForPolish(app.window));
+        foot->forceActiveFocus();
+        QVERIFY(!saying->property("compact").toBool());
+        app.press(Qt::Key_End, Qt::ControlModifier);
+        app.type(" Bare.");
+        QVERIFY(saying->property("compact").toBool());
+        app.press(Qt::Key_Escape);
+        QVERIFY(!saying->property("compact").toBool());
+        QVERIFY(app.resize({1000, 640}));
+
+        // Emptied, it stays under the pen, and goes with it.
+        foot->forceActiveFocus();
+        app.press(Qt::Key_A, Qt::ControlModifier);
+        app.press(Qt::Key_Delete);
+        QVERIFY(foot->isVisible() && app.backend.throughTheFast().isEmpty());
+        app.type("Again.");
+        QCOMPARE(app.backend.throughTheFast(), QString("Again."));
+        app.press(Qt::Key_A, Qt::ControlModifier);
+        app.type(" ");
+        app.press(Qt::Key_Escape);
+        QVERIFY(!foot->isVisible());
+        QVERIFY(app.backend.saveNow());
+        QVERIFY(!read(entries + "2026-12-23.md").contains("Fast"));
+
+        // The search finds it there. On a day outside the fast it is shown all the
+        // same, with no reading to lead to.
+        app.press(Qt::Key_F, Qt::ControlModifier);
+        app.type("season");
+        QTRY_VERIFY(app.find("entry_2026-10-01"));
+        app.click(app.find("entry_2026-10-01"));
+        QCOMPARE(app.backend.currentDateIso(), QString("2026-10-01"));
+        QTRY_VERIFY(foot->isVisible() && day.below("throughTheFastEditor") > 0
+                    && day.below("throughTheFastEditor") < day.sheet->height() - foot->height());
+        QCOMPARE(written(), QString("Out of its season."));
+        QVERIFY(!app.find("throughTheFastAction")->isVisible());
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
     void theDayIsReadFromTheKeyboard() {
         QTemporaryDir dir;
         TestWindow app(dir.path(), QDate(2026, 12, 22));
         QVERIFY(app.isReady());
-        app.window->resize(1000, 600);
+        QVERIFY(app.resize({1000, 600}));
         // What is typed after leaving the page doesn't end up on it.
         auto *editor = app.find("morningGratitudeEditor");
         app.press(Qt::Key_1, Qt::ControlModifier);
@@ -4242,7 +4977,7 @@ private slots:
         QVERIFY(browser.pages.isEmpty());
 
         // The settings list every source, tall enough here to see them all.
-        app.window->resize(1140, 5900);
+        QVERIFY(app.resize({1140, 5900}));
         app.press(Qt::Key_Comma, Qt::ControlModifier);
         QVERIFY(!app.find("sourcesList"));
         auto *toggle = app.find("sourcesToggle");
@@ -4291,7 +5026,7 @@ private slots:
         QTemporaryDir dir;
         TestWindow app(dir.path(), QDate(2026, 12, 22));
         QVERIFY(app.isReady());
-        app.window->resize(1000, 640);
+        QVERIFY(app.resize({1000, 640}));
         QString pages;
         for (int i = 0; i < 40; ++i)
             pages += QString("The road was long and white, and we said little.\n\n");
@@ -4340,7 +5075,7 @@ private slots:
         app.click(app.find("entry_2026-12-12"));
         QCOMPARE(mode(), 0);
         QTRY_VERIFY(inSight("morningGratitudeEditor", "Lantern"));
-        QTRY_VERIFY(!app.window->property("soughtWords").value<QJSValue>().isObject() && QQuickTest::qWaitForPolish(app.window));
+        QTRY_VERIFY(!app.window->property("onceLaidOut").value<QJSValue>().isCallable() && QQuickTest::qWaitForPolish(app.window));
         QCOMPARE(flick->property("contentY").toReal(), 0.0);
 
         // The same with the arrows and Enter, and the search keeps the keyboard.
@@ -4381,7 +5116,7 @@ private slots:
         // Without a search a day opens as it always has, on the page last read.
         app.press(Qt::Key_Escape);
         app.press(Qt::Key_2, Qt::ControlModifier);
-        app.window->resize(1000, 900);
+        QVERIFY(app.resize({1000, 900}));
         QTRY_VERIFY(app.find("entry_2026-12-10"));
         app.click(app.find("entry_2026-12-10"));
         QCOMPARE(app.backend.currentDateIso(), QString("2026-12-10"));
@@ -4401,7 +5136,7 @@ private slots:
         // From the drawer of a narrow window, which then hears no more keys. In
         // a short one the views make way for what was found.
         QVERIFY(app.find("navPatterns")->isVisible());
-        app.window->resize(app.window->minimumWidth(), 640);
+        QVERIFY(app.resize({app.window->minimumWidth(), 640}));
         QTRY_VERIFY(!app.find("historySidebar")->isVisible());
         app.press(Qt::Key_F, Qt::ControlModifier);
         QTRY_VERIFY(app.find("historySidebar")->isVisible() && !app.find("navPatterns")->isVisible());
@@ -4552,7 +5287,7 @@ private slots:
 
         // The first day of a page and the last are as near the place of reading as
         // the page goes.
-        app.window->resize(1140, 1300);
+        QVERIFY(app.resize({1140, 1300}));
         QTRY_COMPARE(app.window->contentItem()->height(), 1300.0);
         for (const QString day : {"2026-10-01", "2026-10-31"}) {
             app.window->setProperty("activeView", "journal");
@@ -4583,8 +5318,7 @@ private slots:
         QVERIFY(book.isSettled());
         const int width = app.window->width();
         const auto resize = [&](int to) {
-            app.window->resize(to, app.window->height());
-            return QTest::qWaitFor([&] { return app.window->width() == to && app.window->contentItem()->width() == to; }) && book.isSettled();
+            return app.resize({to, app.window->height()}) && book.isSettled();
         };
         // Once on a heading, and once in the second line under it, whose words stand on
         // another at each width.
@@ -4603,8 +5337,7 @@ private slots:
 
         // Another page begins at its top, also where that is above the place of
         // reading in a short window.
-        app.window->resize(app.window->minimumSize());
-        QTRY_COMPARE(app.window->contentItem()->height(), qreal(app.window->minimumHeight()));
+        QVERIFY(app.resize(app.window->minimumSize()));
         app.press(Qt::Key_Home);
         QTRY_COMPARE(book.scrolled(), 0.0);
         app.click(app.find("span_month"));
@@ -4658,6 +5391,7 @@ private slots:
         const QString file = dir.path() + "/entries/2026-12-21.md";
         TestWindow app(dir.path(), today);
         QVERIFY(app.isReady());
+        QVERIFY(app.resize({1140, 1000}));
 
         app.press(Qt::Key_1, Qt::ControlModifier);
         auto *morning = app.find("morningWatchfulness"), *evening = app.find("eveningExamination");
@@ -4676,9 +5410,13 @@ private slots:
 
         // Resting on one shows what Evagrius says of it.
         const auto words = [](QQuickItem *chip) { return chip->findChild<QObject *>("hoverWords"); };
+        // The pointer stays on it while the page comes to rest.
+        const auto opens = [&](QQuickItem *chip) {
+            QTest::mouseMove(app.window, chip->mapToScene(QPointF(8, 8)).toPoint());
+            return words(chip) && words(chip)->property("opened").toBool();
+        };
         QVERIFY(!words(item(evening, "chip_acedia")));
-        QTest::mouseMove(app.window, item(evening, "chip_acedia")->mapToScene(QPointF(8, 8)).toPoint());
-        QTRY_VERIFY(words(item(evening, "chip_acedia")) && words(item(evening, "chip_acedia"))->property("opened").toBool());
+        QTRY_VERIFY(opens(item(evening, "chip_acedia")));
         app.picture("hover-words");
         const Thoughts::Thought &acedia = Thoughts::all().at(5);
         QCOMPARE(words(item(evening, "chip_acedia"))->property("words").toString(), acedia.text);
@@ -4691,21 +5429,18 @@ private slots:
         QVERIFY(!words(peaceful));
 
         // In the narrowest window they still fit, over the first chip and the last.
-        app.window->resize(app.window->minimumSize());
-        QTRY_COMPARE(app.window->contentItem()->width(), qreal(app.window->minimumWidth()));
+        QVERIFY(app.resize(app.window->minimumSize()));
         app.find("mainFlick")->setProperty("contentY", 260);
         for (const QString key : {"gluttony", "pride"}) {
             auto *chip = item(evening, "chip_" + key);
-            QVERIFY(QQuickTest::qWaitForPolish(app.window));
-            QTest::mouseMove(app.window, chip->mapToScene(QPointF(8, 8)).toPoint());
-            QTRY_VERIFY(words(chip) && words(chip)->property("opened").toBool());
+            QTRY_VERIFY(opens(chip));
             auto *shown = words(chip)->property("background").value<QQuickItem *>();
             const QRectF place = shown->mapRectToScene(QRectF(0, 0, shown->width(), shown->height()));
             QVERIFY(QRectF(QPointF(), app.window->size()).contains(place));
             QVERIFY(!place.contains(chip->mapToScene(QPointF(8, 8))));
             app.picture("hover-words-" + key);
         }
-        app.window->resize(1140, 800);
+        QVERIFY(app.resize({1140, 1000}));
 
         // The list of days is in sight of anyone, so it tells of none, nor of
         // anything else that is kept for confession.
@@ -5282,7 +6017,7 @@ private slots:
         QVERIFY(write(dir.path() + "/intercessions.md", list));
         TestWindow app(dir.path(), QDate(2026, 12, 23));
         QVERIFY(app.isReady());
-        app.window->resize(780, 560);
+        QVERIFY(app.resize({780, 560}));
         QTRY_COMPARE(app.window->contentItem()->height(), 560.0);
         const OpenNames names(app);
         app.press(Qt::Key_P, Qt::ControlModifier);
@@ -5371,7 +6106,7 @@ private slots:
         QTemporaryDir dir;
         TestWindow app(dir.path(), QDate(2026, 12, 23));
         QVERIFY(app.isReady());
-        app.window->resize(1140, 1100);
+        QVERIFY(app.resize({1140, 1100}));
         QTRY_COMPARE(app.window->contentItem()->height(), 1100.0);
         app.press(Qt::Key_P, Qt::ControlModifier);
 
@@ -5438,7 +6173,7 @@ private slots:
                       "## For the Living\n- Nicholas [name day: 12-06]\n\n## For the Departed\n- Maria [reposed: 2026-11-16]\n"));
         TestWindow app(dir.path(), QDate(2026, 12, 6));
         QVERIFY(app.isReady());
-        app.window->resize(1000, 640);
+        QVERIFY(app.resize({1000, 640}));
 
         // On the journal's page, in a line that opens the names.
         auto *line = app.find("rememberedLabel");
@@ -5475,6 +6210,34 @@ private slots:
         QTRY_VERIFY(app.find("dayRemembered_0"));
         app.click(item(app.find("dayRemembered_0"), "words"));
         QCOMPARE(app.window->property("activeView").toString(), QString("intercessions"));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    // Each page is begun without the mouse: Tab takes up the pen at its first
+    // question, and Escape puts it down.
+    void tabTakesUpThePen() {
+        QTemporaryDir dir;
+        TestWindow app(dir.path(), QDate(2026, 12, 23));
+        QVERIFY(app.isReady());
+        const QMap<int, QString> first = {
+            {Qt::Key_1, "morningGratitudeEditor"},
+            {Qt::Key_2, "eveningThanksgivingEditor"},
+            {Qt::Key_3, "reflectionEditor"},
+        };
+        for (auto page = first.cbegin(); page != first.cend(); ++page) {
+            app.press(page.key(), Qt::ControlModifier);
+            app.press(Qt::Key_Tab);
+            QVERIFY2(app.find(page.value())->hasActiveFocus(), qPrintable(page.value()));
+            app.type("Snow.");
+            QCOMPARE(app.find(page.value())->property("text").toString(), QString("Snow."));
+            app.press(Qt::Key_Escape);
+            QVERIFY(!app.find(page.value())->hasActiveFocus());
+        }
+        // The list of keys says so.
+        app.press(Qt::Key_F1);
+        auto *help = app.window->findChild<QObject *>("help");
+        QTRY_VERIFY(help->property("opened").toBool());
+        QVERIFY(item(help->property("contentItem").value<QQuickItem *>(), "shortcut_Tab"));
         QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
     }
 
@@ -5626,7 +6389,7 @@ private slots:
         // In the narrowest window every view is still reachable, from a drawer.
         auto *sidebar = item(window->contentItem(), "historySidebar");
         QVERIFY(sidebar && sidebar->isVisible());
-        window->resize(window->minimumWidth(), 800);
+        QVERIFY(app.resize({window->minimumWidth(), 800}));
         QTRY_VERIFY(!sidebar->isVisible());
         // The longest date leaves the way to the next day clear.
         backend.selectDate(QStringLiteral("2026-09-23"));

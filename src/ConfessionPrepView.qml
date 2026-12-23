@@ -104,25 +104,17 @@ ColumnLayout {
 
         // The user's own distilled notes (saved to confession-prep.md).
         PromptCard {
-            id: prepNotesCard
             Layout.fillWidth: true
             winRoot: root.winRoot
             eyebrow: qsTr("PERSONAL NOTES FOR CONFESSION")
             question: qsTr("Distill the patterns you wish to bring quietly to confession.")
             placeholder: qsTr("Write honest, brief notes for yourself—saved privately in confession-prep.md…")
-            initialText: backend.confessionNotes
+            answer: backend.confessionNotes
             editorObjectName: "confessionNotesEditor"
             minEditorHeight: root.winRoot.px(130)
             enabled: !backend.confessionNotesLocked
             opacity: enabled ? 1 : 0.35
             onEdited: function(v) { backend.setConfessionNotes(v) }
-
-            Connections {
-                target: backend
-                function onConfessionNotesChanged() {
-                    prepNotesCard.syncText(backend.confessionNotes)
-                }
-            }
         }
 
         ColumnLayout {

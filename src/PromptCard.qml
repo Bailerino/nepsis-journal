@@ -2,14 +2,16 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// One question and the space to answer it, written straight onto the page.
+// One question and the space to answer it, written straight onto the page. Without
+// a question of its own it stands under the words it answers.
 ColumnLayout {
     id: root
     required property var winRoot
     required property string eyebrow
     required property string question
     required property string placeholder
-    required property string initialText
+    // As the journal has it. The editor follows when it changes there.
+    required property string answer
     property string editorObjectName: ""
     readonly property alias input: editor
     property int minEditorHeight: winRoot.px(64)
@@ -25,6 +27,7 @@ ColumnLayout {
     signal cursorViewportRequested(var editorItem, var cursorRect)
 
     property bool syncing: false
+    property bool complete: false
 
     function syncText(value) {
         if (editor.text === value)
@@ -34,12 +37,19 @@ ColumnLayout {
         syncing = false
     }
 
-    Component.onCompleted: syncText(initialText)
+    // Text given to an editor that isn't complete yet appears in it later, and
+    // would be taken for typing.
+    Component.onCompleted: {
+        complete = true
+        syncText(answer)
+    }
+    onAnswerChanged: if (complete) syncText(answer)
 
     spacing: winRoot.px(6)
 
     RowLayout {
         Layout.fillWidth: true
+        visible: root.eyebrow.length > 0 || root.actionLabel.length > 0
         spacing: 8
 
         Eyebrow {
@@ -49,6 +59,7 @@ ColumnLayout {
         }
 
         TextLink {
+            objectName: root.objectName + "Action"
             winRoot: root.winRoot
             visible: root.actionLabel.length > 0
             text: root.actionLabel
@@ -58,6 +69,7 @@ ColumnLayout {
 
     Label {
         Layout.fillWidth: true
+        visible: root.question.length > 0
         text: root.question
         font.family: root.winRoot.serifFont
         font.pixelSize: root.winRoot.textQuestion
@@ -96,6 +108,7 @@ ColumnLayout {
             anchors.bottomMargin: root.winRoot.px(12)
             wrapMode: TextEdit.Wrap
             selectByMouse: true
+            activeFocusOnTab: true
             color: theme.foreground
             selectionColor: theme.accent
             selectedTextColor: theme.accentForeground

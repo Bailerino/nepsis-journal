@@ -24,18 +24,6 @@ Item {
         reflectionBody: reflectionCard
     })
 
-    function syncAll() {
-        for (const answer in cards)
-            cards[answer].syncText(backend[answer])
-    }
-
-    Connections {
-        target: backend
-        function onEntryReloaded() {
-            root.syncAll()
-        }
-    }
-
     StackLayout {
         id: stack
         anchors.fill: parent
@@ -67,7 +55,7 @@ Item {
                     eyebrow: qsTr("GRATITUDE")
                     question: backend.customPrompts.morningGratitude || qsTr("What gift from God are you thankful for as this day begins?")
                     placeholder: qsTr("Name a blessing, small or large, with a thankful heart…")
-                    initialText: backend.morningGratitude
+                    answer: backend.morningGratitude
                     editorObjectName: "morningGratitudeEditor"
                     onEdited: function(v) { backend.setMorningGratitude(v) }
                     onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
@@ -83,7 +71,7 @@ Item {
                     eyebrow: qsTr("WATCHFULNESS · NEPSIS")
                     question: backend.customPrompts.morningWatchfulness || qsTr("What thought, passion, or distraction do you need to guard your heart against today?")
                     placeholder: qsTr("Notice where impatience, anxiety, or pride may knock…")
-                    initialText: backend.morningWatchfulness
+                    answer: backend.morningWatchfulness
                     editorObjectName: "morningWatchfulnessEditor"
                     choices: root.winRoot.eightThoughts
                     chosen: backend.morningThoughts
@@ -101,7 +89,7 @@ Item {
                     eyebrow: qsTr("SERVICE & INTENTION")
                     question: backend.customPrompts.morningIntention || qsTr("How can you show patience, humility, or love to someone God places in your path today?")
                     placeholder: qsTr("Set one quiet, concrete intention for the day ahead…")
-                    initialText: backend.morningIntention
+                    answer: backend.morningIntention
                     editorObjectName: "morningIntentionEditor"
                     onEdited: function(v) { backend.setMorningIntention(v) }
                     onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
@@ -137,7 +125,7 @@ Item {
                     eyebrow: qsTr("THANKSGIVING")
                     question: backend.customPrompts.eveningThanksgiving || qsTr("Where did you notice God's grace, beauty, or mercy today?")
                     placeholder: qsTr("Recall the quiet mercies of this day…")
-                    initialText: backend.eveningThanksgiving
+                    answer: backend.eveningThanksgiving
                     editorObjectName: "eveningThanksgivingEditor"
                     onEdited: function(v) { backend.setEveningThanksgiving(v) }
                     onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
@@ -153,7 +141,7 @@ Item {
                     eyebrow: qsTr("EXAMINATION OF CONSCIENCE")
                     question: backend.customPrompts.eveningExamination || qsTr("Where did you lose watchfulness, speak hastily, or turn away from peace today?")
                     placeholder: qsTr("Be honest and gentle—bring each failing quietly before God…")
-                    initialText: backend.eveningExamination
+                    answer: backend.eveningExamination
                     editorObjectName: "eveningExaminationEditor"
                     choices: root.winRoot.eightThoughts
                     chosen: backend.eveningThoughts
@@ -171,7 +159,7 @@ Item {
                     eyebrow: qsTr("ENTRUSTING TO GOD")
                     question: backend.customPrompts.eveningEntrusting || qsTr("What burden or worry can you lay down in prayer before you rest tonight?")
                     placeholder: qsTr("Release what you cannot carry and commend the night to Christ…")
-                    initialText: backend.eveningEntrusting
+                    answer: backend.eveningEntrusting
                     editorObjectName: "eveningEntrustingEditor"
                     onEdited: function(v) { backend.setEveningEntrusting(v) }
                     onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
@@ -200,7 +188,7 @@ Item {
                         return backend.reflectionPrompt
                     }
                     placeholder: qsTr("Write freely in stillness…")
-                    initialText: backend.reflectionBody
+                    answer: backend.reflectionBody
                     editorObjectName: "reflectionEditor"
                     minEditorHeight: root.winRoot.px(260)
                     actionLabel: qsTr("New prompt")

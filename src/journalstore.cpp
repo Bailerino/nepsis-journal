@@ -105,7 +105,7 @@ const MarkedList *markedListNamed(const QString &key) {
 // The app's own headings, however they are capitalised by hand. Empty for any
 // other heading, which belongs to whatever text it stands in.
 QString sectionNamed(const QString &heading) {
-    for (const char *name : {"Morning", "Evening", "Reflection"}) {
+    for (const char *name : {"Morning", "Evening", "Through the Fast", "Reflection"}) {
         if (heading.compare(QLatin1String(name), Qt::CaseInsensitive) == 0)
             return QString::fromLatin1(name);
     }
@@ -176,7 +176,7 @@ bool JournalEntry::hasReflection() const {
 }
 
 bool JournalEntry::hasContent() const {
-    return hasMorning() || hasEvening() || hasReflection() || !otherText().isEmpty();
+    return hasMorning() || hasEvening() || hasReflection() || !throughTheFast.trimmed().isEmpty() || !otherText().isEmpty();
 }
 
 QString JournalEntry::otherText() const {
@@ -193,6 +193,7 @@ int JournalEntry::wordCount() const {
          + countWords(eveningThanksgiving)
          + countWords(eveningExamination)
          + countWords(eveningEntrusting)
+         + countWords(throughTheFast)
          + countWords(reflectionBody)
          + countWords(otherText());
 }
@@ -205,6 +206,7 @@ QString JournalEntry::excerpt() const {
         morningIntention,
         eveningThanksgiving,
         eveningEntrusting,
+        throughTheFast,
         reflectionBody,
         otherText(),
     };
@@ -256,6 +258,10 @@ QString JournalEntry::toMarkdown() const {
     out += QStringLiteral("### Thanksgiving\n") + normalizeSectionBody(eveningThanksgiving) + QStringLiteral("\n\n");
     out += QStringLiteral("### Examination\n") + normalizeSectionBody(eveningExamination) + QStringLiteral("\n\n");
     out += QStringLiteral("### Entrusting\n") + normalizeSectionBody(eveningEntrusting) + QStringLiteral("\n\n");
+
+    // Only the fasts have it, so any other day's file says nothing of it.
+    if (!throughTheFast.trimmed().isEmpty())
+        out += QStringLiteral("## Through the Fast\n\n") + normalizeSectionBody(throughTheFast) + QStringLiteral("\n\n");
 
     out += QStringLiteral("## Reflection\n\n");
     out += normalizeSectionBody(reflectionBody) + QStringLiteral("\n");
@@ -350,9 +356,10 @@ JournalEntry JournalEntry::fromMarkdown(const QDate &date, const QString &markdo
             if (!opened.isEmpty()) {
                 flush();
                 section = opened;
-                into = section == QStringLiteral("Morning") ? &JournalEntry::underMorning
-                     : section == QStringLiteral("Evening") ? &JournalEntry::underEvening
-                                                            : &JournalEntry::reflectionBody;
+                into = section == QStringLiteral("Morning")    ? &JournalEntry::underMorning
+                     : section == QStringLiteral("Evening")    ? &JournalEntry::underEvening
+                     : section == QStringLiteral("Reflection") ? &JournalEntry::reflectionBody
+                                                               : &JournalEntry::throughTheFast;
                 continue;
             }
         } else if (line.startsWith(QStringLiteral("### "))) {

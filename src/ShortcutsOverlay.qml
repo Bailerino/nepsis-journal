@@ -57,13 +57,14 @@ Popup {
                 Layout.fillWidth: true
                 flow: root.wide ? GridLayout.TopToBottom : GridLayout.LeftToRight
                 columns: root.wide ? 2 : 1
-                rows: root.wide ? 9 : 17
+                rows: root.wide ? 9 : 18
                 columnSpacing: root.winRoot.px(24)
                 rowSpacing: root.winRoot.px(9)
 
                 Repeater {
                     model: [
                         { keys: "Ctrl+1 / 2 / 3", action: qsTr("Morning, Evening, or Reflection") },
+                        { keys: "Tab", action: qsTr("Start writing") },
                         { keys: "Alt+Left / Right", action: qsTr("Previous or next day") },
                         { keys: "Ctrl+T", action: qsTr("Return to today") },
                         { keys: "Ctrl+G", action: qsTr("The Day: feast, fast, and readings") },
@@ -85,6 +86,7 @@ Popup {
                     delegate: RowLayout {
                         id: row
                         required property var modelData
+                        objectName: "shortcut_" + modelData.keys
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         Layout.alignment: Qt.AlignTop

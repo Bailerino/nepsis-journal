@@ -3,6 +3,7 @@
 #include "dates.h"
 #include "remembrance.h"
 #include "scripture.h"
+#include "throughthefast.h"
 
 #include <QLocale>
 
@@ -61,7 +62,7 @@ void ChurchDay::setDate(const QDate &date) {
 void ChurchDay::setToday(const QDate &today) {
     if (today == m_today)
         return;
-    const bool goesOn = m_date == m_today;
+    const bool goesOn = m_date == m_today && !m_held;
     m_today = today;
     if (goesOn)
         setDate(today);
@@ -125,6 +126,19 @@ QVariantMap ChurchDay::page() const {
         });
     }
     page.insert(QStringLiteral("readings"), passages);
+
+    if (const auto reading = ThroughTheFast::reading(day)) {
+        QString eyebrow = tr("THROUGH THE FAST");
+        if (const int number = ThroughTheFast::dayOfForty(day))
+            eyebrow += QStringLiteral("  ·  ") + tr("DAY %1 OF %2").arg(QLocale().toString(number), QLocale().toString(40));
+        page.insert(QStringLiteral("throughTheFast"), QVariantMap{
+            {QStringLiteral("eyebrow"), eyebrow},
+            {QStringLiteral("from"), reading->from},
+            {QStringLiteral("text"), reading->text.toHtmlEscaped()},
+            {QStringLiteral("reference"), reading->reference},
+            {QStringLiteral("link"), reading->link},
+        });
+    }
     return page;
 }
 

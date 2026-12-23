@@ -49,6 +49,7 @@
         <file alias="data/books.json">data/books.json</file>
         <file alias="data/church-year.txt">data/church-year.txt</file>
         <file alias="data/name-days.txt">data/name-days.txt</file>
+        <file alias="data/fasts.json">data/fasts.json</file>
         <file alias="data/prayers.json">data/prayers.json</file>
         <file alias="data/saints.json">data/saints.json</file>
         <file alias="data/sayings.json">data/sayings.json</file>

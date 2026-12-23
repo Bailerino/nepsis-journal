@@ -60,6 +60,8 @@ class Backend : public QObject {
     Q_PROPERTY(QString fastNote READ fastNote NOTIFY liturgicalChanged)
     // The passages read that day, by name, and the page that has them in full.
     Q_PROPERTY(QString appointedReadings READ appointedReadings NOTIFY liturgicalChanged)
+    // Which of the Fathers is read on a day of the fast. Empty on any other.
+    Q_PROPERTY(QString fastReadingFrom READ fastReadingFrom NOTIFY liturgicalChanged)
     // Whom the user prays for on it: "Name day: Nicholas and Anna".
     Q_PROPERTY(QString remembered READ remembered NOTIFY rememberedChanged)
     Q_PROPERTY(ChurchDay *churchDay READ churchDay CONSTANT)
@@ -82,6 +84,10 @@ class Backend : public QObject {
     Q_PROPERTY(QString eveningThanksgiving READ eveningThanksgiving WRITE setEveningThanksgiving NOTIFY entryChanged)
     Q_PROPERTY(QString eveningExamination READ eveningExamination WRITE setEveningExamination NOTIFY entryChanged)
     Q_PROPERTY(QString eveningEntrusting READ eveningEntrusting WRITE setEveningEntrusting NOTIFY entryChanged)
+
+    Q_PROPERTY(QString throughTheFast READ throughTheFast WRITE setThroughTheFast NOTIFY entryChanged)
+    // The same of the day that The Day shows, whichever one the journal is open on.
+    Q_PROPERTY(QString fastWriting READ fastWriting NOTIFY fastWritingChanged)
 
     Q_PROPERTY(QString reflectionPrompt READ reflectionPrompt NOTIFY entryChanged)
     Q_PROPERTY(QString reflectionBody READ reflectionBody WRITE setReflectionBody NOTIFY entryChanged)
@@ -127,7 +133,8 @@ class Backend : public QObject {
     Q_PROPERTY(QString eveningReminderTime READ eveningReminderTime NOTIFY remindersChanged)
     Q_PROPERTY(QString reminderError READ reminderError NOTIFY remindersChanged)
 
-    // Where the sayings, the words on the thoughts and the icons come from.
+    // Where the sayings, the readings for the fasts, the words on the thoughts and
+    // the icons come from.
     Q_PROPERTY(QVariantList quotedBooks READ quotedBooks CONSTANT)
     Q_PROPERTY(QVariantMap thoughtsBook READ thoughtsBook CONSTANT)
     Q_PROPERTY(QVariantList iconSources READ iconSources CONSTANT)
@@ -178,6 +185,7 @@ public:
     QString liturgicalSummary() const { return summaryOf(m_liturgical); }
     QString fastNote() const;
     QString appointedReadings() const { return ChurchDay::readingsInShort(m_liturgical, m_calendarStyle, m_archdiocese); }
+    QString fastReadingFrom() const;
     QString remembered() const { return m_intercessions.rememberedOn(m_liturgical).lines.join(QStringLiteral("  ·  ")); }
     ChurchDay *churchDay() { return &m_churchDay; }
     Intercessions *intercessions() { return &m_intercessions; }
@@ -196,6 +204,8 @@ public:
     QString eveningThanksgiving() const { return m_entry.eveningThanksgiving; }
     QString eveningExamination() const { return m_entry.eveningExamination; }
     QString eveningEntrusting() const { return m_entry.eveningEntrusting; }
+    QString throughTheFast() const { return m_entry.throughTheFast; }
+    QString fastWriting() const;
     QString reflectionPrompt() const { return Patristics::inWords(m_entry.reflectionPrompt); }
     QString reflectionBody() const { return m_entry.reflectionBody; }
 
@@ -278,6 +288,11 @@ public:
     Q_INVOKABLE void setEveningThanksgiving(const QString &text);
     Q_INVOKABLE void setEveningExamination(const QString &text);
     Q_INVOKABLE void setEveningEntrusting(const QString &text);
+    Q_INVOKABLE void setThroughTheFast(const QString &text);
+    // Writes on the day that The Day shows, and opens it for that. False when the
+    // words couldn't be kept there, or when what stands there is no longer what
+    // was shown: fastWriting then has what does.
+    Q_INVOKABLE bool writeThroughTheFast(const QString &text);
     Q_INVOKABLE void setReflectionBody(const QString &text);
 
     Q_INVOKABLE void setSearchQuery(const QString &query);
@@ -340,6 +355,7 @@ public:
 signals:
     void entryChanged();
     void entryReloaded();
+    void fastWritingChanged();
     void noticeChanged();
     void todayChanged();
     void liturgicalChanged();

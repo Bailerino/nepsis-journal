@@ -31,7 +31,12 @@ class ChurchDay : public QObject {
     //   remembered, rememberedNote
     //                whom the user prays for on this day, a list of lines
     //   readings     a list of {kind, reference, text, translation}
+    //   throughTheFast
+    //                what the Fathers say on a day of the fast, {eyebrow, from,
+    //                text, reference, link}
     Q_PROPERTY(QVariantMap page READ page NOTIFY changed)
+    // While it is written on, midnight doesn't turn it.
+    Q_PROPERTY(bool held READ isHeld WRITE setHeld)
 
 public:
     explicit ChurchDay(const QDate &today, const Intercessions *names = nullptr, QObject *parent = nullptr);
@@ -46,8 +51,11 @@ public:
     Q_INVOKABLE void step(int days);
     Q_INVOKABLE void showToday();
 
-    // Midnight turns the page with it, if it showed the day that is over.
+    // Midnight turns the page with it, if it showed the day that is over and
+    // isn't being written on.
     void setToday(const QDate &today);
+    bool isHeld() const { return m_held; }
+    void setHeld(bool held) { m_held = held; }
     void setPractice(CalendarStyle style, Archdiocese archdiocese);
 
     // The passages read on a day: "Hebrews 10:1–18  ·  Mark 10:11–16".
@@ -69,6 +77,7 @@ private:
     const Intercessions *m_names;
     QDate m_today;
     QDate m_date;
+    bool m_held = false;
     CalendarStyle m_style = CalendarStyle::RevisedJulian;
     Archdiocese m_archdiocese = Archdiocese::Antiochian;
 };

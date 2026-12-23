@@ -10,6 +10,7 @@ Item {
     property bool compact: false
     signal contemplateRequested()
     signal dayRequested()
+    signal fastRequested()
     signal namesRequested()
 
     readonly property int iconWidth: compact ? winRoot.px(34) : winRoot.px(116)
@@ -113,6 +114,17 @@ Item {
                 restingColor: root.winRoot.textMuted
                 hint: qsTr("Read them in full (Ctrl+G)")
                 onOpened: root.dayRequested()
+            }
+            // Which of the Fathers is read on a day of the fast.
+            LinkWords {
+                objectName: "fastReadingLabel"
+                Layout.fillWidth: true
+                visible: backend.fastReadingFrom.length > 0
+                text: qsTr("Through the fast: %1").arg(backend.fastReadingFrom)
+                font.pixelSize: root.winRoot.px(12)
+                restingColor: root.winRoot.textMuted
+                hint: qsTr("Read his words, and write beside them")
+                onOpened: root.fastRequested()
             }
             // Whom the user prays for today.
             LinkWords {

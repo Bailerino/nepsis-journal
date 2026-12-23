@@ -36,6 +36,9 @@ struct JournalEntry {
     QString eveningExamination;
     QString eveningEntrusting;
 
+    // Beside the Fathers' words for a day of the fast.
+    QString throughTheFast;
+
     QString reflectionPrompt;
     QString reflectionBody;
 

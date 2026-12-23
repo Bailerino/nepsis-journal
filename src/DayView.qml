@@ -3,7 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 // The Day: what the Church keeps on it, whom it remembers, what may be eaten,
-// and the passages read in church, in full.
+// and the passages read in church, in full. On a day of the fast one of the
+// Fathers is read too, with room to write beside his words.
 ColumnLayout {
     id: root
     required property var winRoot
@@ -15,12 +16,17 @@ ColumnLayout {
         return backend.churchDay.page
     }
 
+    readonly property bool writing: fastWriting.input.activeFocus
+    readonly property Item fastReading: fastEyebrow
+
     // The passage with words selected in it, to copy into the journal.
     property TextEdit selection: null
 
     function select(words) {
         if (words.selectedText.length === 0)
             return
+        if (writing) // the pen would answer Ctrl+C itself
+            winRoot.putDownPen()
         if (selection && selection !== words)
             selection.deselect()
         selection = words
@@ -187,6 +193,75 @@ ColumnLayout {
                 wrapMode: Text.Wrap
                 color: root.winRoot.textMuted
             }
+        }
+    }
+
+    ColumnLayout {
+        id: fast
+        readonly property var reading: root.day.throughTheFast || null
+        Layout.fillWidth: true
+        visible: reading !== null
+        spacing: root.winRoot.px(4)
+
+        Hairline {
+            winRoot: root.winRoot
+            Layout.bottomMargin: root.winRoot.px(20)
+        }
+        Eyebrow {
+            id: fastEyebrow
+            objectName: "fastReadingEyebrow"
+            Layout.fillWidth: true
+            winRoot: root.winRoot
+            text: fast.reading ? fast.reading.eyebrow : ""
+        }
+        Label {
+            objectName: "fastReadingFrom"
+            Layout.fillWidth: true
+            text: fast.reading ? fast.reading.from : ""
+            font.family: root.winRoot.serifFont
+            font.pixelSize: root.winRoot.textHeading
+            wrapMode: Text.Wrap
+            color: theme.foreground
+        }
+        ReadText {
+            id: fastWords
+            objectName: "fastReadingText"
+            onSelectedTextChanged: root.select(fastWords)
+            Layout.fillWidth: true
+            Layout.topMargin: root.winRoot.px(6)
+            winRoot: root.winRoot
+            LayoutMirroring.enabled: false
+            horizontalAlignment: TextEdit.AlignLeft
+            text: fast.reading ? "<p style=\"margin: 0; line-height: 116%\">" + fast.reading.text + "</p>" : ""
+        }
+        PageLink {
+            objectName: "fastReadingReference"
+            Layout.fillWidth: true
+            Layout.topMargin: root.winRoot.px(6)
+            text: fast.reading ? fast.reading.reference : ""
+            link: fast.reading ? fast.reading.link : ""
+            font.pixelSize: root.winRoot.textCaption
+            restingColor: root.winRoot.textMuted
+        }
+        PromptCard {
+            id: fastWriting
+            Layout.fillWidth: true
+            Layout.topMargin: root.winRoot.px(18)
+            visible: backend.churchDay.canWrite
+            // A file that can't be read can't be saved to either.
+            enabled: !root.winRoot.onTheJournalsDay || backend.fileProblem.length === 0
+            opacity: enabled ? 1 : 0.35
+            winRoot: root.winRoot
+            eyebrow: ""
+            question: qsTr("What do these words ask of you today?")
+            placeholder: qsTr("Write what stays with you…")
+            answer: backend.fastWriting
+            editorObjectName: "fastWritingEditor"
+            onEdited: function(text) {
+                if (!backend.writeThroughTheFast(text))
+                    syncText(answer)
+            }
+            onCursorViewportRequested: function(editor, rect) { root.winRoot.ensureCursorVisible(editor, rect) }
         }
     }
 

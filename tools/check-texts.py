@@ -4,13 +4,15 @@
 usage: tools/check-texts.py [--cache DIR] [TEXT…]
 
 Opens the page each text names and looks for it there word for word: the sayings,
-by their numbers, and by their names what Evagrius says of the eight thoughts
-("anger") and the prayers ("each-name"). Run it when a text changes, with or without
-the ones to check. It needs the internet, and takes several minutes the first time:
-CCEL asks for ten seconds between pages.
+by their numbers, the readings for the fasts, by their days ("pascha-48"), and by
+their names what Evagrius says of the eight thoughts ("anger") and the prayers
+("each-name"). Run it when a text changes, with or without the ones to check. It
+needs the internet, and takes half an hour the first time: CCEL asks for ten seconds
+between pages.
 
 Two kinds of page are read. CCEL's and Fr. Luke Dysinger's are typed out, so a text
-must stand on them exactly. The Internet Archive's are photographs with a machine's
+must stand on them exactly, but for a slip in the typing that MISTYPED puts right as
+the printed book has it. The Internet Archive's are photographs with a machine's
 reading of them, which slips now and then, so each book is read in every copy listed
 for it, and a word counts when one copy reads it so in its own place. Where none
 does, look at the photograph, and say so in LOOKED_AT. The text must begin on the
@@ -51,6 +53,15 @@ LOOKED_AT = {
     (137, "no copy reads continually no [act] of the"): "c and t cast as one letter",
     (142, "something stands after to do [where] repentance is"): "the heading of page 190",
     (234, "something stands after worship matter [i] worship the"): "the heading of page 16",
+}
+
+# Slips in CCEL's typing: what its page has, and what the photograph of the printed
+# page shows.
+MISTYPED = {
+    # The Works of St. Chrysostom, vol. IX, p. 359
+    "https://www.ccel.org/ccel/schaff/npnf109.xix.v.html": ("if thou seest in enemy", "if thou seest an enemy"),
+    # St. Cyril's Catechetical Lectures, vol. VII, p. 12
+    "https://www.ccel.org/ccel/schaff/npnf207.ii.vi.html": ("then art thyself the lawgiver", "thou art thyself the lawgiver"),
 }
 
 
@@ -123,7 +134,7 @@ def dysingers_page(library, url):
 
 
 def typed_page(library, url):
-    """The words of a CCEL page, without its notes."""
+    """The words of a CCEL page, without its notes and the printed pages' numbers."""
     if urlsplit(url).hostname == "www.ldysinger.com":
         return dysingers_page(library, url)
     page = library.get(url).decode("utf-8", "replace")
@@ -133,7 +144,8 @@ def typed_page(library, url):
     end = page.find('<div class="footnotes">', start)
     page = page[start:end if end > 0 else page.find('id="content-foot"', start)]
     page = re.sub(r'<sup class="Note".*?</sup>', "", page, flags=re.S)
-    page = re.sub(r'<span class="mnote".*?</span>\s*</span>', "", page, flags=re.S)
+    page = re.sub(r'<span class="mnote".*?</span>\s*</span>', " ", page, flags=re.S)
+    page = re.sub(r'<span class="pb".*?</span>', "", page, flags=re.S)
     page = re.sub(r"</?(?:p|div|h\d|br|td|tr|li|blockquote)\b[^>]*>", " ", page)
     return words(html.unescape(re.sub(r"<[^>]*>", "", page[page.find(">") + 1:])))
 
@@ -313,6 +325,12 @@ def typed(library, text, link):
     """What a typed page doesn't have as the text has it."""
     page = typed_page(library, link)
     problems = []
+    if link in MISTYPED:
+        slip, printed = MISTYPED[link]
+        typed_out = " ".join(page)
+        if typed_out.count(slip) != 1:
+            problems.append(f"MISTYPED can go: the page no longer has {slip}")
+        page = typed_out.replace(slip, printed).split()
     at = 0
     for piece in filter(None, map(words, text.split("…"))):
         end = exactly_on(page, piece, at)
@@ -338,6 +356,7 @@ def main():
     texts = read("sayings.json")["sayings"]
     texts += [{"id": thought["key"], **thought} for thought in read("thoughts.json")["thoughts"]]
     texts += [{"id": name, **prayer} for name, prayer in read("prayers.json").items()]
+    texts += [{"id": day, **reading} for day, reading in read("fasts.json").items()]
     if args.texts:
         if unknown := set(args.texts) - {str(t["id"]) for t in texts}:
             parser.error(f"there is no text {min(unknown)}")

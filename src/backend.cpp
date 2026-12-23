@@ -3,6 +3,7 @@
 #include "dates.h"
 #include "memories.h"
 #include "search.h"
+#include "throughthefast.h"
 
 #include <QClipboard>
 #include <QDir>
@@ -58,6 +59,9 @@ Backend::Backend(const QString &storageDirectory, const QDate &today, QObject *p
     connect(&m_reminders, &ReminderManager::statusChanged, this, &Backend::remindersChanged);
     connect(&m_intercessions, &Intercessions::changed, this, &Backend::rememberedChanged);
     connect(this, &Backend::liturgicalChanged, this, &Backend::rememberedChanged);
+    connect(&m_churchDay, &ChurchDay::changed, this, &Backend::fastWritingChanged);
+    connect(this, &Backend::entryChanged, this, &Backend::fastWritingChanged);
+    connect(this, &Backend::historyChanged, this, &Backend::fastWritingChanged);
     connect(&m_intercessions, &Intercessions::loaded, this, [this](const QString &problem) {
         report(m_intercessions.filePath(), false, problem);
         watchFiles();
@@ -124,8 +128,19 @@ QString Backend::iconProvenance() const {
 }
 
 QVariantList Backend::quotedBooks() const {
+    // A book that only the fasts are read from comes after the others of its Father.
+    QStringList keys = Sayings::books();
+    for (const QString &key : ThroughTheFast::books()) {
+        if (keys.contains(key))
+            continue;
+        const auto beside = std::find_if(keys.crbegin(), keys.crend(), [&key](const QString &other) {
+            return Library::book(other).author == Library::book(key).author;
+        });
+        keys.insert(beside == keys.crend() ? keys.size() : keys.crend() - beside, key);
+    }
     QVariantList list;
-    for (const QuotedBook &book : Sayings::books()) {
+    for (const QString &key : std::as_const(keys)) {
+        const QuotedBook &book = Library::book(key);
         list.append(QVariantMap{
             {QStringLiteral("title"), book.title},
             {QStringLiteral("author"), book.author},
@@ -137,6 +152,11 @@ QVariantList Backend::quotedBooks() const {
         });
     }
     return list;
+}
+
+QString Backend::fastReadingFrom() const {
+    const auto reading = ThroughTheFast::reading(m_liturgical);
+    return reading ? reading->from : QString();
 }
 
 QVariantMap Backend::thoughtsBook() const {
@@ -589,6 +609,7 @@ void Backend::setMorningIntention(const QString &text) { setAnswer(&JournalEntry
 void Backend::setEveningThanksgiving(const QString &text) { setAnswer(&JournalEntry::eveningThanksgiving, text); }
 void Backend::setEveningExamination(const QString &text) { setAnswer(&JournalEntry::eveningExamination, text); }
 void Backend::setEveningEntrusting(const QString &text) { setAnswer(&JournalEntry::eveningEntrusting, text); }
+void Backend::setThroughTheFast(const QString &text) { setAnswer(&JournalEntry::throughTheFast, text); }
 void Backend::setReflectionBody(const QString &text) { setAnswer(&JournalEntry::reflectionBody, text); }
 
 // A day whose file can't be read takes no writing: it couldn't be saved
@@ -599,6 +620,24 @@ void Backend::setAnswer(QString JournalEntry::*answer, const QString &text) {
     m_entry.*answer = text;
     emit entryChanged();
     scheduleSave();
+}
+
+QString Backend::fastWriting() const {
+    const QDate day = m_churchDay.date();
+    if (day == m_entry.date)
+        return m_entry.throughTheFast;
+    const auto written = std::find_if(m_allEntries.cbegin(), m_allEntries.cend(),
+                                      [&day](const JournalEntry &entry) { return entry.date == day; });
+    return written == m_allEntries.cend() ? QString() : written->throughTheFast;
+}
+
+bool Backend::writeThroughTheFast(const QString &text) {
+    const QString shown = fastWriting();
+    selectDate(m_churchDay.dateIso());
+    if (m_entry.date != m_churchDay.date() || !m_entry.fileProblem.isEmpty() || m_entry.throughTheFast != shown)
+        return false;
+    setThroughTheFast(text);
+    return true;
 }
 
 void Backend::setSearchQuery(const QString &query) {

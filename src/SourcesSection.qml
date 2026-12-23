@@ -64,7 +64,7 @@ ColumnLayout {
 
     Label {
         Layout.fillWidth: true
-        text: qsTr("Every saying stands word for word in the old printed book it names. On the journal page, click that name to see the page itself.")
+        text: qsTr("Every saying, and every reading for the fasts, stands word for word in the old printed book it names. Click that name to see the page itself.")
         font.pixelSize: root.winRoot.textUi
         wrapMode: Text.Wrap
         color: root.winRoot.textMuted
@@ -78,7 +78,7 @@ ColumnLayout {
             objectName: "sourcesList"
             spacing: root.winRoot.px(12)
 
-            Group { text: qsTr("The sayings are quoted from these books, all in the public domain:") }
+            Group { text: qsTr("The sayings and the readings for the fasts are quoted from these books, all in the public domain:") }
             Repeater {
                 model: backend.quotedBooks
                 delegate: Source {

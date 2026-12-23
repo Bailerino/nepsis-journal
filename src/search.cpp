@@ -86,6 +86,7 @@ QList<Place> placesIn(const JournalEntry &day) {
         {QStringLiteral("eveningThanksgiving"), 1, day.eveningThanksgiving},
         {QStringLiteral("eveningEntrusting"), 1, day.eveningEntrusting},
         {QStringLiteral("reflectionBody"), 2, day.reflectionBody},
+        {QStringLiteral("throughTheFast"), -1, day.throughTheFast},
         {QStringLiteral("otherText"), -1, day.otherText()},
         {QStringLiteral("morningWatchfulness"), 0, day.morningWatchfulness},
         {QStringLiteral("eveningExamination"), 1, day.eveningExamination},
