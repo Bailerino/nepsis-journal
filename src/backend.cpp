@@ -1,5 +1,9 @@
 #include "backend.h"
 
+#include "dates.h"
+#include "memories.h"
+#include "search.h"
+
 #include <QClipboard>
 #include <QDir>
 #include <QFile>
@@ -10,7 +14,6 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QPromise>
-#include <QRegularExpression>
 #include <QSet>
 #include <QThreadPool>
 #include <QTime>
@@ -62,7 +65,8 @@ Backend::Backend(const QString &storageDirectory, const QDate &today, QObject *p
     , m_reminders({}, {}, {}, this)
     , m_today(today.isValid() ? today : QDate::currentDate())
     , m_fixedToday(today.isValid())
-    , m_churchDay(m_today, this) {
+    , m_churchDay(m_today, this)
+    , m_book([this](const QDate &since) { return daysSince(since); }, this) {
     connect(&m_reminders, &ReminderManager::statusChanged, this, &Backend::remindersChanged);
 
     m_saveTimer.setSingleShot(true);
@@ -181,15 +185,14 @@ QVariantList Backend::eightThoughts() const {
 }
 
 QVariantList Backend::entries() const {
-    const QString needle = m_searchQuery.trimmed().toLower();
-    QVariantList result;
+    const Search search(m_searchQuery);
+    const int page = QStringList{QStringLiteral("morning"), QStringLiteral("evening"), QStringLiteral("reflection")}.indexOf(m_historyFilter);
+    // The days found by their saying alone come after those found by what the
+    // user wrote, which a common word would otherwise drown.
+    QVariantList written, bySaying;
 
     for (const auto &item : m_allEntries) {
-        if (m_historyFilter == QStringLiteral("morning") && !item.hasMorning())
-            continue;
-        if (m_historyFilter == QStringLiteral("evening") && !item.hasEvening())
-            continue;
-        if (m_historyFilter == QStringLiteral("reflection") && !item.hasReflection())
+        if ((page == 0 && !item.hasMorning()) || (page == 1 && !item.hasEvening()) || (page == 2 && !item.hasReflection()))
             continue;
 
         QStringList combinedStates = item.morningStates;
@@ -201,25 +204,9 @@ QVariantList Backend::entries() const {
         if (!m_stateFilter.isEmpty() && !combinedStates.contains(m_stateFilter))
             continue;
 
-        if (!needle.isEmpty()) {
-            const QString haystack = QStringList{
-                item.date.toString(Qt::ISODate),
-                item.quoteAuthor,
-                item.quoteText,
-                item.morningStates.join(' '),
-                item.eveningStates.join(' '),
-                item.morningGratitude,
-                item.morningWatchfulness,
-                item.morningIntention,
-                item.eveningThanksgiving,
-                item.eveningExamination,
-                item.eveningEntrusting,
-                item.reflectionBody,
-                item.otherText(),
-            }.join(' ').toLower();
-            if (!haystack.contains(needle))
-                continue;
-        }
+        std::optional<Search::Found> found;
+        if (!search.isEmpty() && !(found = search.in(item, m_calendarStyle, page)))
+            continue;
 
         QVariantMap map;
         map.insert(QStringLiteral("dateIso"), item.date.toString(Qt::ISODate));
@@ -231,10 +218,18 @@ QVariantList Backend::entries() const {
         map.insert(QStringLiteral("states"), combinedStates);
         map.insert(QStringLiteral("excerpt"), item.excerpt());
         map.insert(QStringLiteral("iconPath"), Patristics::iconByKey(item.iconKey).resourcePath);
-        result.append(map);
+        if (found) {
+            map.insert(QStringLiteral("passage"), found->passage);
+            map.insert(QStringLiteral("page"), found->page);
+            map.insert(QStringLiteral("answer"), found->answer);
+            map.insert(QStringLiteral("at"), found->at);
+            if (found->inSaying && bySaying.isEmpty())
+                map.insert(QStringLiteral("opensSayings"), true);
+        }
+        (found && found->inSaying ? bySaying : written).append(map);
     }
 
-    return result;
+    return written + bySaying;
 }
 
 QVariantList Backend::livingList() const { return toCommemorationVariantList(m_pomyanik.living); }
@@ -432,29 +427,6 @@ QVariantMap Backend::patternsData() const {
         stateCounts.append(row);
     }
 
-    // "On This Day" / Earlier memories (1 month, 3 months, 1 year ago).
-    QHash<QDate, const JournalEntry *> byDate;
-    for (const auto &item : m_allEntries)
-        byDate.insert(item.date, &item);
-
-    const QVector<QPair<QString, QDate>> checkpoints = {
-        {QStringLiteral("One month ago"), m_today.addMonths(-1)},
-        {QStringLiteral("Three months ago"), m_today.addMonths(-3)},
-        {QStringLiteral("One year ago"), m_today.addYears(-1)},
-    };
-    QVariantList memories;
-    for (const auto &cp : checkpoints) {
-        if (const JournalEntry *found = byDate.value(cp.second, nullptr)) {
-            QVariantMap mem;
-            mem.insert(QStringLiteral("horizon"), cp.first);
-            mem.insert(QStringLiteral("dateIso"), found->date.toString(Qt::ISODate));
-            mem.insert(QStringLiteral("date"), found->date);
-            mem.insert(QStringLiteral("excerpt"), found->excerpt());
-            mem.insert(QStringLiteral("iconPath"), Patristics::iconByKey(found->iconKey).resourcePath);
-            memories.append(mem);
-        }
-    }
-
     QVariantMap out;
     out.insert(QStringLiteral("daysPracticed"), daysPracticed);
     out.insert(QStringLiteral("morningCount"), morningCount);
@@ -467,8 +439,20 @@ QVariantMap Backend::patternsData() const {
     out.insert(QStringLiteral("stateCounts"), stateCounts);
     out.insert(QStringLiteral("unsettledDays"), unsettledDays);
     out.insert(QStringLiteral("settledByEvening"), settledByEvening);
-    out.insert(QStringLiteral("memories"), memories);
     return out;
+}
+
+QVariantList Backend::memories() const {
+    QVariantList list;
+    for (const Memories::Memory &memory : Memories::on(m_today, daysSince({}), m_calendarStyle)) {
+        list << QVariantMap{{QStringLiteral("why"), memory.why},
+                            {QStringLiteral("inChurchYear"), memory.inChurchYear},
+                            {QStringLiteral("date"), memory.day.date},
+                            {QStringLiteral("dateIso"), memory.day.date.toString(Qt::ISODate)},
+                            {QStringLiteral("excerpt"), memory.day.excerpt()},
+                            {QStringLiteral("iconPath"), Patristics::iconByKey(memory.day.iconKey).resourcePath}};
+    }
+    return list;
 }
 
 void Backend::selectDate(const QString &isoDate) {
@@ -1223,28 +1207,18 @@ void Backend::setPatternsRange(const QString &range) {
 }
 
 QString Backend::formatLongDate(const QDate &date) const {
-    if (!date.isValid())
-        return {};
-    return QLocale().toString(date, QLocale::LongFormat);
+    return date.isValid() ? Dates::inFull(date) : QString();
 }
 
-// The language's own way of writing a day, with its names cut short:
-// "Mon, Dec 21", or "man. den 21. dec." in Danish.
 QString Backend::formatShortDate(const QDate &date, bool withYear) const {
-    if (!date.isValid())
-        return {};
-    QString format = QLocale().dateFormat(QLocale::LongFormat);
-    format.replace(QStringLiteral("dddd"), QStringLiteral("ddd")).replace(QStringLiteral("MMMM"), QStringLiteral("MMM"));
-    if (!withYear) {
-        // The year, with the comma or the words that tie it to the rest.
-        static const QRegularExpression year(QStringLiteral("(?:[\\s,\u060c]|'[^']*')*y+(?:\\s*(?:'[^']*'|\u5e74))?"));
-        static const QRegularExpression leftAtTheStart(QStringLiteral("^[\\s.,]+"));
-        format.remove(year).remove(leftAtTheStart);
-    }
-    return QLocale().toString(date, format);
+    return date.isValid() ? Dates::inShort(date, withYear) : QString();
 }
 
 void Backend::loadDate(const QDate &date) {
+    // The book opens on an earlier day that was looked at. Going back to today
+    // leaves it where it was.
+    if (date != m_entry.date && date != m_today)
+        m_book.turnTo(date);
     m_saveTimer.stop();
     m_dirty = false;
     m_onDisk = TextFile::read(m_store.filePathForDate(date));
@@ -1322,6 +1296,7 @@ void Backend::applyChanges(const JournalChanges &changes) {
 void Backend::historyHasChanged() {
     m_streakDays = JournalStore::calculateStreak(m_allEntries, m_today);
     m_longestStreakDays = JournalStore::calculateLongestStreak(m_allEntries);
+    m_book.journalChanged();
     emit historyChanged();
     emit confessionChanged();
     emit patternsChanged();
@@ -1338,6 +1313,7 @@ void Backend::setSaveState(const QString &status, const QString &error) {
 void Backend::updateLiturgical() {
     m_liturgical = Liturgical::dayInfo(m_entry.date, m_calendarStyle);
     m_churchDay.setPractice(m_calendarStyle, m_archdiocese);
+    m_book.setCalendar(m_calendarStyle);
     emit liturgicalChanged();
 }
 

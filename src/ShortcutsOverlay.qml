@@ -57,7 +57,7 @@ Popup {
                 Layout.fillWidth: true
                 flow: root.wide ? GridLayout.TopToBottom : GridLayout.LeftToRight
                 columns: root.wide ? 2 : 1
-                rows: root.wide ? 8 : 16
+                rows: root.wide ? 9 : 17
                 columnSpacing: root.winRoot.px(24)
                 rowSpacing: root.winRoot.px(9)
 
@@ -67,6 +67,7 @@ Popup {
                         { keys: "Alt+Left / Right", action: qsTr("Previous or next day") },
                         { keys: "Ctrl+T", action: qsTr("Return to today") },
                         { keys: "Ctrl+G", action: qsTr("The Day: feast, fast, and readings") },
+                        { keys: "Ctrl+L", action: qsTr("The Book: your days on one page") },
                         { keys: "Ctrl+I", action: qsTr("Contemplate daily icon") },
                         { keys: "Ctrl+R", action: qsTr("Show another Patristic saying") },
                         { keys: "Ctrl+F", action: qsTr("Search reflections") },

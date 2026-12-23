@@ -69,7 +69,7 @@ int main(int argc, char *argv[]) {
     QCommandLineOption dateOpt(QStringList{"d", "date"}, "Open journal on a specific date (YYYY-MM-DD).", "date");
     QCommandLineOption modeOpt(
         QStringList{"m", "mode"},
-        "Initial mode or view (morning, evening, reflection, day, intercessions, confession, patterns, settings).",
+        "Initial mode or view (morning, evening, reflection, day, book, intercessions, confession, patterns, settings).",
         "mode");
     parser.addOption(dateOpt);
     parser.addOption(modeOpt);
@@ -122,6 +122,7 @@ int main(int argc, char *argv[]) {
                || modeArg == QStringLiteral("rule")) {
         view = QStringLiteral("settings");
     } else if (modeArg == QStringLiteral("day")
+               || modeArg == QStringLiteral("book")
                || modeArg == QStringLiteral("confession")
                || modeArg == QStringLiteral("patterns")) {
         view = modeArg;

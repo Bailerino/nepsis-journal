@@ -14,9 +14,7 @@ ColumnLayout {
         return backend.churchDay.page
     }
 
-    // The passage with words selected in it, to copy into the journal. The
-    // passages never take the keyboard themselves: Space and the arrows are for
-    // turning the page.
+    // The passage with words selected in it, to copy into the journal.
     property TextEdit selection: null
 
     function select(words) {
@@ -28,12 +26,6 @@ ColumnLayout {
     }
 
     spacing: winRoot.px(26)
-
-    Shortcut {
-        sequences: [StandardKey.Copy]
-        enabled: root.selection !== null && root.selection.selectedText.length > 0
-        onActivated: root.selection.copy()
-    }
 
     ColumnLayout {
         Layout.fillWidth: true
@@ -131,29 +123,19 @@ ColumnLayout {
                 wrapMode: Text.Wrap
                 color: theme.foreground
             }
-            TextEdit {
+            ReadText {
                 id: words
                 objectName: "readingText_" + passage.index
                 onSelectedTextChanged: root.select(words)
                 Layout.fillWidth: true
                 Layout.topMargin: root.winRoot.px(6)
+                winRoot: root.winRoot
                 // The words are English, so they run from the left in any language.
                 LayoutMirroring.enabled: false
                 horizontalAlignment: TextEdit.AlignLeft
-                readOnly: true
-                selectByMouse: true
-                activeFocusOnPress: false
-                textFormat: TextEdit.RichText
-                wrapMode: TextEdit.Wrap
-                font.family: root.winRoot.serifFont
-                font.pixelSize: root.winRoot.px(19)
-                color: theme.foreground
-                selectionColor: theme.accent
-                selectedTextColor: theme.accentForeground
                 text: "<style>p { margin: 0; line-height: 116%; text-indent: " + root.winRoot.px(18) + "px }"
                       + " .verse { color: " + root.winRoot.textMuted + "; vertical-align: super }</style>"
                       + passage.modelData.text.replace("<p>", "<p style=\"text-indent: 0px\">")
-                HoverHandler { cursorShape: Qt.IBeamCursor }
             }
             Label {
                 Layout.fillWidth: true

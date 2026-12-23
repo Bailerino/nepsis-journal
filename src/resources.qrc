@@ -28,6 +28,8 @@
         <file alias="IntercessionsView.qml">IntercessionsView.qml</file>
         <file alias="ConfessionPrepView.qml">ConfessionPrepView.qml</file>
         <file alias="DayView.qml">DayView.qml</file>
+        <file alias="BookView.qml">BookView.qml</file>
+        <file alias="ReadText.qml">ReadText.qml</file>
         <file alias="PatternsView.qml">PatternsView.qml</file>
         <file alias="SettingsView.qml">SettingsView.qml</file>
         <file alias="ShortcutsOverlay.qml">ShortcutsOverlay.qml</file>

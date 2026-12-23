@@ -13,14 +13,20 @@ Item {
     // ones without a width, which left blank space at the foot of the day.
     implicitHeight: [morningCol, eveningCol, reflectionCol][mode].implicitHeight
 
+    // By the names the backend has for their answers.
+    readonly property var cards: ({
+        morningGratitude: morningGratitudeCard,
+        morningWatchfulness: morningWatchfulnessCard,
+        morningIntention: morningIntentionCard,
+        eveningThanksgiving: eveningThanksgivingCard,
+        eveningExamination: eveningExaminationCard,
+        eveningEntrusting: eveningEntrustingCard,
+        reflectionBody: reflectionCard
+    })
+
     function syncAll() {
-        morningGratitudeCard.syncText(backend.morningGratitude)
-        morningWatchfulnessCard.syncText(backend.morningWatchfulness)
-        morningIntentionCard.syncText(backend.morningIntention)
-        eveningThanksgivingCard.syncText(backend.eveningThanksgiving)
-        eveningExaminationCard.syncText(backend.eveningExamination)
-        eveningEntrustingCard.syncText(backend.eveningEntrusting)
-        reflectionCard.syncText(backend.reflectionBody)
+        for (const answer in cards)
+            cards[answer].syncText(backend[answer])
     }
 
     Connections {

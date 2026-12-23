@@ -11,6 +11,7 @@ ColumnLayout {
     required property string placeholder
     required property string initialText
     property string editorObjectName: ""
+    readonly property alias input: editor
     property int minEditorHeight: winRoot.px(64)
     property string actionLabel: ""
     // What can be answered with a chip, before any words.

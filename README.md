@@ -13,9 +13,11 @@
   - **Evening**: Evening inner-state check-in plus *Thanksgiving*, *Examination of Conscience*, and *Entrusting to God*.
   - **The eight thoughts**: Under *Watchfulness* and *Examination of Conscience*, chips name the thoughts the desert Fathers learned to tell apart, from gluttony to pride. Mark the one to guard against, or the one that came; rest the pointer on one to read what Evagrius of Pontus says of it.
   - **Reflection**: Rotating Patristic reflection prompt and open writing space (supports Markdown subheadings safely).
+- **The Book** (`Ctrl+L`): Your journal read like a book: a month, a fast, or a year on one continuous page, from its first day to its last, each day under its date and feast. `Alt+Left` and `Alt+Right` turn to the one before or after, a day's heading opens it in the journal, and the book opens again where you left it. Evening examinations and marked thoughts stay out of it until you choose *Include examinations*.
+- **Search** (`Ctrl+F`): Finds the days that have every word you type, whatever the capitals and accents, and shows the passage with those words marked; `Enter` or a click opens it where it stands. Quotation marks keep a phrase together, and a date, a feast, a *State of the Heart*, or a thought can be searched for too.
 - **Intercessions** (`Ctrl+P`): A quiet, persistent prayer list for *The Living*, *Those in Need*, and *The Departed*, stored cleanly as plain Markdown in `~/.local/share/nepsis/intercessions.md`.
 - **Confession Preparation** (`Ctrl+K`): Gathers your Evening *Examination of Conscience* entries and how often each thought and *State of the Heart* came since your last marked confession, alongside a private scratchpad (`confession-prep.md`) and one-click summary copy—never deleting daily entries. The page is covered when you open it, when you leave it, and after a minute in another window; `Space` or a click uncovers it. Past examinations stay folded until you choose *Show*, and the list of days in the sidebar never quotes them.
-- **Mini Month Calendar, Filters & "Looking Back" Patterns** (`Ctrl+M`): Collapsible monthly calendar in the sidebar with great feasts in gold, search with *Notes* and *State of the Heart* filters, and a calm reflection view showing state distributions, Morning → Evening settling shifts, when each of the eight thoughts tends to come (told in words once it was marked on three days, and never scored), and *"On This Day"* memories.
+- **Mini Month Calendar, Filters & "Looking Back" Patterns** (`Ctrl+M`): Collapsible monthly calendar in the sidebar with great feasts in gold, *Notes* and *State of the Heart* filters, and a calm reflection view showing state distributions, Morning → Evening settling shifts, when each of the eight thoughts tends to come (told in words once it was marked on three days, and never scored), and *"On This Day"*: this date in every past year, and the same feast or day of Great Lent, so that Pascha brings back Pascha.
 - **Personal Rule & Settings** (`Ctrl+,`): Customize any of the Morning/Evening prompt questions, add personal sayings (`custom-quotes.md`) rotated alongside the Church Fathers, switch calendars, optionally enable gentle Morning/Evening desktop reminders via `systemd --user` timers, and see every book, calendar, and icon the app draws on under *Sources*.
 - **Plain Markdown Storage & External Sync**: Entries are saved atomically (`QSaveFile`) to `~/.local/share/nepsis/entries/YYYY-MM-DD.md` (override with `NEPSIS_DATA_DIR`), preserve unknown YAML frontmatter, roll over cleanly at midnight, and watch for external sync edits (Syncthing/Git) without clobbering active typing.
 - **Native Omarchy Integration**: Follows your desktop theme (dark/light colors, accent, Hyprland corner rounding) and language live, with full right-to-left mirroring support.
@@ -29,10 +31,11 @@
 | Shortcut | Action |
 | --- | --- |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Switch between Morning, Evening, and Reflection |
-| `Alt+Left` / `Alt+Right` | Previous or next day |
+| `Alt+Left` / `Alt+Right` | Previous or next day, or page of the book |
 | `Ctrl+T` | Return to today |
 | `Ctrl+G` | The Day: feast, fast, and readings |
-| `Space` / `Shift+Space`, `Up` / `Down` | Read on or back, on The Day |
+| `Ctrl+L` | The Book: your days on one page |
+| `Space` / `Shift+Space`, `Up` / `Down` | Read on or back, on The Day and in the book |
 | `Ctrl+I` | Contemplate the daily icon |
 | `Space` | Next icon, while contemplating |
 | `Space` | Uncover the confession page |
@@ -42,7 +45,7 @@
 | `Ctrl+M` | Looking Back patterns |
 | `Ctrl+,` | Personal rule & settings |
 | `Ctrl+B` | Toggle the sidebar (a drawer in narrow windows) |
-| `Ctrl+F` | Search past reflections |
+| `Ctrl+F` | Search past reflections; `Up`, `Down`, and `Enter` choose a day |
 | `Ctrl+S` | Save immediately |
 | `Esc` | Stop writing, or return to the daily journal from another view |
 | `F1` or `Ctrl+?` | Show or hide shortcuts |
@@ -53,6 +56,7 @@
 ```bash
 nepsis --date 2026-12-20 --mode evening
 nepsis --mode day --date 2027-05-02
+nepsis --mode book
 nepsis --mode intercessions
 nepsis --mode settings
 nepsis ~/.local/share/nepsis/entries/2026-12-21.md

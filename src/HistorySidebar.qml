@@ -7,7 +7,7 @@ Rectangle {
     id: root
     required property var winRoot
     signal dayPicked(string dateIso)   // in the month, for the page that is open
-    signal dateSelected(string dateIso) // an earlier day, to read what was written
+    signal entrySelected(var entry)    // an earlier day, to read what was written
     signal viewSelected(string key)
 
     property bool searchOpen: false
@@ -18,6 +18,14 @@ Rectangle {
     function focusSearch() {
         searchOpen = true
         searchField.forceActiveFocus()
+    }
+
+    // With no row picked yet, Enter opens the first.
+    function openPicked() {
+        if (historyList.count === 0)
+            return
+        historyList.currentIndex = Math.max(0, historyList.currentIndex)
+        entrySelected(historyList.model[historyList.currentIndex])
     }
 
     // Closing the search also clears it and lets go of the keyboard, so
@@ -77,15 +85,17 @@ Rectangle {
             }
         }
 
-        // The app's views.
+        // The app's views. In a short window they make way for what was found.
         ColumnLayout {
             Layout.fillWidth: true
+            visible: !root.searchOpen || root.height >= root.winRoot.px(760)
             spacing: 0
 
             Repeater {
                 model: [
                     { key: "journal", objName: "navJournal", label: qsTr("Journal"), keys: "Esc" },
                     { key: "day", objName: "navDay", label: qsTr("The Day"), keys: "Ctrl+G" },
+                    { key: "book", objName: "navBook", label: qsTr("The Book"), keys: "Ctrl+L" },
                     { key: "intercessions", objName: "navIntercessions", label: qsTr("Intercessions"), keys: "Ctrl+P" },
                     { key: "confession", objName: "navConfession", label: qsTr("Confession"), keys: "Ctrl+K" },
                     { key: "patterns", objName: "navPatterns", label: qsTr("Patterns"), keys: "Ctrl+M" },
@@ -208,8 +218,20 @@ Rectangle {
                         selectedTextColor: theme.accentForeground
                         font.pixelSize: root.winRoot.textUi
                         clip: true
-                        onTextChanged: backend.setSearchQuery(text)
+                        onTextChanged: {
+                            backend.setSearchQuery(text)
+                            historyList.currentIndex = -1
+                        }
                         Keys.onEscapePressed: root.closeSearch()
+                        // The arrows are for the list here, also over The Day,
+                        // where they would turn the page.
+                        Keys.onShortcutOverride: function(event) {
+                            if (event.key === Qt.Key_Down || event.key === Qt.Key_Up)
+                                event.accepted = true
+                        }
+                        Keys.onDownPressed: historyList.incrementCurrentIndex()
+                        Keys.onUpPressed: historyList.decrementCurrentIndex()
+                        onAccepted: root.openPicked()
 
                         Label {
                             anchors.verticalCenter: parent.verticalCenter
@@ -282,62 +304,97 @@ Rectangle {
                     spacing: 2
                     bottomMargin: root.winRoot.px(16)
                     model: backend.entries
+                    currentIndex: -1
 
-                    delegate: Rectangle {
-                        id: day
+                    delegate: Column {
+                        id: entry
                         required property var modelData
-                        readonly property bool selected: root.winRoot.activeView === "journal"
-                                                         && modelData.dateIso === backend.currentDateIso
+                        // What a search shows: the words where they stand.
+                        readonly property string passage: modelData.passage || ""
+                        readonly property bool open: root.winRoot.activeView === "journal"
+                                                     && modelData.dateIso === backend.currentDateIso
+                        readonly property bool picked: ListView.isCurrentItem && root.typing
                         width: ListView.view.width
-                        height: dayText.implicitHeight + root.winRoot.px(12)
-                        radius: Math.min(4, theme.radius)
-                        color: selected ? Qt.alpha(theme.accent, theme.light ? 0.14 : 0.20)
-                                        : (rowHover.hovered ? Qt.alpha(theme.foreground, 0.05) : "transparent")
 
-                        ColumnLayout {
-                            id: dayText
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.leftMargin: root.winRoot.px(10)
-                            anchors.rightMargin: root.winRoot.px(8)
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 0
-
-                            Label {
-                                Layout.fillWidth: true
-                                text: day.modelData.isToday
-                                    ? qsTr("%1 · Today").arg(root.winRoot.formatShortDate(day.modelData.date))
-                                    : root.winRoot.formatShortDate(day.modelData.date)
-                                font.family: root.winRoot.serifFont
-                                font.pixelSize: root.winRoot.px(16)
-                                color: theme.foreground
-                                elide: Text.ElideRight
-                            }
-
-                            Label {
-                                Layout.fillWidth: true
-                                text: {
-                                    if (day.modelData.excerpt && day.modelData.excerpt.length > 0)
-                                        return day.modelData.excerpt
-                                    if (day.modelData.states && day.modelData.states.length > 0) {
-                                        const names = []
-                                        for (let i = 0; i < day.modelData.states.length; ++i)
-                                            names.push(root.winRoot.stateLabel(day.modelData.states[i]))
-                                        return names.join(" · ")
-                                    }
-                                    return qsTr("Recorded reflection")
-                                }
-                                font.pixelSize: root.winRoot.px(12)
-                                color: day.selected ? root.winRoot.textSecondary : root.winRoot.textMuted
-                                elide: Text.ElideRight
-                            }
+                        Label {
+                            objectName: "opensSayings"
+                            width: parent.width
+                            leftPadding: root.winRoot.px(10)
+                            topPadding: root.winRoot.px(12)
+                            bottomPadding: root.winRoot.px(4)
+                            visible: entry.modelData.opensSayings === true
+                            text: qsTr("In the day's saying")
+                            font.pixelSize: root.winRoot.px(12)
+                            color: root.winRoot.textMuted
                         }
 
-                        HoverHandler { id: rowHover }
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.dateSelected(day.modelData.dateIso)
+                        Rectangle {
+                            objectName: "entry_" + entry.modelData.dateIso
+                            width: parent.width
+                            height: dayText.implicitHeight + root.winRoot.px(12)
+                            radius: Math.min(4, theme.radius)
+                            color: entry.open ? Qt.alpha(theme.accent, theme.light ? 0.14 : 0.20)
+                                              : (rowHover.hovered || entry.picked ? Qt.alpha(theme.foreground, 0.05) : "transparent")
+                            border.width: entry.picked ? 1 : 0
+                            border.color: theme.accent
+
+                            ColumnLayout {
+                                id: dayText
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.leftMargin: root.winRoot.px(10)
+                                anchors.rightMargin: root.winRoot.px(8)
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 0
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: entry.modelData.isToday
+                                        ? qsTr("%1 · Today").arg(root.winRoot.formatShortDate(entry.modelData.date))
+                                        : root.winRoot.formatShortDate(entry.modelData.date)
+                                    font.family: root.winRoot.serifFont
+                                    font.pixelSize: root.winRoot.px(16)
+                                    color: theme.foreground
+                                    elide: Text.ElideRight
+                                }
+
+                                Label {
+                                    objectName: "passage"
+                                    Layout.fillWidth: true
+                                    visible: entry.passage.length > 0
+                                    text: entry.passage.replace(/<b>/g, "<b><font color=\"" + theme.foreground + "\">")
+                                                       .replace(/<\/b>/g, "</font></b>")
+                                    textFormat: Text.StyledText
+                                    font.pixelSize: root.winRoot.px(12)
+                                    color: entry.open ? root.winRoot.textSecondary : root.winRoot.textMuted
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: 3
+                                    elide: Text.ElideRight
+                                }
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    visible: entry.passage.length === 0
+                                    text: {
+                                        if (entry.modelData.excerpt.length > 0)
+                                            return entry.modelData.excerpt
+                                        if (entry.modelData.states.length > 0)
+                                            return entry.modelData.states.map(root.winRoot.stateLabel).join(" · ")
+                                        return qsTr("Recorded reflection")
+                                    }
+                                    textFormat: Text.PlainText
+                                    font.pixelSize: root.winRoot.px(12)
+                                    color: entry.open ? root.winRoot.textSecondary : root.winRoot.textMuted
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            HoverHandler { id: rowHover }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.entrySelected(entry.modelData)
+                            }
                         }
                     }
                 }

@@ -13,6 +13,10 @@ ColumnLayout {
         void(translator.language)
         return visible ? backend.thoughtPatterns : { marked: false, rhythms: [] }
     }
+    readonly property var memories: {
+        void(translator.language)
+        return visible ? backend.memories : []
+    }
 
     spacing: winRoot.px(30)
 
@@ -246,13 +250,13 @@ ColumnLayout {
 
     Hairline {
         winRoot: root.winRoot
-        visible: memories.visible
+        visible: onThisDay.visible
     }
 
     ColumnLayout {
-        id: memories
+        id: onThisDay
         Layout.fillWidth: true
-        visible: (root.summary.memories || []).length > 0
+        visible: root.memories.length > 0
         spacing: root.winRoot.px(16)
 
         Eyebrow {
@@ -261,11 +265,12 @@ ColumnLayout {
         }
 
         Repeater {
-            model: root.summary.memories || []
+            model: root.memories
 
             delegate: Item {
                 id: memory
                 required property var modelData
+                objectName: "memory_" + modelData.dateIso
                 Layout.fillWidth: true
                 implicitHeight: memoryRow.implicitHeight
 
@@ -299,11 +304,12 @@ ColumnLayout {
                         spacing: root.winRoot.px(2)
 
                         Label {
+                            objectName: "memoryTold"
                             Layout.fillWidth: true
-                            text: qsTr("%1 · %2").arg(memory.modelData.horizon).arg(root.winRoot.formatLongDate(memory.modelData.date))
+                            text: qsTr("%1 · %2").arg(memory.modelData.why).arg(root.winRoot.formatLongDate(memory.modelData.date))
                             font.pixelSize: root.winRoot.px(12)
-                            color: root.winRoot.textMuted
-                            elide: Text.ElideRight
+                            wrapMode: Text.Wrap
+                            color: memory.modelData.inChurchYear ? root.winRoot.goldLeaf : root.winRoot.textMuted
                         }
                         Label {
                             Layout.fillWidth: true

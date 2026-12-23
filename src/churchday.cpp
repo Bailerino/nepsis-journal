@@ -1,5 +1,6 @@
 #include "churchday.h"
 
+#include "dates.h"
 #include "scripture.h"
 
 #include <QFile>
@@ -7,7 +8,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
-#include <QRegularExpression>
 
 namespace {
 
@@ -29,16 +29,6 @@ const GospelSunday gospelSundays[] = {
     {"Luke 13:10-17", true, 10},  {"Luke 14:16-24", true, 11},  {"Luke 17:12-19", true, 12},  {"Luke 18:18-27", true, 13},
     {"Luke 18:35-43", true, 14},  {"Luke 19:1-10", true, 15},
 };
-
-// "December 9": the language's long date without its weekday and its year.
-QString dayAndMonth(const QDate &date) {
-    static const QRegularExpression weekday(QStringLiteral("d{3,4}(?:[\\s,\u060c]|'[^']*')*"));
-    static const QRegularExpression year(QStringLiteral("(?:[\\s,\u060c]|'[^']*')*y+(?:\\s*(?:'[^']*'|\u5e74))?"));
-    static const QRegularExpression leftAtTheEnds(QStringLiteral("^[\\s.,]+|[\\s,]+$"));
-    QString format = QLocale().dateFormat(QLocale::LongFormat);
-    format.remove(weekday).remove(year).remove(leftAtTheEnds);
-    return QLocale().toString(date, format);
-}
 
 } // namespace
 
@@ -103,7 +93,7 @@ QVariantMap ChurchDay::page() const {
     page.insert(QStringLiteral("title"), names.value(0));
     page.insert(QStringLiteral("others"), names.mid(1));
     page.insert(QStringLiteral("churchDate"), m_style == CalendarStyle::OldCalendar
-                    ? tr("%1 on the Old Calendar").arg(dayAndMonth(QDate(2000, day.month, day.day))) : QString());
+                    ? tr("%1 on the Old Calendar").arg(Dates::dayAndMonth(QDate(2000, day.month, day.day))) : QString());
 
     if (const auto fast = ChurchYear::fast(day, m_style, m_archdiocese)) {
         const bool isFast = *fast != Fast::None;

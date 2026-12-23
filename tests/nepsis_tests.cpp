@@ -28,13 +28,17 @@
 #include "churchday.h"
 #include "churchyear.h"
 #include "customquotes.h"
+#include "dates.h"
+#include "journalbook.h"
 #include "journalstore.h"
 #include "liturgical.h"
+#include "memories.h"
 #include "patristics.h"
 #include "pomyanik.h"
 #include "reminders.h"
 #include "sayings.h"
 #include "scripture.h"
+#include "search.h"
 #include "singleinstance.h"
 #include "theme.h"
 #include "thoughts.h"
@@ -113,6 +117,59 @@ QMap<QString, QString> toldOf(QList<JournalEntry> days, Archdiocese archdiocese 
     return told;
 }
 
+// A journal with something written on each of these days, the latest first.
+struct Pages {
+    explicit Pages(const QList<QDate> &dates) {
+        for (const QDate &date : dates) {
+            days << JournalEntry();
+            days.last().date = date;
+            days.last().morningGratitude = date.toString(Qt::ISODate);
+        }
+    }
+    JournalBook::Reader reader() {
+        return [this](const QDate &since) {
+            qsizetype count = 0;
+            while (count < days.size() && days[count].date >= since)
+                ++count;
+            return QSpan<const JournalEntry>(days.constData(), count);
+        };
+    }
+    QList<JournalEntry> days;
+};
+
+// The lines of the book as a reader has them.
+QStringList told(const JournalBook &book) {
+    QTextDocument page;
+    page.setHtml(book.text());
+    return page.toPlainText().split('\n');
+}
+
+// Puts the program's own language back, which a Translator changes, so that no
+// test hangs on the one before it.
+struct LanguageKept {
+    ~LanguageKept() {
+        QLocale::setDefault(locale);
+        QGuiApplication::setLayoutDirection(direction);
+    }
+    const QLocale locale;
+    const Qt::LayoutDirection direction = QGuiApplication::layoutDirection();
+};
+
+// The app's own language, as its window has it: "A year ago", not "1 years ago".
+struct Speaking {
+    explicit Speaking(const QByteArray &language = "en")
+        : written(write(dir.path() + "/language", language + '\n'))
+        , translator(dir.path() + "/language") {
+        QCoreApplication::installTranslator(&translator);
+    }
+    ~Speaking() { QCoreApplication::removeTranslator(&translator); }
+
+    LanguageKept kept;
+    QTemporaryDir dir;
+    bool written;
+    Translator translator;
+};
+
 // The app's real window, on a journal in a folder of its own.
 struct TestWindow {
     TestWindow(const QString &folder, const QDate &today)
@@ -156,16 +213,57 @@ struct TestWindow {
     // Lands where the item stands once the layout has settled, as a hand's click
     // would: what has just been opened still moves for a frame.
     void click(QQuickItem *on) {
+        QVERIFY(on);
         QVERIFY(QQuickTest::qWaitForPolish(window));
         QTest::mouseClick(window, Qt::LeftButton, {}, on->mapToScene(QPointF(on->width() / 2, on->height() / 2)).toPoint());
     }
 
+    LanguageKept kept;
     Translator translator;
     Theme theme;
     Backend backend;
     QStringList warnings;
     QQmlApplicationEngine engine;
     QQuickWindow *window = nullptr;
+};
+
+// Three lines on every day of 2026 from January to October, on the first of
+// November and to the 20th of December, with an examination under them.
+bool writeTheYear(const QString &folder) {
+    const QByteArray words = QByteArray("Bread on the table, and enough of it for whoever came in from the rain. ").repeated(3);
+    bool written = QDir(folder).mkpath("entries");
+    for (QDate date(2026, 1, 1); date <= QDate(2026, 12, 20); date = date.addDays(date.month() == 11 ? 30 : 1))
+        written = written && write(folder + "/entries/" + date.toString(Qt::ISODate) + ".md",
+                                   "## Morning\n\n### Gratitude\n" + words + "\n\n## Evening\n\n### Examination\nI was sharp.\n");
+    return written;
+}
+
+// The book as it lies open in the window.
+struct OpenBook {
+    explicit OpenBook(TestWindow &app) : app(app), sheet(app.find("mainFlick")) {}
+
+    QQuickItem *words() const { return app.find("bookText"); }
+    QString text() const { return words()->property("text").toString(); }
+    QQuickTextDocument *shown() const { return words()->property("textDocument").value<QQuickTextDocument *>(); }
+
+    qreal scrolled() const { return sheet->property("contentY").toReal(); }
+    void scrollBy(qreal by) const { sheet->setProperty("contentY", scrolled() + by); }
+    qreal end() const { return sheet->property("contentHeight").toReal() - sheet->height(); }
+    // How far a day's heading is below the place where the eye rests, a third of
+    // the way down the window.
+    qreal headed(const QString &day) const {
+        QRectF line;
+        QMetaObject::invokeMethod(words(), "positionToRectangle", Q_RETURN_ARG(QRectF, line), Q_ARG(int, JournalBook::beginningOf(shown(), day)));
+        return words()->mapToItem(sheet, line.topLeft()).y() - sheet->height() / 3;
+    }
+    // Once the page is laid out anew and the reader's place is found in it.
+    bool isSettled() const {
+        return QQuickTest::qWaitForPolish(app.window)
+            && QTest::qWaitFor([this] { return !app.find("bookView")->property("onceLaidOut").value<QJSValue>().isCallable(); });
+    }
+
+    TestWindow &app;
+    QQuickItem *sheet;
 };
 
 // A hyprctl that answers with response.json beside it and counts its calls.
@@ -651,6 +749,7 @@ private slots:
     // The days are in the fall of 2026, when only Wednesdays, Fridays and the
     // Exaltation of the Cross are fast days, until the Nativity Fast.
     void aThoughtIsToldOnlyOnceItIsAPattern() {
+        const Speaking english;
         const QDate monday(2026, 8, 31);
         using Told = QMap<QString, QString>;
 
@@ -807,6 +906,523 @@ private slots:
         QCOMPARE(backend.entries().size(), 1);
         QCOMPARE(backend.entries().first().toMap().value(QStringLiteral("dateIso")).toString(),
                  QStringLiteral("2026-12-20"));
+    }
+
+    // What today brings back: the same day of the Church's year, on whatever date
+    // it fell, and then the same date.
+    void todayBringsBackItsEarlierYears() {
+        const Speaking english;
+        const auto remembered = [](const QDate &today, const QList<QDate> &written, CalendarStyle style = CalendarStyle::RevisedJulian) {
+            QList<JournalEntry> days;
+            for (const QDate &date : written) {
+                days << JournalEntry();
+                days.last().date = date;
+            }
+            // Those of the Church's year are marked, as they are in gold on the page.
+            QStringList told;
+            for (const Memories::Memory &memory : Memories::on(today, days, style))
+                told << memory.day.date.toString(Qt::ISODate) + (memory.inChurchYear ? " * " : " ") + memory.why;
+            return told;
+        };
+        // An ordinary day: a month, three months, and every year.
+        QCOMPARE(remembered(QDate(2026, 10, 7), {{2026, 10, 7}, {2026, 9, 7}, {2026, 8, 7}, {2026, 7, 7}, {2025, 10, 8}, {2025, 10, 7}, {2024, 10, 7}, {2016, 10, 7}}),
+                 (QStringList{"2026-09-07 A month ago", "2026-07-07 3 months ago", "2025-10-07 A year ago", "2024-10-07 2 years ago", "2016-10-07 10 years ago"}));
+        QCOMPARE(remembered(QDate(2026, 12, 22), {}), QStringList());
+        // Pascha lines up with Pascha, and the days that hang on it with theirs.
+        QCOMPARE(remembered(QDate(2027, 5, 2), {{2026, 5, 2}, {2026, 4, 12}, {2025, 5, 2}, {2025, 4, 20}}),
+                 (QStringList{"2026-04-12 * Holy Pascha", "2025-04-20 * Holy Pascha", "2026-05-02 A year ago", "2025-05-02 2 years ago"}));
+        QCOMPARE(remembered(QDate(2027, 3, 16), {{2026, 2, 24}}), QStringList{"2026-02-24 * Great Lent \u00b7 Week 1"});
+        QCOMPARE(remembered(QDate(2027, 6, 27), {{2026, 6, 7}}), QStringList{"2026-06-07 * Sunday of All Saints"});
+        QCOMPARE(remembered(QDate(2027, 6, 28), {{2026, 6, 8}}), QStringList()); // the first day after
+        QCOMPARE(remembered(QDate(2027, 2, 21), {{2026, 2, 1}}), QStringList{"2026-02-01 * Sunday of the Publican & the Pharisee"});
+        QCOMPARE(remembered(QDate(2027, 2, 20), {{2026, 1, 31}}), QStringList()); // the last day before
+        // One of the two Saturdays of Souls isn't the other.
+        QCOMPARE(remembered(QDate(2027, 3, 6), {{2026, 5, 30}, {2026, 2, 14}}), QStringList{"2026-02-14 * Saturday of Souls"});
+        // A feast that keeps its date is told once, by its name.
+        QCOMPARE(remembered(QDate(2026, 12, 25), {{2025, 12, 25}, {2024, 12, 25}}),
+                 (QStringList{"2025-12-25 * Nativity of Christ", "2024-12-25 * Nativity of Christ"}));
+        QCOMPARE(remembered(QDate(2026, 12, 25), {{2026, 11, 25}, {2025, 12, 25}}),
+                 (QStringList{"2025-12-25 * Nativity of Christ", "2026-11-25 A month ago"}));
+        // The feast itself, open to be written on, isn't a memory yet.
+        QCOMPARE(remembered(QDate(2026, 12, 25), {{2027, 12, 25}, {2026, 12, 25}}), QStringList());
+        // A Sunday that is named for a feast beside it goes with the feast.
+        QCOMPARE(remembered(QDate(2026, 12, 20), {{2025, 12, 21}, {2025, 12, 20}}),
+                 (QStringList{"2025-12-21 * Sunday before the Nativity", "2025-12-20 A year ago"}));
+        // On the Old Calendar that Sunday may fall on either side of the New Year.
+        QCOMPARE(remembered(QDate(2034, 12, 31), {{2034, 1, 1}}, CalendarStyle::OldCalendar), QStringList{"2034-01-01 * Sunday before the Nativity"});
+        QCOMPARE(remembered(QDate(2027, 1, 7), {{2026, 1, 7}, {2025, 12, 25}}, CalendarStyle::OldCalendar), QStringList{"2026-01-07 * Nativity of Christ"});
+        // When two feasts meet, each past year is told by the one it shares.
+        QCOMPARE(remembered(QDate(2029, 3, 25), {{2028, 4, 2}, {2028, 3, 25}}),
+                 (QStringList{"2028-04-02 * Sunday of St. Mary of Egypt", "2028-03-25 * Annunciation of the Theotokos"}));
+        // The last days of a long month, and the day that comes every fourth year.
+        QCOMPARE(remembered(QDate(2026, 10, 31), {{2026, 9, 30}, {2026, 7, 31}}), (QStringList{"2026-09-30 A month ago", "2026-07-31 3 months ago"}));
+        QCOMPARE(remembered(QDate(2032, 2, 29), {{2031, 2, 28}, {2028, 2, 29}}), (QStringList{"2031-02-28 A year ago", "2028-02-29 4 years ago"}));
+        QCOMPARE(remembered(QDate(2026, 10, 7), {{2027, 10, 7}, {2026, 11, 7}}), QStringList());
+    }
+
+    // A date without its year, in the order and with the words of the language.
+    void datesLeaveOutTheirYear_data() {
+        QTest::addColumn<QString>("withoutYear");
+        QTest::addColumn<QString>("dayAndMonth");
+        QTest::addColumn<QString>("inShort");
+        QTest::addColumn<QString>("month");
+        QTest::newRow("en_US") << "Monday, December 21" << "December 21" << "Mon, Dec 21" << "December";
+        QTest::newRow("da_DK") << "Mandag den 21. december" << "21. december" << "man. den 21. dec." << "December";
+        QTest::newRow("es_ES") << "Lunes, 21 de diciembre" << "21 de diciembre" << "lun, 21 de dic" << "Diciembre";
+        QTest::newRow("ru_RU") << "Понедельник, 21 декабря" << "21 декабря" << "пн, 21 дек." << "Декабрь";
+        QTest::newRow("hu_HU") << "December 21., hétfő" << "december 21." << "dec. 21., H" << "December";
+        QTest::newRow("ja_JP") << "12月21日月曜日" << "12月21日" << "12月21日月" << "12月";
+        QTest::newRow("ur_PK") << "پیر، 21 دسمبر" << "21 دسمبر" << "پیر، 21 دسمبر" << "دسمبر";
+        QTest::newRow("ko_KR") << "12월 21일 월요일" << "12월 21일" << "12월 21일 월" << "12월";
+    }
+    void datesLeaveOutTheirYear() {
+        const LanguageKept kept;
+        QLocale::setDefault(QLocale(QString::fromLatin1(QTest::currentDataTag())));
+        const QDate date(2026, 12, 21);
+        QTEST(Dates::withoutYear(date), "withoutYear");
+        QTEST(Dates::dayAndMonth(date), "dayAndMonth");
+        QTEST(Dates::inShort(date, false), "inShort");
+        QTEST(Dates::month(date), "month");
+    }
+
+    // The journal read as a book turns by whole months, fasts and years, over
+    // those with nothing in them.
+    void theBookTurnsOverWhatIsEmpty() {
+        const Speaking english;
+        Pages days({{2027, 5, 2}, {2027, 3, 15}, {2027, 2, 3}, {2026, 12, 20}, {2026, 12, 3}, {2026, 11, 2}, {2026, 8, 10}, {2025, 7, 5}, {2025, 6, 20}});
+        JournalBook book(days.reader());
+        // Every title there is, from the last to the first.
+        const auto titles = [&book] {
+            while (!book.later().isEmpty())
+                book.step(1);
+            QStringList all = {book.title()};
+            while (!book.earlier().isEmpty()) {
+                const QString next = book.earlier();
+                book.step(-1);
+                if (book.title() != next)
+                    all << "expected " + next;
+                all << book.title();
+            }
+            return all;
+        };
+        QCOMPARE(book.span(), QString("month"));
+        QCOMPARE(book.title(), QString("May 2027")); // the last, until it is turned
+        QCOMPARE(titles(), (QStringList{"May 2027", "March 2027", "February 2027", "December 2026", "November 2026", "August 2026", "July 2025", "June 2025"}));
+        QSignalSpy turned(&book, &JournalBook::turned);
+        book.step(-1); // there is nothing before the first
+        QCOMPARE(turned.count(), 0);
+        book.step(1);
+        QCOMPARE(turned.count(), 1);
+        QCOMPARE(book.title(), QString("July 2025"));
+
+        book.setSpan("year");
+        QCOMPARE(titles(), (QStringList{"2027", "2026", "2025"}));
+        book.setSpan("fast");
+        QCOMPARE(titles(), (QStringList{"Great Lent 2027", "Nativity Fast 2026", "Dormition Fast 2026", "Apostles' Fast 2025"}));
+        book.setSpan("week");
+        QCOMPARE(book.span(), QString("fast"));
+
+        // An examination is no page until it is asked for.
+        days.days[7].morningGratitude.clear();
+        days.days[7].eveningExamination = "I was idle.";
+        book.journalChanged();
+        book.setSpan("year");
+        QCOMPARE(titles(), (QStringList{"2027", "2026", "2025"}));
+        book.setSpan("month");
+        QCOMPARE(titles().last(), QString("June 2025"));
+        QCOMPARE(book.later(), QString("August 2026"));
+        book.setWithExaminations(true);
+        QCOMPARE(book.later(), QString("July 2025"));
+        book.setWithExaminations(false);
+        QCOMPARE(book.later(), QString("August 2026"));
+
+        Pages none({});
+        JournalBook empty(none.reader());
+        QCOMPARE(empty.title() + empty.earlier() + empty.later() + empty.text(), QString());
+        empty.step(1);
+        empty.setSpan("year");
+        QCOMPARE(empty.title(), QString());
+    }
+
+    // Another span opens on what was being read, or on what begins in it.
+    void theBookStaysWhereItIsRead() {
+        const Speaking english;
+        Pages days({{2027, 6, 1}, {2027, 3, 20}, {2027, 3, 2}, {2026, 12, 28}, {2026, 12, 3}, {2026, 11, 20}, {2026, 11, 2}, {2026, 8, 10}, {2025, 12, 1}});
+        JournalBook book(days.reader());
+        const auto from = [&book](const QDate &date, const QString &span) {
+            book.setSpan("month");
+            book.turnTo(date);
+            book.setSpan(span);
+            return book.title();
+        };
+        QCOMPARE(from(QDate(2026, 12, 3), "year"), QString("2026"));
+        book.setSpan("month");
+        QCOMPARE(book.title(), QString("December 2026"));
+        QCOMPARE(from(QDate(2026, 12, 3), "fast"), QString("Nativity Fast 2026"));
+        QCOMPARE(from(QDate(2026, 11, 2), "fast"), QString("Nativity Fast 2026")); // begins in that month
+        QCOMPARE(from(QDate(2027, 3, 2), "fast"), QString("Great Lent 2027"));
+        QCOMPARE(from(QDate(2026, 12, 28), "fast"), QString("Nativity Fast 2026")); // has just ended
+        QCOMPARE(from(QDate(2027, 6, 1), "fast"), QString("Great Lent 2027")); // the last before it
+        QCOMPARE(from(QDate(2026, 10, 5), "month"), QString("August 2026")); // nothing is written in October
+        QCOMPARE(from(QDate(2024, 1, 1), "month"), QString("December 2025")); // nor before this
+
+        // It lies open on the day it was turned to, until another page is.
+        const auto place = [&book] { return book.placeDay() + QStringLiteral(" %1").arg(book.placeBelow()); };
+        QSignalSpy turned(&book, &JournalBook::turned);
+        book.turnTo(QDate(2026, 12, 3));
+        QCOMPARE(place(), QString("2026-12-03 0"));
+        QCOMPARE(turned.count(), 1);
+        book.step(-1);
+        QCOMPARE(book.placeDay(), QString());
+        book.turnTo(QDate(2026, 12, 3));
+        book.setSpan("year");
+        QCOMPARE(book.placeDay(), QString());
+        QCOMPARE(turned.count(), 4);
+        book.close("2026-08-10", 120.5);
+        QCOMPARE(place(), QString("2026-08-10 120.5"));
+        QCOMPARE(turned.count(), 4); // no one is reading it now
+        book.turnTo(QDate(2026, 12, 28));
+        QCOMPARE(place(), QString("2026-12-28 0"));
+        book.close({}, 0); // left at the head of its page, above the first day
+        QCOMPARE(book.placeDay(), QString());
+        QCOMPARE(book.title(), QString("2026"));
+
+        // A fast kept by the Old Calendar goes on into the new year, and bears the
+        // name of the year it began in.
+        Pages january({{2027, 1, 3}});
+        JournalBook januaryBook(january.reader());
+        januaryBook.setSpan("fast");
+        QCOMPARE(januaryBook.title(), QString());
+        januaryBook.setCalendar(CalendarStyle::OldCalendar);
+        QCOMPARE(januaryBook.title(), QString("Nativity Fast 2026"));
+        Pages old({{2027, 1, 7}, {2027, 1, 3}, {2026, 12, 20}, {2026, 11, 27}});
+        JournalBook oldBook(old.reader());
+        oldBook.setCalendar(CalendarStyle::OldCalendar);
+        oldBook.setSpan("fast");
+        QCOMPARE(oldBook.title(), QString("Nativity Fast 2026"));
+        QCOMPARE(oldBook.earlier() + oldBook.later(), QString());
+        QCOMPARE(told(oldBook), (QStringList{"Sunday, December 20", "Gratitude. 2026-12-20", "Sunday, January 3", "Sunday before the Nativity", "Gratitude. 2027-01-03"}));
+        // What is written next is in it at once, and turns no page.
+        oldBook.setSpan("month");
+        oldBook.step(-1);
+        QCOMPARE(oldBook.title(), QString("December 2026"));
+        old.days.prepend(old.days.first());
+        old.days.first().date = QDate(2027, 2, 1);
+        oldBook.journalChanged();
+        QCOMPARE(oldBook.title(), QString("December 2026"));
+        oldBook.step(1);
+        QCOMPARE(oldBook.later(), QString("February 2027"));
+    }
+
+    // A day in the book has all that was written on it, word for word and in the
+    // file's order. The examination and the thoughts are there only when asked for.
+    void theBookHasEveryWordOfADay() {
+        const Speaking english;
+        Pages days({{2026, 12, 21}, {2026, 12, 20}, {2026, 12, 19}, {2026, 12, 18}});
+        JournalEntry &day = days.days[1];
+        day.aboveHeadings = "Copied from the\n  train.";
+        day.morningStates = QStringList{"peaceful"};
+        day.eveningStates = QStringList{"grateful", "a <b>word</b> of mine"};
+        day.morningThoughts = QStringList{"anger"};
+        day.eveningThoughts = QStringList{"pride", "acedia"};
+        day.underMorning = "Before the first question.";
+        day.morningGratitude = "\n  Bread & <b>salt</b>.\n \n\nAnd  two   spaces,\nthen a line of its own.\n";
+        day.morningWatchfulness = "The road.";
+        day.morningIntention = "Patience.";
+        day.underEvening = "Late.";
+        day.eveningThanksgiving = "The river.";
+        day.eveningExamination = "I was sharp.";
+        day.eveningEntrusting = "My brother.";
+        day.reflectionPrompt = "Whom did you serve?";
+        day.reflectionBody = "Nobody, I think.\n\n## Dreams\nA house.";
+        // Only what is kept for confession is written on this one.
+        days.days[2] = JournalEntry();
+        days.days[2].date = QDate(2026, 12, 19);
+        days.days[2].eveningExamination = "I was idle.";
+        days.days[2].eveningThoughts = QStringList{"sadness"};
+        days.days[3].morningGratitude.clear();
+        days.days[3].morningStates = QStringList{"hopeful"};
+        days.days[3].reflectionPrompt = "Whom did you serve?"; // asked, and not answered
+        days.days[3].eveningThoughts = QStringList{"envy"}; // a mark of my own, with nothing said of it
+        JournalBook book(days.reader());
+        const QStringList usual = {
+            "Friday, December 18", "Morning: Hopeful",
+            "Sunday, December 20", "Sunday before the Nativity", "Morning: Peaceful \u00b7 Evening: Grateful, a <b>word</b> of mine",
+            "Copied from the", "  train.", "Before the first question.",
+            "Gratitude.   Bread & <b>salt</b>.", "And  two   spaces,", "then a line of its own.",
+            "Watchfulness. The road.", "Intention. Patience.", "Late.", "Thanksgiving. The river.", "Entrusting. My brother.",
+            "Whom did you serve?", "Nobody, I think.", "## Dreams", "A house.",
+            "Monday, December 21", "Gratitude. 2026-12-21"};
+        QCOMPARE(told(book), usual);
+        QSignalSpy changed(&book, &JournalBook::changed);
+        book.setWithExaminations(true);
+        QCOMPARE(changed.count(), 1);
+        QStringList whole = usual;
+        whole.replace(whole.indexOf("Watchfulness. The road."), "Watchfulness \u00b7 Anger. The road.");
+        whole.insert(whole.indexOf("Entrusting. My brother."), "Examination \u00b7 Pride, Acedia. I was sharp.");
+        whole = whole.mid(0, 2) + QStringList{"Examination \u00b7 envy. ", "Saturday, December 19", "Examination \u00b7 Sadness. I was idle."} + whole.mid(2);
+        QCOMPARE(told(book), whole);
+        // What is written in Arabic or Hebrew runs its own way, and the rest its own.
+        days.days[0].morningGratitude = "\u05e9\u05dc\u05d5\u05dd";
+        book.journalChanged();
+        QTextDocument page;
+        page.setHtml(book.text());
+        const auto runs = [&page](const QString &words) { return page.find(words).block().textDirection(); };
+        QCOMPARE(runs("\u05e9\u05dc\u05d5\u05dd"), Qt::RightToLeft);
+        QCOMPARE(runs("The river."), Qt::LeftToRight);
+        days.days[0].morningGratitude = "2026-12-21";
+        // Whoever opens the book next doesn't find them.
+        book.close({}, 0);
+        QVERIFY(!book.withExaminations());
+        QCOMPARE(told(book), usual);
+        // A question of the app's own is asked in the desktop's language.
+        const QString question = "End the day in thanksgiving: name three quiet mercies that might easily go unnoticed.";
+        day.reflectionPrompt = question;
+        QVERIFY(told(book).contains(question));
+        const Speaking danish("da");
+        const QString asked = QCoreApplication::translate("Patristics", question.toUtf8());
+        QVERIFY(asked != question && told(book).contains(asked));
+    }
+
+    // A year has its months, and Great Lent its weeks.
+    void theBookIsDividedIntoParts() {
+        const Speaking english;
+        Pages days({{2027, 5, 1}, {2027, 4, 25}, {2027, 4, 24}, {2027, 4, 23}, {2027, 3, 15}, {2027, 1, 9}, {2026, 12, 25}});
+        for (JournalEntry &day : days.days)
+            day.morningGratitude.clear(), day.morningStates = QStringList{"hopeful"};
+        JournalBook book(days.reader());
+        const auto headings = [&book] {
+            QStringList all;
+            for (const QString &line : told(book)) {
+                if (!line.startsWith("Morning"))
+                    all << line;
+            }
+            return all;
+        };
+        book.setSpan("year");
+        QCOMPARE(headings(), (QStringList{"JANUARY", "Saturday, January 9", "MARCH", "Monday, March 15", "Clean Monday",
+                                          "APRIL", "Friday, April 23", "Saturday, April 24", "Lazarus Saturday", "Sunday, April 25", "Palm Sunday",
+                                          "MAY", "Saturday, May 1", "Great & Holy Saturday"}));
+        book.step(-1); // the one month written in it needs no name
+        QCOMPARE(headings(), (QStringList{"Friday, December 25", "Nativity of Christ"}));
+        book.step(1);
+        book.setSpan("fast");
+        // Lazarus Saturday ends the sixth week, and Palm Sunday opens the last.
+        QCOMPARE(headings(), (QStringList{"GREAT LENT \u00b7 WEEK 1", "Monday, March 15", "Clean Monday",
+                                          "GREAT LENT \u00b7 WEEK 6", "Friday, April 23", "Saturday, April 24", "Lazarus Saturday",
+                                          "HOLY WEEK", "Sunday, April 25", "Palm Sunday", "Saturday, May 1", "Great & Holy Saturday"}));
+        // A month is short enough without.
+        book.turnTo(QDate(2027, 4, 25));
+        book.setSpan("month");
+        QCOMPARE(headings(), (QStringList{"Friday, April 23", "Saturday, April 24", "Lazarus Saturday", "Sunday, April 25", "Palm Sunday"}));
+    }
+
+    // The journal tells the book where to open, and what is written.
+    void theBookFollowsTheJournal() {
+        const Speaking english;
+        QTemporaryDir dir;
+        for (const char *day : {"2027-01-07", "2026-11-20", "2026-11-03", "2026-03-10"})
+            QVERIFY(write(dir.path() + '/' + day + ".md", "## Morning\n\n### Gratitude\nBread.\n"));
+        Backend backend(dir.path(), QDate(2026, 12, 20));
+        QVERIFY(backend.settle());
+        JournalBook *book = backend.book();
+        const auto open = [book] { return QStringLiteral("%1, at %2 %3").arg(book->title(), book->placeDay()).arg(book->placeBelow()); };
+        QCOMPARE(open(), QString("November 2026, at  0")); // not at a day to come
+        // It opens on an earlier day that was looked at, and going back to today
+        // doesn't take it from there.
+        backend.selectDate("2026-03-10");
+        QCOMPARE(open(), QString("March 2026, at 2026-03-10 0"));
+        backend.goToToday();
+        QCOMPARE(open(), QString("March 2026, at 2026-03-10 0"));
+        // Nor does the open day, read again when its file has changed.
+        backend.selectDate("2026-03-10");
+        book->close("2026-11-03", 12);
+        QVERIFY(write(dir.path() + "/2026-03-10.md", "## Morning\n\n### Gratitude\nBread and salt.\n"));
+        QTRY_COMPARE(backend.morningGratitude(), QString("Bread and salt."));
+        QCOMPARE(open(), QString("November 2026, at 2026-11-03 12"));
+        // The first words of a month are a new page in it.
+        QCOMPARE(book->later(), QString());
+        backend.goToToday();
+        backend.setMorningGratitude("Snow.");
+        QVERIFY(backend.saveNow());
+        QCOMPARE(book->later(), QString("December 2026"));
+        book->step(1);
+        QCOMPARE(told(*book), (QStringList{"Sunday, December 20", "Sunday before the Nativity", "Gratitude. Snow."}));
+        // Its feasts are those of the calendar that is kept.
+        backend.setCalendarStyle("julian");
+        QCOMPARE(told(*book), (QStringList{"Sunday, December 20", "Gratitude. Snow."}));
+    }
+
+    // Every word has to stand somewhere in the day, whatever its case and accents.
+    void theSearchFindsADayByAllItsWords() {
+        const Speaking english;
+        JournalEntry day;
+        day.date = QDate(2027, 5, 2);
+        day.setQuote(Sayings::numbered(270));
+        day.morningStates = QStringList{"peaceful"};
+        day.eveningThoughts = QStringList{"vainglory", "envy"};
+        day.morningGratitude = "Théa brought bread, and my brother\u2019s letter came.";
+        day.eveningExamination = "I was short with Søren at the table.";
+        day.reflectionBody = "\u03a7\u03c1\u03b9\u03c3\u03c4\u1f78\u03c2 \u1f08\u03bd\u03ad\u03c3\u03c4\u03b7!\nThe holy\nfire came.";
+        day.aboveHeadings = "Written on the train.";
+        const auto found = [&day](const QString &query, int page = -1) {
+            return Search(query).in(day, CalendarStyle::RevisedJulian, page).has_value();
+        };
+        for (const QString query : {"bread", "BREAD", "thea", "THÉA", "the\u0301a", "bread table", "table bread thea", "brea tabl",
+                                    "brother's", "\"holy fire\"", "\u201choly fire\u201d", "\"holy fi", "bread, table.", "(bread)",
+                                    "\u03c7\u03c1\u03b9\u03c3\u03c4\u03bf\u03c3 \u03b1\u03bd\u03b5\u03c3\u03c4\u03b7", "train",
+                                    // how the heart was, what came, the date, the feast, and the saying
+                                    "peaceful", "vainglory", "envy bread", "2027-05", "sunday bread", "may pascha", "poemen",
+                                    "bread pascha", "bread poemen"})
+            QVERIFY2(found(query), qPrintable(query));
+        for (const QString query : {"wine", "bread wine", "april bread", "nativity", "restless", "2026", "\"fire holy\"", "\"fire ho",
+                                    "\u201cfire holy\u201d", "\u201efire holy\u201c", "\u00abfire holy\u00bb", "\u00bbfire holy\u00ab"})
+            QVERIFY2(!found(query), qPrintable(query));
+        // Nothing to look for isn't a search, and finds nothing out.
+        for (const QString query : {"", "  ", "?", "\"\""})
+            QVERIFY2(Search(query).isEmpty(), qPrintable(query));
+        // With one page of the day, only what stands on it counts.
+        QVERIFY(found("bread", 0) && !found("bread", 1) && !found("bread", 2));
+        QVERIFY(found("table", 1) && !found("table bread", 1) && found("holy", 2) && !found("poemen", 2));
+        QVERIFY(found("table sunday", 1) && found("vainglory", 1) && !found("vainglory", 0));
+        QVERIFY(found("train", 0) && found("train", 1) && found("train", 2)); // which stands on none of them
+        // A day known by its feast, or by what was written, isn't told by its saying.
+        const auto bySaying = [&day](const QString &query) { return Search(query).in(day, CalendarStyle::RevisedJulian)->inSaying; };
+        QVERIFY(bySaying("poemen") && !bySaying("bread poemen"));
+        day.reflectionBody.clear(); // which has "holy" too
+        QVERIFY(!bySaying("holy pascha") && !bySaying("poemen holy pascha"));
+    }
+
+    // The passage tells why the day was found.
+    void theSearchShowsWhereTheWordsStand() {
+        const Speaking english;
+        JournalEntry day;
+        day.date = QDate(2026, 12, 22);
+        const auto passage = [&day](const QString &query) {
+            const auto found = Search(query).in(day, CalendarStyle::RevisedJulian);
+            return found ? found->passage : QStringLiteral("(not found)");
+        };
+        day.morningGratitude = "Bread & <salt>, and the salted road.";
+        QCOMPARE(passage("SALT"), QString("Bread &amp; &lt;<b>salt</b>&gt;, and the <b>salt</b>ed road."));
+        QCOMPARE(passage("salt salted"), QString("Bread &amp; &lt;<b>salt</b>&gt;, and the <b>salted</b> road."));
+        QCOMPARE(passage("\"the salted road\" salt"), QString("Bread &amp; &lt;<b>salt</b>&gt;, and <b>the salted road</b>."));
+        QCOMPARE(passage("d&<"), QString("(not found)"));
+        QCOMPARE(passage("\"& <salt>, and\""), QString("Bread &amp; <b>&lt;salt&gt;, and</b> the salted road."));
+        // Spaces and line breaks are only spaces here, and accents stay as written.
+        // A printer's ligature is one character, and marked whole.
+        day.morningGratitude = "The\u0301a  and\n\nThéodore, of\ufb01ce";
+        QCOMPARE(passage("\"thea and theo\""), QString("<b>The\u0301a and Théo</b>dore, of\ufb01ce"));
+        QCOMPARE(passage("off"), QString("The\u0301a and Théodore, <b>of\ufb01</b>ce"));
+        QCOMPARE(passage("tuesday"), QString());
+
+        // In a long text it begins a little before the first of the words.
+        QString before, after;
+        for (int i = 0; i < 60; ++i) {
+            before += QString("early%1 ").arg(i);
+            after += QString(" later%1").arg(i);
+        }
+        day.reflectionBody = before + "mercy" + after;
+        QCOMPARE(passage("mercy"), "\u2026early58 early59 <b>mercy</b>" + after.left(after.indexOf(" later13")) + "\u2026");
+        // Of several places it is the first that is shown, and a few letters more
+        // are shown too rather than left out.
+        day.reflectionBody = "mercy" + after + " mercy";
+        QVERIFY2(passage("mercy").startsWith("<b>mercy</b> later0 "), qPrintable(passage("mercy")));
+        day.reflectionBody = "mercy" + QString(" word").repeated(21);
+        QCOMPARE(passage("mercy"), "<b>mercy</b>" + QString(" word").repeated(21));
+        // A phrase may be cut where the passage ends.
+        day.reflectionBody = QString("ab cd ").repeated(40);
+        QVERIFY2(passage("\"ab cd\"").endsWith("<b>ab cd</b> <b>ab</b>\u2026"), qPrintable(passage("\"ab cd\"")));
+        // Words that stand far apart are both shown, in the order they stand, and
+        // less of what is around them.
+        day.reflectionBody = before + "mercy" + after;
+        const QString both = passage("later50 mercy");
+        QVERIFY2(both.contains("<b>mercy</b> later0") && both.contains(" \u2026 later48 later49 <b>later50</b>"), qPrintable(both));
+        QVERIFY2(both.size() < 200, qPrintable(both));
+        // A word that begins with it is shown rather than one that only has it inside.
+        day.reflectionBody = "My heart " + before + "art of prayer";
+        QVERIFY2(passage("art").endsWith("<b>art</b> of prayer"), qPrintable(passage("art")));
+        // Nothing is cut in two where a script has no spaces between its words.
+        for (const QString beside : {"", "\u7684"}) { // so that both halves of a character are met
+            day.reflectionBody = QString("\U0002070e").repeated(100) + beside + "\u6148\u60b2" + beside + QString("\U0002070e").repeated(100);
+            const QString mercy = passage("\u6148\u60b2");
+            QVERIFY2(mercy.contains("\U0002070e" + beside + "<b>\u6148\u60b2</b>" + beside + "\U0002070e"), qPrintable(mercy));
+            QVERIFY(mercy.isValidUtf16());
+        }
+
+        // Where a click leads: the page of the day, the answer, and the place in it.
+        day = JournalEntry();
+        day.date = QDate(2026, 12, 22);
+        day.morningGratitude = "A warm kitchen.";
+        day.eveningEntrusting = "  My\n\nbrother\u2019s exam and the kitchen roof.";
+        const auto led = [&day](const QString &query) {
+            const auto found = Search(query).in(day, CalendarStyle::RevisedJulian);
+            return found ? QString("%1 %2 %3").arg(found->page).arg(found->answer).arg(found->at) : QString();
+        };
+        QCOMPARE(led("roof"), QString("1 eveningEntrusting %1").arg(day.eveningEntrusting.indexOf("roof")));
+        QCOMPARE(led("exam"), QString("1 eveningEntrusting %1").arg(day.eveningEntrusting.indexOf("exam")));
+        QCOMPARE(led("kitchen"), QString("0 morningGratitude 7"));
+        QCOMPARE(led("kitchen roof"), QString("1 eveningEntrusting %1").arg(day.eveningEntrusting.indexOf("kitchen")));
+        // The place that has the most of the words is the one that is quoted.
+        day.morningWatchfulness = "Impatience in the kitchen, on the stairs.";
+        day.eveningExamination = "I lost patience in the kitchen, on the roof.";
+        QCOMPARE(led("kitchen"), QString("0 morningGratitude 7"));
+        QCOMPARE(led("stairs"), QString("0 morningWatchfulness %1").arg(day.morningWatchfulness.indexOf("stairs")));
+        QCOMPARE(led("patience roof"), QString("1 eveningExamination 7"));
+        // What is kept for confession is quoted only when nothing else has the words.
+        const QList<QString JournalEntry::*> places = {
+            &JournalEntry::morningGratitude, &JournalEntry::morningIntention, &JournalEntry::eveningThanksgiving,
+            &JournalEntry::eveningEntrusting, &JournalEntry::reflectionBody, &JournalEntry::aboveHeadings,
+            &JournalEntry::morningWatchfulness, &JournalEntry::eveningExamination};
+        for (const auto place : places)
+            day.*place = "A lamp.";
+        QStringList quoted;
+        for (const auto place : places) {
+            quoted << led("lamp");
+            (day.*place).clear();
+        }
+        QCOMPARE(quoted, (QStringList{"0 morningGratitude 2", "0 morningIntention 2", "1 eveningThanksgiving 2", "1 eveningEntrusting 2",
+                                      "2 reflectionBody 2", "-1 otherText 2", "0 morningWatchfulness 2", "1 eveningExamination 2"}));
+    }
+
+    // The list of days while searching: the user's own words first, and then the
+    // days whose saying has them.
+    void theListTellsWhyADayWasFound() {
+        QTemporaryDir dir;
+        Backend backend(dir.path(), QDate(2026, 12, 22));
+        const auto writeOn = [&backend](const char *day, const char *gratitude) {
+            backend.selectDate(day);
+            backend.setMorningGratitude(gratitude);
+            return backend.saveNow();
+        };
+        const auto listed = [&backend] {
+            QStringList days;
+            for (const QVariant &day : backend.entries())
+                days << day.toMap().value("dateIso").toString() + (day.toMap().value("opensSayings").toBool() ? " sayings" : "");
+            return days;
+        };
+        QVERIFY(writeOn("2026-12-20", "Candles, and snow."));
+        const QString word = Search(backend.quoteAuthor()).isEmpty() ? QString() : backend.quoteAuthor().section(' ', -1);
+        QVERIFY(word.size() > 3);
+        QVERIFY(writeOn("2026-12-19", "Soup at the parish."));
+        QVERIFY(writeOn("2026-12-18", ("I read " + word + " by candlelight.").toUtf8()));
+        QCOMPARE(listed(), (QStringList{"2026-12-20", "2026-12-19", "2026-12-18"}));
+        QVERIFY(!backend.entries().first().toMap().contains("passage"));
+
+        backend.setSearchQuery("candle");
+        QCOMPARE(listed(), (QStringList{"2026-12-20", "2026-12-18"}));
+        QCOMPARE(backend.entries().first().toMap().value("passage").toString(), QString("<b>Candle</b>s, and snow."));
+        backend.setSearchQuery("candle soup");
+        QCOMPARE(listed(), QStringList());
+        backend.setSearchQuery("candle light");
+        QCOMPARE(listed(), QStringList{"2026-12-18"});
+        backend.setSearchQuery(word);
+        QCOMPARE(listed().first(), QString("2026-12-18"));
+        QVERIFY2(listed().contains("2026-12-20 sayings"), qPrintable(listed().join(", ")));
+        // The filter for a page looks through what the user wrote on it.
+        backend.setHistoryFilter("morning");
+        QCOMPARE(listed(), QStringList{"2026-12-18"});
+        backend.setHistoryFilter("evening");
+        QCOMPARE(listed(), QStringList());
     }
 
     void markdownPreservesReflectionHeadingsAndExtraFrontmatter() {
@@ -1778,6 +2394,7 @@ private slots:
     }
 
     void everyDayHasAName() {
+        const Speaking english;
         ChurchDay page(QDate(2026, 12, 22));
         // Whatever is kept, the page has a title, a fast and readings.
         for (const CalendarStyle style : {CalendarStyle::RevisedJulian, CalendarStyle::OldCalendar}) {
@@ -2169,7 +2786,13 @@ private slots:
         QCOMPARE(patterns.value(QStringLiteral("daysPracticed")).toInt(), 2);
         QCOMPARE(patterns.value(QStringLiteral("unsettledDays")).toInt(), 1);
         QCOMPARE(patterns.value(QStringLiteral("settledByEvening")).toInt(), 1);
-        QCOMPARE(patterns.value(QStringLiteral("memories")).toList().size(), 1);
+        const Speaking english;
+        QCOMPARE(backend.memories().size(), 1);
+        const QVariantMap memory = backend.memories().first().toMap();
+        QCOMPARE(memory.value("dateIso").toString(), QStringLiteral("2026-11-21"));
+        // Both days keep the Entry of the Theotokos a month apart: only its own date has it.
+        QCOMPARE(memory.value("why").toString(), QStringLiteral("A month ago"));
+        QCOMPARE(memory.value("excerpt").toString(), QStringLiteral("Grateful for autumn stillness."));
     }
 
     void themeFallsBack() {
@@ -2269,6 +2892,7 @@ private slots:
 
     void translatorFallsBackToEnglish() {
         QTemporaryDir dir;
+        const LanguageKept kept;
         Translator translator(dir.path() + "/language", dir.path());
         QCOMPARE(translator.language(), QString("en"));
         QVERIFY(translator.translate("Main", "Save").isNull());
@@ -2280,6 +2904,7 @@ private slots:
         QVERIFY(write(dir.path() + "/pt.json", R"({"Save": "Guardar", "Open": "Abrir"})"));
         QVERIFY(write(dir.path() + "/pt-BR.json", R"({"Save": "Salvar"})"));
 
+        const LanguageKept kept;
         Translator translator(dir.path() + "/language", dir.path());
         QCOMPARE(translator.language(), QString("pt-BR"));
         QCOMPARE(translator.translate("Main", "Save"), QString("Salvar"));
@@ -2290,6 +2915,7 @@ private slots:
     void translatorSeesAFirstPick() {
         QTemporaryDir dir;
         QVERIFY(write(dir.path() + "/da.json", R"({"Save": "Gem"})"));
+        const LanguageKept kept;
         Translator translator(dir.path() + "/omarchy/language", dir.path());
         QVERIFY(QDir(dir.path()).mkpath("omarchy"));
         QVERIFY(write(dir.path() + "/omarchy/language", "da\n"));
@@ -2303,6 +2929,7 @@ private slots:
                                                    "%n files": {"one": "%n file", "other": "%n files"}})"));
         QVERIFY(write(dir.path() + "/ru.json", R"({"%n clips": {"one": "%n клип", "few": "%n клипа", "many": "%n клипов", "other": "%n клипа"}})"));
 
+        const LanguageKept kept;
         Translator translator(dir.path() + "/language", dir.path());
         QCOMPARE(translator.translate("Main", "%n clips", nullptr, 21), QString("%n клип"));
         QCOMPARE(translator.translate("Main", "%n clips", nullptr, 22), QString("%n клипа"));
@@ -2736,6 +3363,372 @@ private slots:
         app.click(toggle);
         QTRY_VERIFY(!app.find("sourcesList"));
         QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    // From the search to the words themselves, by hand and from the keyboard.
+    void theSearchLeadsToThePassage() {
+        QTemporaryDir dir;
+        TestWindow app(dir.path(), QDate(2026, 12, 22));
+        QVERIFY(app.isReady());
+        app.window->resize(1000, 640);
+        QString pages;
+        for (int i = 0; i < 40; ++i)
+            pages += QString("The road was long and white, and we said little.\n\n");
+        const auto writeOn = [&app](const QString &day, void (Backend::*answer)(const QString &), const QString &text) {
+            app.backend.selectDate(day);
+            (app.backend.*answer)(text);
+            return app.backend.saveNow();
+        };
+        QVERIFY(writeOn("2026-12-10", &Backend::setReflectionBody, pages + "Then a lantern at the gate.\n\n" + pages));
+        QVERIFY(writeOn("2026-12-11", &Backend::setEveningEntrusting, "The lantern, left burning."));
+        QVERIFY(writeOn("2026-12-12", &Backend::setMorningGratitude, "Lantern light on the quay."));
+        QVERIFY(writeOn("2026-12-12", &Backend::setEveningExamination, pages));
+        app.press(Qt::Key_T, Qt::ControlModifier);
+        app.press(Qt::Key_1, Qt::ControlModifier);
+
+        auto *flick = app.find("mainFlick");
+        const auto mode = [&app] { return app.window->property("mode").toInt(); };
+        // Where a word stands in an editor, and whether that is in sight.
+        const auto inSight = [&](const char *name, const QString &word) {
+            auto *editor = app.find(name);
+            QRectF place;
+            QMetaObject::invokeMethod(editor, "positionToRectangle", Q_RETURN_ARG(QRectF, place),
+                                      Q_ARG(int, int(editor->property("text").toString().indexOf(word))));
+            const QRectF seen = editor->mapRectToItem(flick, place);
+            return editor->isVisible() && seen.top() > 0 && seen.bottom() < flick->height();
+        };
+
+        app.press(Qt::Key_F, Qt::ControlModifier);
+        app.type("LANTERN");
+        QTRY_VERIFY(app.find("entry_2026-12-10"));
+        QVERIFY(!app.find("entry_2026-12-22"));
+        const auto passage = [&](const QString &day) { return item(app.find("entry_" + day), "passage"); };
+        QTRY_VERIFY(passage("2026-12-10")->isVisible());
+        QVERIFY(passage("2026-12-11")->property("text").toString().contains(">lantern</font></b>, left burning."));
+        QVERIFY(passage("2026-12-10")->property("lineCount").toInt() > 1);
+        QVERIFY(passage("2026-12-10")->height() > passage("2026-12-12")->height());
+        app.picture("search");
+        // A click opens the page they are on, however far down it they stand.
+        app.click(app.find("entry_2026-12-10"));
+        QCOMPARE(app.backend.currentDateIso(), QString("2026-12-10"));
+        QCOMPARE(mode(), 2);
+        QTRY_VERIFY(inSight("reflectionEditor", "lantern"));
+        QVERIFY(flick->property("contentY").toReal() > 1000);
+        app.picture("search-opened");
+        // Words that are in sight from the top leave the page there.
+        app.click(app.find("entry_2026-12-12"));
+        QCOMPARE(mode(), 0);
+        QTRY_VERIFY(inSight("morningGratitudeEditor", "Lantern"));
+        QTRY_VERIFY(!app.window->property("soughtWords").value<QJSValue>().isObject() && QQuickTest::qWaitForPolish(app.window));
+        QCOMPARE(flick->property("contentY").toReal(), 0.0);
+
+        // The same with the arrows and Enter, and the search keeps the keyboard.
+        auto *search = app.find("searchField");
+        search->forceActiveFocus();
+        app.press(Qt::Key_Return);
+        QCOMPARE(app.backend.currentDateIso(), QString("2026-12-12"));
+        app.press(Qt::Key_Down);
+        app.press(Qt::Key_Down);
+        app.press(Qt::Key_Down);
+        app.press(Qt::Key_Return);
+        QCOMPARE(app.backend.currentDateIso(), QString("2026-12-10"));
+        app.press(Qt::Key_Up);
+        app.press(Qt::Key_Return);
+        QCOMPARE(app.backend.currentDateIso(), QString("2026-12-11"));
+        QCOMPARE(mode(), 1);
+        QVERIFY(search->hasActiveFocus());
+        app.press(Qt::Key_Backspace); // "lanter" finds the same days, from the first
+        app.press(Qt::Key_Down);
+        app.press(Qt::Key_Return);
+        QCOMPARE(app.backend.currentDateIso(), QString("2026-12-12"));
+        app.type("N");
+        // Other words begin at the top of their list again, also over The Day,
+        // whose page the arrows turn when nothing is being looked for.
+        app.press(Qt::Key_G, Qt::ControlModifier);
+        app.press(Qt::Key_F, Qt::ControlModifier);
+        app.type(" quay");
+        QCOMPARE(app.backend.searchQuery(), QString("LANTERN quay"));
+        QTRY_VERIFY(!app.find("entry_2026-12-10"));
+        app.press(Qt::Key_Down);
+        QTest::qWait(250);
+        QCOMPARE(flick->property("contentY").toReal(), 0.0);
+        app.press(Qt::Key_Return);
+        QCOMPARE(app.window->property("activeView").toString(), QString("journal"));
+        QCOMPARE(app.backend.currentDateIso(), QString("2026-12-12"));
+        QVERIFY(search->hasActiveFocus());
+
+        // Without a search a day opens as it always has, on the page last read.
+        app.press(Qt::Key_Escape);
+        app.press(Qt::Key_2, Qt::ControlModifier);
+        app.window->resize(1000, 900);
+        QTRY_VERIFY(app.find("entry_2026-12-10"));
+        app.click(app.find("entry_2026-12-10"));
+        QCOMPARE(app.backend.currentDateIso(), QString("2026-12-10"));
+        QCOMPARE(mode(), 1);
+        QTest::qWait(50);
+        QCOMPARE(flick->property("contentY").toReal(), 0.0);
+
+        // Nothing that was found stands beside the covered confession.
+        app.press(Qt::Key_F, Qt::ControlModifier);
+        app.type("lantern");
+        QCOMPARE(app.backend.entries().size(), 3);
+        QVERIFY(app.find("navPatterns")->isVisible()); // there is room for both
+        app.press(Qt::Key_K, Qt::ControlModifier);
+        QVERIFY(!search->isVisible() && app.backend.searchQuery().isEmpty());
+        app.press(Qt::Key_Escape);
+
+        // From the drawer of a narrow window, which then hears no more keys. In
+        // a short one the views make way for what was found.
+        QVERIFY(app.find("navPatterns")->isVisible());
+        app.window->resize(app.window->minimumWidth(), 640);
+        QTRY_VERIFY(!app.find("historySidebar")->isVisible());
+        app.press(Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(app.find("historySidebar")->isVisible() && !app.find("navPatterns")->isVisible());
+        app.type("quay");
+        QTRY_COMPARE(app.window->property("drawerSlide").toDouble(), 0.0);
+        app.press(Qt::Key_Return);
+        QCOMPARE(app.backend.currentDateIso(), QString("2026-12-12"));
+        QTRY_VERIFY(!app.find("historySidebar")->isVisible());
+        app.type("s");
+        QCOMPARE(app.backend.searchQuery(), QString("quay"));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    // Looking back on Pascha, its earlier years are there under its name, and a
+    // click opens one of them.
+    void aFeastBringsItsEarlierYearsWithIt() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("entries"));
+        QVERIFY(write(dir.path() + "/entries/2026-04-12.md", "## Morning\n\n### Gratitude\nThe whole church alight.\n"));
+        QVERIFY(write(dir.path() + "/entries/2026-05-02.md", "## Morning\n\n### Gratitude\nLilac on the table.\n"));
+        TestWindow app(dir.path(), QDate(2027, 5, 2));
+        QVERIFY(app.isReady());
+        app.press(Qt::Key_M, Qt::ControlModifier);
+        QTRY_VERIFY(app.find("memory_2026-04-12") && app.find("memory_2026-05-02"));
+        const auto told = [&app](const QString &day) { return item(app.find("memory_" + day), "memoryTold")->property("text").toString(); };
+        QCOMPARE(told("2026-04-12"), QString("Holy Pascha \u00b7 Sunday, April 12, 2026"));
+        QCOMPARE(told("2026-05-02"), QString("A year ago \u00b7 Saturday, May 2, 2026"));
+        const auto isGold = [&app](const QString &day) { return item(app.find("memory_" + day), "memoryTold")->property("color") == app.window->property("goldLeaf"); };
+        QVERIFY(isGold("2026-04-12") && !isGold("2026-05-02"));
+        app.picture("on-this-day");
+        QVERIFY(write(dir.path() + "/language", "da\n"));
+        QTRY_COMPARE(told("2026-05-02"), QString("For et år siden \u00b7 lørdag den 2. maj 2026"));
+        app.click(app.find("memory_2026-04-12"));
+        QCOMPARE(app.window->property("activeView").toString(), QString("journal"));
+        QCOMPARE(app.backend.currentDateIso(), QString("2026-04-12"));
+        QCOMPARE(app.warnings, QStringList());
+    }
+
+    // The book is read down one page from its oldest day, and lies open where the
+    // reader left it.
+    void theBookIsReadLikeOne() {
+        QTemporaryDir dir;
+        QVERIFY(writeTheYear(dir.path()));
+        TestWindow app(dir.path(), QDate(2026, 12, 21));
+        QVERIFY(app.isReady());
+        const OpenBook book(app);
+        const auto view = [&] { return app.window->property("activeView").toString(); };
+        const auto barTitle = [&] { return app.find("dateHeading")->property("text").toString(); };
+        const auto enabled = [&](const char *button) { return app.find(button)->isVisible() && app.find(button)->isEnabled(); };
+
+        // It opens on the last page written, and turns to the ones before it.
+        app.press(Qt::Key_L, Qt::ControlModifier);
+        QCOMPARE(view(), QString("book"));
+        QTRY_VERIFY(book.words());
+        QCOMPARE(barTitle(), QString("December 2026"));
+        QVERIFY(!app.find("laterPage")->isVisible());
+        QVERIFY(enabled("prevDayButton") && !enabled("nextDayButton"));
+        app.press(Qt::Key_Left, Qt::AltModifier);
+        app.press(Qt::Key_Left, Qt::AltModifier);
+        QCOMPARE(barTitle(), QString("October 2026"));
+        QVERIFY(enabled("prevDayButton") && enabled("nextDayButton"));
+        QVERIFY(book.isSettled());
+        QCOMPARE(book.scrolled(), 0.0);
+        QTRY_COMPARE(app.find("dateHeading")->opacity(), 0.0); // the page has it itself
+        QCOMPARE(JournalBook::dayAt(book.shown(), 0), QString("2026-10-01"));
+        app.picture("book-month");
+
+        // It is read with the bare keys, also after a click in it, and the bar names
+        // the page once it has scrolled.
+        QTest::mouseClick(app.window, Qt::LeftButton, {}, book.words()->mapToScene(QPointF(20, 60)).toPoint());
+        QCOMPARE(view(), QString("book"));
+        QVERIFY(!book.words()->hasActiveFocus());
+        app.press(Qt::Key_Space);
+        QTRY_COMPARE(book.scrolled(), book.sheet->height() * 0.85);
+        QTRY_COMPARE(app.find("dateHeading")->opacity(), 1.0);
+        // Another page begins at its top, also when this one is still scrolling.
+        app.press(Qt::Key_End);
+        QTRY_VERIFY(book.scrolled() > book.sheet->height());
+        app.press(Qt::Key_Left, Qt::AltModifier);
+        QCOMPARE(barTitle(), QString("September 2026"));
+        QVERIFY(book.isSettled());
+        QTest::qWait(300);
+        QCOMPARE(book.scrolled(), 0.0);
+        app.press(Qt::Key_Right, Qt::AltModifier);
+        QVERIFY(book.isSettled());
+        app.press(Qt::Key_End);
+        QTRY_COMPARE(book.scrolled(), book.end());
+        QCOMPARE(app.find("laterPage")->property("text").toString(), QString("Next: November 2026"));
+        app.click(app.find("laterPage"));
+        QCOMPARE(barTitle(), QString("November 2026"));
+        QTRY_COMPARE(book.scrolled(), 0.0);
+
+        // A day opens from its heading, and the book opens again on that day.
+        app.click(app.find("span_year"));
+        QVERIFY(app.find("span_year")->property("active").toBool() && !app.find("span_month")->property("active").toBool());
+        QCOMPARE(barTitle(), QString("2026"));
+        QVERIFY(!enabled("prevDayButton") && !enabled("nextDayButton"));
+        QVERIFY(book.isSettled());
+        QVERIFY(book.headed("2026-06-10") > 3000);
+        // A day with nothing written gives way to the next, and to the last of all.
+        QCOMPARE(JournalBook::beginningOf(book.shown(), "2026-11-15"), JournalBook::beginningOf(book.shown(), "2026-12-01"));
+        QCOMPARE(JournalBook::dayAt(book.shown(), JournalBook::beginningOf(book.shown(), "2026-12-24")), QString("2026-12-20"));
+        book.scrollBy(book.headed("2026-06-10") - 40);
+        app.picture("book-year");
+        const QPoint heading = book.sheet->mapToScene(QPointF(book.words()->mapToItem(book.sheet, QPointF(20, 0)).x(), book.sheet->height() / 3 + 48)).toPoint();
+        QTest::mouseMove(app.window, heading);
+        QTRY_COMPARE(app.window->cursor().shape(), Qt::PointingHandCursor);
+        QTest::mouseMove(app.window, heading + QPoint(0, 60));
+        QTRY_COMPARE(app.window->cursor().shape(), Qt::IBeamCursor);
+        QTest::mouseClick(app.window, Qt::LeftButton, {}, heading);
+        QCOMPARE(view(), QString("journal"));
+        QCOMPARE(app.backend.currentDateIso(), QString("2026-06-10"));
+        app.press(Qt::Key_L, Qt::ControlModifier);
+        QTRY_VERIFY(book.words());
+        QCOMPARE(barTitle(), QString("2026"));
+        QTRY_VERIFY2(qAbs(book.headed("2026-06-10")) < 1, qPrintable(QString::number(book.headed("2026-06-10"))));
+
+        // Left for another view, it opens exactly where it was, and without the
+        // examinations that were asked for.
+        book.scrollBy(777);
+        app.press(Qt::Key_T, Qt::ControlModifier);
+        QCOMPARE(view(), QString("journal"));
+        app.press(Qt::Key_L, Qt::ControlModifier);
+        QTRY_VERIFY(book.words());
+        QTRY_VERIFY2(qAbs(book.headed("2026-06-10") + 777) < 1, qPrintable(QString::number(book.headed("2026-06-10"))));
+        QVERIFY(!book.text().contains("I was sharp"));
+        app.press(Qt::Key_Home);
+        QTRY_COMPARE(book.scrolled(), 0.0);
+        app.click(app.find("withExaminations"));
+        QVERIFY(book.text().contains("I was sharp"));
+        QVERIFY(book.isSettled());
+        app.picture("book-examinations");
+        book.scrollBy(1000);
+        app.press(Qt::Key_2, Qt::ControlModifier);
+        QCOMPARE(view(), QString("journal"));
+        app.press(Qt::Key_L, Qt::ControlModifier);
+        QTRY_VERIFY(book.words());
+        QVERIFY(!book.text().contains("I was sharp"));
+        QVERIFY(book.isSettled());
+        QVERIFY(book.scrolled() > 500);
+        // Another span is read from its beginning.
+        app.press(Qt::Key_Home);
+        QTRY_COMPARE(book.scrolled(), 0.0);
+        app.click(app.find("span_month"));
+        QCOMPARE(barTitle(), QString("January 2026"));
+        QVERIFY(book.isSettled());
+        QCOMPARE(book.scrolled(), 0.0);
+
+        // The first day of a page and the last are as near the place of reading as
+        // the page goes.
+        app.window->resize(1140, 1300);
+        QTRY_COMPARE(app.window->contentItem()->height(), 1300.0);
+        for (const QString day : {"2026-10-01", "2026-10-31"}) {
+            app.window->setProperty("activeView", "journal");
+            app.backend.selectDate(day);
+            app.press(Qt::Key_L, Qt::ControlModifier);
+            QTRY_VERIFY(book.words());
+            QCOMPARE(barTitle(), QString("October 2026"));
+            QVERIFY(book.isSettled());
+            QCOMPARE(book.scrolled(), day.endsWith("01") ? 0.0 : book.end());
+        }
+        QCOMPARE(app.warnings, QStringList());
+    }
+
+    // What is being read stays where it is when the page is made narrower, step by
+    // step, and wider again.
+    void theBookHoldsItsPlace() {
+        QTemporaryDir dir;
+        QVERIFY(writeTheYear(dir.path()));
+        // Text so large that every width wraps its lines anew.
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        QVERIFY(write(dir.path() + "/theme/shell.toml", "[font]\nbase-size = 18\n"));
+        TestWindow app(dir.path(), QDate(2026, 12, 21));
+        QVERIFY(app.isReady());
+        const OpenBook book(app);
+        app.press(Qt::Key_L, Qt::ControlModifier);
+        QTRY_VERIFY(book.words());
+        app.click(app.find("span_year"));
+        QVERIFY(book.isSettled());
+        const int width = app.window->width();
+        const auto resize = [&](int to) {
+            app.window->resize(to, app.window->height());
+            return QTest::qWaitFor([&] { return app.window->width() == to && app.window->contentItem()->width() == to; }) && book.isSettled();
+        };
+        // Once on a heading, and once in the second line under it, whose words stand on
+        // another at each width.
+        for (const int below : {0, 160}) {
+            const QString day = "2026-08-15";
+            book.scrollBy(book.headed(day) + below);
+            const int lines = book.words()->property("lineCount").toInt();
+            for (int narrower = width - 40; narrower >= app.window->minimumWidth(); narrower -= 40) {
+                QVERIFY(resize(narrower));
+                QVERIFY2(qAbs(book.headed(day) + below) < (below ? 100 : 1), qPrintable(QStringLiteral("%1: %2").arg(narrower).arg(book.headed(day))));
+            }
+            QVERIFY(book.words()->property("lineCount").toInt() > lines);
+            QVERIFY(resize(width));
+            QVERIFY2(qAbs(book.headed(day) + below) < 1, qPrintable(QString::number(book.headed(day))));
+        }
+
+        // Another page begins at its top, also where that is above the place of
+        // reading in a short window.
+        app.window->resize(app.window->minimumSize());
+        QTRY_COMPARE(app.window->contentItem()->height(), qreal(app.window->minimumHeight()));
+        app.press(Qt::Key_Home);
+        QTRY_COMPARE(book.scrolled(), 0.0);
+        app.click(app.find("span_month"));
+        QVERIFY(book.isSettled());
+        QCOMPARE(book.scrolled(), 0.0);
+
+        // In another language at once.
+        QVERIFY(write(dir.path() + "/language", "da\n"));
+        QTRY_VERIFY(book.text().contains("Lørdag den 5. december"));
+        app.press(Qt::Key_Left, Qt::AltModifier);
+        app.press(Qt::Key_Left, Qt::AltModifier);
+        QCOMPARE(app.find("bookHeader")->property("title").toString(), QString("Oktober 2026"));
+        QCOMPARE(app.find("dateHeading")->property("text").toString(), QString("Oktober 2026"));
+        QVERIFY(write(dir.path() + "/language", "en\n"));
+        QTRY_COMPARE(app.find("bookHeader")->property("title").toString(), QString("October 2026"));
+        QTRY_COMPARE(app.find("dateHeading")->property("text").toString(), QString("October 2026"));
+        QCOMPARE(app.warnings, QStringList());
+    }
+
+    // Before anything is written, the book says so, and has nowhere to turn.
+    void theEmptyBookSaysSo() {
+        QTemporaryDir dir;
+        TestWindow app(dir.path(), QDate(2026, 12, 21));
+        QVERIFY(app.isReady());
+        const auto title = [&app] { return app.find("bookHeader")->property("title").toString(); };
+        app.press(Qt::Key_L, Qt::ControlModifier);
+        QTRY_VERIFY(app.find("bookHeader"));
+        QCOMPARE(title(), QString("Nothing is written yet."));
+        QVERIFY(!app.find("bookText")->isVisible() && !app.find("laterPage")->isVisible() && !app.find("prevDayButton")->isVisible());
+        app.press(Qt::Key_Left, Qt::AltModifier);
+        app.press(Qt::Key_Space);
+        // June has no fast in it but the Apostles', which begins on the 8th in 2026.
+        app.press(Qt::Key_Escape);
+        app.backend.selectDate("2026-06-01");
+        app.backend.setMorningGratitude("Strawberries.");
+        QVERIFY(app.backend.saveNow());
+        app.press(Qt::Key_L, Qt::ControlModifier);
+        QTRY_VERIFY(app.find("bookHeader"));
+        QCOMPARE(title(), QString("June 2026"));
+        QVERIFY(app.find("bookText")->isVisible());
+        app.click(app.find("span_fast"));
+        QCOMPARE(title(), QString("Nothing is written in a fast yet."));
+        QVERIFY(!app.find("bookText")->isVisible());
+        app.picture("book-empty");
+        QCOMPARE(app.warnings, QStringList());
     }
 
     void thoughtsAreMarkedOnThePage() {

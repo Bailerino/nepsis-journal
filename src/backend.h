@@ -4,6 +4,7 @@
 #include "churchday.h"
 #include "churchyear.h"
 #include "customquotes.h"
+#include "journalbook.h"
 #include "journalstore.h"
 #include "liturgical.h"
 #include "notesfile.h"
@@ -60,6 +61,7 @@ class Backend : public QObject {
     // The passages read that day, by name, and the page that has them in full.
     Q_PROPERTY(QString appointedReadings READ appointedReadings NOTIFY liturgicalChanged)
     Q_PROPERTY(ChurchDay *churchDay READ churchDay CONSTANT)
+    Q_PROPERTY(JournalBook *book READ book CONSTANT)
 
     // The chips a day is marked with, each { key, label }, and a thought with
     // the words and the reference it is described by.
@@ -145,6 +147,7 @@ class Backend : public QObject {
     // Looking Back Patterns
     Q_PROPERTY(QString patternsRange READ patternsRange WRITE setPatternsRange NOTIFY patternsChanged)
     Q_PROPERTY(QVariantMap patternsData READ patternsData NOTIFY patternsChanged)
+    Q_PROPERTY(QVariantList memories READ memories NOTIFY patternsChanged)
     // { marked, rhythms }: whether any thought was marked in the range, and the
     // { name, words } of each that has come often enough to say when.
     Q_PROPERTY(QVariantMap thoughtPatterns READ thoughtPatterns NOTIFY patternsChanged)
@@ -178,6 +181,7 @@ public:
     QString fastNote() const;
     QString appointedReadings() const { return ChurchDay::readingsInShort(m_liturgical, m_calendarStyle, m_archdiocese); }
     ChurchDay *churchDay() { return &m_churchDay; }
+    JournalBook *book() { return &m_book; }
 
     QVariantList heartStates() const;
     QVariantList eightThoughts() const;
@@ -249,6 +253,7 @@ public:
 
     QString patternsRange() const { return m_patternsRange; }
     QVariantMap patternsData() const;
+    QVariantList memories() const;
     QVariantMap thoughtPatterns() const;
     QVariantMap thoughtsSaying() const;
 
@@ -418,6 +423,7 @@ private:
     Archdiocese m_archdiocese = Archdiocese::Antiochian;
     LiturgicalDay m_liturgical;
     ChurchDay m_churchDay;
+    JournalBook m_book;
     JournalEntry m_entry;
     QVector<JournalEntry> m_allEntries;
     JournalStamps m_stamps;

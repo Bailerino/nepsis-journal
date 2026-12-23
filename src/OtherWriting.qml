@@ -7,6 +7,7 @@ import QtQuick.Layouts
 ColumnLayout {
     id: root
     required property var winRoot
+    readonly property alias input: words
 
     visible: backend.otherText.length > 0
     spacing: winRoot.px(8)
@@ -17,6 +18,7 @@ ColumnLayout {
         text: qsTr("ALSO IN THIS FILE")
     }
     TextEdit {
+        id: words
         objectName: "otherWriting"
         Layout.fillWidth: true
         readOnly: true
