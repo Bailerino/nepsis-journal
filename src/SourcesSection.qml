@@ -187,6 +187,13 @@ ColumnLayout {
                 link: "https://github.com/octaviopardo/EBGaramond12"
                 details: qsTr("By Georg Duffner and Octavio Pardo · SIL Open Font License 1.1")
             }
+
+            Group { text: qsTr("The dialog that asks where to save the book:") }
+            Source {
+                name: "Omacut"
+                link: "https://github.com/omacom/omacut"
+                details: qsTr("By David Heinemeier Hansson · MIT License")
+            }
         }
     }
 }

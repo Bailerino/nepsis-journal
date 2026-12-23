@@ -60,6 +60,16 @@ ColumnLayout {
             active: backend.book.withExaminations
             onClicked: backend.book.withExaminations = !active
         }
+        TextLink {
+            objectName: "saveBook"
+            visible: root.title.length > 0
+            enabled: !backend.bookSaver.busy
+            height: root.winRoot.px(30) // of the pills beside it
+            verticalAlignment: Text.AlignVCenter
+            winRoot: root.winRoot
+            text: backend.bookSaver.busy ? qsTr("Saving…") : qsTr("Save as PDF…")
+            onClicked: backend.bookSaver.save()
+        }
     }
 
     ReadText {
@@ -153,7 +163,10 @@ ColumnLayout {
 
     Connections {
         target: root.winRoot
-        function onLeavingView() { root.close() }
+        function onLeavingView() {
+            root.close()
+            backend.bookSaver.forget()
+        }
     }
     // After the page is laid out, and before it is drawn.
     Connections {

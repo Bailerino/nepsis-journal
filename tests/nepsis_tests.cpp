@@ -1,4 +1,8 @@
 #include <QClipboard>
+#include <QDBusArgument>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusVirtualObject>
 #include <QDesktopServices>
 #include <QDir>
 #include <QDirIterator>
@@ -29,7 +33,9 @@
 #include <QThread>
 #include <QtQuickTest/quicktest.h>
 #include <QtTest>
+#include <csignal>
 #include <numeric>
+#include <sys/resource.h>
 
 #include "backend.h"
 #include "backups.h"
@@ -46,6 +52,8 @@
 #include "memories.h"
 #include "patristics.h"
 #include "pomyanik.h"
+#include "portalfilepicker.h"
+#include "printedbook.h"
 #include "remembrance.h"
 #include "reminders.h"
 #include "sayings.h"
@@ -170,6 +178,111 @@ QStringList told(const JournalBook &book) {
     page.setHtml(book.text());
     return page.toPlainText().split('\n');
 }
+
+// A PDF as other programs read it: here poppler's.
+struct Pdf {
+    explicit Pdf(const QString &path) {
+        QString text = asked("pdftotext", {"-layout", path, "-"});
+        // Some letters are joined in one character, which a search takes for them.
+        for (const auto &[joined, letters] : {std::pair("\ufb00", "ff"), {"\ufb01", "fi"}, {"\ufb02", "fl"}, {"\ufb03", "ffi"}, {"\ufb04", "ffl"}})
+            text.replace(joined, letters);
+        for (const QString &page : text.split('\f', Qt::SkipEmptyParts)) {
+            pages << QStringList();
+            for (const QString &line : page.split('\n')) {
+                if (!line.trimmed().isEmpty())
+                    pages.last() << line.simplified();
+            }
+        }
+        static const QRegularExpression placed("<word xMin=\"(.+?)\" yMin=\"(.+?)\" xMax=\"(.+?)\" yMax=\"(.+?)\">(.*?)</word>");
+        for (const QString &page : asked("pdftotext", {"-bbox", path, "-"}).split("<page ").mid(1)) {
+            places << QList<Place>();
+            for (auto word = placed.globalMatch(page); word.hasNext();) {
+                const QRegularExpressionMatch found = word.next();
+                const auto at = [&found](int i) { return found.captured(i).toDouble(); };
+                places.last() << Place{found.captured(5), QRectF(QPointF(at(1), at(2)), QPointF(at(3), at(4)))};
+            }
+        }
+        info = asked("pdfinfo", {path});
+        for (const QString &row : asked("pdffonts", {path}).split('\n', Qt::SkipEmptyParts).mid(2))
+            fonts << row.simplified();
+    }
+    static QString asked(const QString &tool, const QStringList &arguments) {
+        QProcess program;
+        program.start(tool, arguments);
+        if (!program.waitForFinished(20000) || program.exitCode() != 0)
+            qWarning().noquote() << tool << program.errorString() << program.readAllStandardError();
+        return QString::fromUtf8(program.readAllStandardOutput());
+    }
+    // All its words, whatever line they stand in.
+    QString words() const {
+        QStringList all;
+        for (const QStringList &page : pages)
+            all << page;
+        return all.join(' ').simplified();
+    }
+
+    // Where a word stands on its page, in points.
+    struct Place {
+        QString word;
+        QRectF at;
+    };
+
+    QList<QStringList> pages; // the lines of each
+    QList<QList<Place>> places;
+    QString info;
+    QStringList fonts;
+};
+
+// Stands in for the desktop's file dialog. A test answers it with chosen().
+struct FakePicker : FilePicker {
+    void savePdf(const QUrl &suggested) override { asked << suggested; }
+    QList<QUrl> asked;
+};
+
+// Stands in for xdg-desktop-portal, under a name of its own on the same bus.
+struct FakePortal : QDBusVirtualObject {
+    FakePortal() {
+        bus.registerVirtualObject("/org/freedesktop/portal/desktop", this, QDBusConnection::SubPath);
+        bus.registerService(name);
+    }
+    ~FakePortal() override { QDBusConnection::disconnectFromBus("nepsis-tests-portal"); }
+
+    QString introspect(const QString &) const override { return {}; }
+    bool handleMessage(const QDBusMessage &message, const QDBusConnection &connection) override {
+        if (message.member() == "Close") {
+            closed << message.path();
+        } else if (message.member() == "SaveFile" && message.interface() == "org.freedesktop.portal.FileChooser") {
+            asked << message.arguments();
+            const QString token = qdbus_cast<QVariantMap>(message.arguments().at(2)).value("handle_token").toString();
+            requests << "/org/freedesktop/portal/desktop/request/" + message.service().mid(1).replace('.', '_') + '/' + (path.isEmpty() ? token : path);
+            connection.send(refuses ? message.createErrorReply("org.freedesktop.portal.Error.Failed", "No dialog today")
+                                    : message.createReply(QVariant::fromValue(QDBusObjectPath(requests.last()))));
+        }
+        return true;
+    }
+    // 0 is a file that was chosen, 1 that nothing was.
+    void answer(const QString &request, uint response, const QVariantMap &results) {
+        QDBusMessage signal = QDBusMessage::createSignal(request, "org.freedesktop.portal.Request", "Response");
+        signal << response << results;
+        bus.send(signal);
+        settle();
+    }
+    // Once the bus has answered both sides, whatever was sent before has arrived.
+    void settle() const {
+        const QDBusMessage ping = QDBusMessage::createMethodCall("org.freedesktop.DBus", "/", "org.freedesktop.DBus.Peer", "Ping");
+        bus.call(ping);
+        QDBusConnection::sessionBus().call(ping);
+        QCoreApplication::processEvents();
+    }
+
+    const QString name = QStringLiteral("org.nepsis.TestPortal%1").arg(QCoreApplication::applicationPid());
+    QDBusConnection bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "nepsis-tests-portal");
+    QString path;         // of the requests, when it isn't what the caller expects
+    bool refuses = false;
+    QList<QVariantList> asked;
+    QStringList requests;
+    QStringList closed;
+};
 
 // Puts the program's own language back, which a Translator changes, so that no
 // test hangs on the one before it.
@@ -588,10 +701,11 @@ class Browser : public QObject {
     Q_OBJECT
 
 public:
-    Browser() { QDesktopServices::setUrlHandler(QStringLiteral("https"), this, "open"); }
-    ~Browser() override { QDesktopServices::unsetUrlHandler(QStringLiteral("https")); }
+    explicit Browser(const QString &scheme = QStringLiteral("https")) : scheme(scheme) { QDesktopServices::setUrlHandler(scheme, this, "open"); }
+    ~Browser() override { QDesktopServices::unsetUrlHandler(scheme); }
     Q_INVOKABLE void open(const QUrl &page) { pages << page; }
 
+    const QString scheme;
     QList<QUrl> pages;
 };
 
@@ -1602,6 +1716,452 @@ private slots:
         // Its feasts are those of the calendar that is kept.
         backend.setCalendarStyle("julian");
         QCOMPARE(told(*book), (QStringList{"Sunday, December 20", "Gratitude. Snow."}));
+    }
+
+    void aPageEndsWhereItMay() {
+        using Line = PrintedBook::Line;
+        // Lines of ten, one under another. S stays with the one above it, M may
+        // begin a page, and B has to.
+        const auto beginnings = [](const QByteArray &places, qreal firstRoom, qreal room) {
+            QList<Line> lines;
+            for (qsizetype i = 0; i < places.size(); ++i)
+                lines << Line{i * 10.0, i * 10.0 + 10, places[i] == 'S' ? Line::Stays : places[i] == 'B' ? Line::Begins : Line::MayBegin};
+            return PrintedBook::beginnings(lines, firstRoom, room);
+        };
+        using Pages = QList<qsizetype>;
+        QCOMPARE(beginnings("", 100, 100), Pages());
+        QCOMPARE(beginnings("M", 100, 100), Pages({0}));
+        QCOMPARE(beginnings("MMMMMMMMMM", 100, 100), Pages({0})); // it is just full
+        QCOMPARE(beginnings("MMMMMMMMMMMMMMMMMMMMMMMMM", 100, 100), Pages({0, 10, 20}));
+        QCOMPARE(beginnings("MMMMMMMMMMMMMMMMMMMMMMMMM", 50, 100), Pages({0, 5, 15}));
+        // A heading and what it heads go over together.
+        QCOMPARE(beginnings("MMMMMMMMMSSMMMMMMMMMM", 100, 100), Pages({0, 8, 18}));
+        QCOMPARE(beginnings("MMMMMBMMMMMMMMMMM", 100, 100), Pages({0, 5, 15}));
+        QCOMPARE(beginnings("BMMM", 100, 100), Pages({0}));
+        // Where nothing gives way the page is filled all the same.
+        QCOMPARE(beginnings("MSSSSSSSSSSSSSSSSSSSSSSSS", 100, 100), Pages({0, 10, 20}));
+        QCOMPARE(beginnings("MSSSSB", 30, 30), Pages({0, 3, 5}));
+        QCOMPARE(beginnings("MMM", 5, 5), Pages({0, 1, 2})); // each line is higher than a page
+        // The space above a line goes with the page before it.
+        QCOMPARE(PrintedBook::beginnings({{0, 10}, {90, 100}, {150, 160}, {240, 250}, {260, 270}}, 100, 100), Pages({0, 2, 4}));
+    }
+
+    // On paper the book holds what it does in the window, and other programs can
+    // read it.
+    void theBookIsSetOnPaper() {
+        const Speaking english;
+        QTemporaryDir dir;
+        Pages days({{2026, 12, 21}, {2026, 12, 20}});
+        JournalEntry &day = days.days[1];
+        day.morningStates = QStringList{"peaceful"};
+        day.eveningThoughts = QStringList{"pride"};
+        day.morningGratitude = "\n  The first <b>snow</b> & an office.\n \n\nAnd  two   spaces,\nthen a line of its own.\n";
+        day.eveningExamination = "I was sharp.";
+        day.throughTheFast = "\u039a\u03cd\u03c1\u03b9\u03b5 \u1f10\u03bb\u03ad\u03b7\u03c3\u03bf\u03bd.";
+        day.reflectionPrompt = "Whom did you serve?";
+        day.reflectionBody = "Nobody, I think.";
+        JournalBook book(days.reader());
+        const auto printed = [&dir](const JournalBook &book) {
+            const QString path = dir.path() + "/book.pdf";
+            const QString problem = PrintedBook(book.title(), book.paragraphs()).save(path);
+            if (!problem.isEmpty())
+                qWarning().noquote() << problem;
+            return Pdf(path);
+        };
+        const Pdf pdf = printed(book);
+        QCOMPARE(pdf.pages.size(), 1);
+        QCOMPARE(pdf.pages.value(0), (QStringList{
+            "December 2026",
+            "Sunday, December 20", "Sunday before the Nativity", "Morning: Peaceful",
+            "Gratitude. The first <b>snow</b> & an office.", "And two spaces,", "then a line of its own.",
+            "Through the Fast. \u039a\u03cd\u03c1\u03b9\u03b5 \u1f10\u03bb\u03ad\u03b7\u03c3\u03bf\u03bd.", "Whom did you serve?", "Nobody, I think.",
+            "Monday, December 21", "Gratitude. 2026-12-21"}));
+        // What is examined is in it only when the page in the window has it.
+        book.setWithExaminations(true);
+        QVERIFY(printed(book).pages.value(0).contains("Examination \u00b7 Pride. I was sharp."));
+
+        // The typeface goes along, whole enough for another computer.
+        QVERIFY2(pdf.fonts.size() == 2 && pdf.fonts.join(' ').contains("EBGaramond-Regular") && pdf.fonts.join(' ').contains("EBGaramond-Italic"),
+                 qPrintable(pdf.fonts.join('\n')));
+        for (const QString &font : pdf.fonts)
+            QVERIFY2(font.contains("Identity-H yes"), qPrintable(font)); // embedded
+        QVERIFY2(pdf.info.contains("(A5)"), qPrintable(pdf.info));
+        QVERIFY(pdf.info.contains(QRegularExpression("Title: +December 2026\n")));
+        // It doesn't say whose it is.
+        QVERIFY(pdf.info.contains(QRegularExpression("Creator: +Nepsis\n")) && !pdf.info.contains(QRegularExpression("Author: +\\S")));
+    }
+
+    // A day on which only the heart was marked is whole on its page as well.
+    void aDayStaysWithItsHeading() {
+        QTemporaryDir dir;
+        using Paragraph = JournalBook::Paragraph;
+        QList<Paragraph> text;
+        QRandomGenerator random(2026);
+        for (int day = 1; day <= 400; ++day) {
+            text << Paragraph{Paragraph::Date, "Day " + QString::number(day)};
+            if (random.bounded(2))
+                text << Paragraph{Paragraph::Feast, "A feast"};
+            text << Paragraph{Paragraph::Hearts, "Peaceful"};
+        }
+        QCOMPARE(PrintedBook("Title", text).save(dir.path() + "/book.pdf"), QString());
+        const Pdf pdf(dir.path() + "/book.pdf");
+        QVERIFY(pdf.pages.size() > 30);
+        for (qsizetype i = 0; i < pdf.pages.size(); ++i) {
+            const QStringList lines = pdf.pages[i].mid(1, pdf.pages[i].size() - (i == 0 ? 1 : 2));
+            QVERIFY2(lines.first().startsWith("Day") && lines.last() == "Peaceful", qPrintable(lines.join('\n')));
+        }
+    }
+
+    // Words begin at the side they are read from, and none is cut off at the edge.
+    void theBookKeepsToItsMargins() {
+        QTemporaryDir dir;
+        using Paragraph = JournalBook::Paragraph;
+        const auto placed = [&dir](const QString &words) {
+            const QString path = dir.path() + "/book.pdf";
+            PrintedBook("Title", {{Paragraph::Words, words}}).save(path);
+            return Pdf(path).places.value(0).mid(1);
+        };
+        const qreal left = placed("Snow").value(0).at.left();
+        const qreal right = 420 - left;
+        QVERIFY2(left > 45 && left < 60, qPrintable(QString::number(left)));
+        // "Peace", and a line under it.
+        QMap<int, qreal> ends; // of each line, by its height
+        for (const Pdf::Place &letters : placed("\u05e9\u05dc\u05d5\u05dd\n\u05e9\u05dc\u05d5\u05dd \u05e9\u05dc\u05d5\u05dd"))
+            ends[qRound(letters.at.top())] = qMax(ends[qRound(letters.at.top())], letters.at.right());
+        QCOMPARE(ends.size(), 2);
+        for (const qreal end : std::as_const(ends))
+            QVERIFY2(qAbs(end - right) < 1.5, qPrintable(QString::number(end)));
+        const QList<Pdf::Place> list = placed("Bring:\n\tbread");
+        QCOMPARE(list.size(), 2);
+        QVERIFY2(list[1].at.left() > left + 12 && list[1].at.left() < left + 40, qPrintable(QString::number(list[1].at.left())));
+        QString address = "https://example.org/";
+        while (address.size() < 300)
+            address += "aVeryLongName";
+        QString whole;
+        for (const Pdf::Place &part : placed(address)) {
+            QVERIFY(part.at.left() >= left - 1 && part.at.right() <= right + 1);
+            whole += part.word;
+        }
+        QCOMPARE(whole, address);
+    }
+
+    // A year of days, short ones and long, and every rule of a printed page.
+    void aLongBookIsSetLikeOne() {
+        const Speaking english;
+        QTemporaryDir dir;
+        QRandomGenerator random(1229);
+        // Each paragraph is counted, and each word in it, so a line tells where it
+        // is from: the third word of the twelfth paragraph is "12.3".
+        int paragraphs = 0;
+        QMap<int, int> lengths;
+        const auto words = [&](int most) {
+            QStringList all;
+            for (int i = random.bounded(3) + 1; i > 0; --i) {
+                const int length = random.bounded(most) + 1;
+                lengths[++paragraphs] = length;
+                QStringList paragraph;
+                for (int word = 1; word <= length; ++word)
+                    paragraph << QStringLiteral("%1.%2").arg(paragraphs).arg(word);
+                all << paragraph.join(' ');
+            }
+            return all.join("\n\n");
+        };
+        Pages days({});
+        for (QDate date(2026, 1, 1); date.year() == 2026; date = date.addDays(random.bounded(3) + 1)) {
+            JournalEntry day;
+            day.date = date;
+            if (random.bounded(2))
+                day.morningStates = QStringList{"hopeful"};
+            day.morningGratitude = words(random.bounded(4) ? 25 : 260);
+            if (random.bounded(3) == 0)
+                day.eveningThanksgiving = words(60);
+            if (random.bounded(3) == 0) {
+                day.reflectionPrompt = "Whom did you serve?";
+                day.reflectionBody = words(120);
+            }
+            days.days.prepend(day);
+        }
+        JournalBook book(days.reader());
+        book.setSpan("year");
+        const QList<JournalBook::Paragraph> text = book.paragraphs();
+        QCOMPARE(PrintedBook(book.title(), text).save(dir.path() + "/year.pdf"), QString());
+        const Pdf pdf(dir.path() + "/year.pdf");
+        QVERIFY2(pdf.pages.size() > 100, qPrintable(QString::number(pdf.pages.size())));
+
+        QSet<QString> parts, headings;
+        for (const JournalBook::Paragraph &paragraph : text) {
+            if (paragraph.kind == JournalBook::Paragraph::Month)
+                parts << paragraph.text;
+            else if (paragraph.kind != JournalBook::Paragraph::Words)
+                headings << paragraph.text;
+        }
+        QCOMPARE(parts.size(), 12);
+        static const QRegularExpression counted("(\\d+)\\.(\\d+)");
+        const auto paragraphOf = [](const QString &line) { return counted.match(line).captured(1).toInt(); };
+        QStringList read;
+        QString part;
+        int below = 0; // the lines of the paragraph that goes on, on the page before
+        int goesOn = 0;
+        for (qsizetype i = 0; i < pdf.pages.size(); ++i) {
+            QStringList lines = pdf.pages[i];
+            const QByteArray at = "page " + QByteArray::number(i + 1) + ":\n" + lines.join('\n').toUtf8();
+            // The first has the title, and the others their number at the foot, and
+            // at the head the month they are from, once.
+            if (i == 0)
+                QCOMPARE(lines.takeFirst(), QString("2026"));
+            else
+                QVERIFY2(lines.takeLast() == QString::number(i + 1), at);
+            const bool begins = parts.contains(lines.first()) && lines.first() != part;
+            QVERIFY2(parts.contains(lines.first()) && (begins || i > 0), at);
+            part = lines.takeFirst();
+            for (const QString &line : std::as_const(lines))
+                QVERIFY2(!parts.contains(line), at); // which begins a page of its own
+            // Nothing is headed on one page and stands on the next.
+            QVERIFY2(!headings.contains(lines.last()), at);
+            // A paragraph that is parted has two lines at least on either side.
+            const auto linesOf = [&](int paragraph) {
+                return std::count_if(lines.cbegin(), lines.cend(), [&](const QString &line) { return paragraph > 0 && paragraphOf(line) == paragraph; });
+            };
+            if (goesOn > 0 && paragraphOf(lines.first()) == goesOn)
+                QVERIFY2(below >= 2 && linesOf(goesOn) >= 2, at);
+            goesOn = paragraphOf(lines.last());
+            below = linesOf(goesOn);
+            for (auto word = counted.globalMatch(lines.join(' ')); word.hasNext();)
+                read << word.next().captured(0);
+        }
+        // The text keeps clear of the edges, the title and the page's number, and it
+        // fills the page, but for a heading that goes over with what it heads.
+        for (qsizetype i = 0; i < pdf.pages.size(); ++i) {
+            QRectF text;
+            qreal number = 595;
+            qreal title = 0;
+            for (const Pdf::Place &place : pdf.places[i]) {
+                if (counted.match(place.word).hasMatch())
+                    text |= place.at;
+                else if (i > 0 && place.word == QString::number(i + 1) && place.at.top() > 500)
+                    number = place.at.top();
+                else if (i == 0 && place.word == "2026")
+                    title = place.at.bottom();
+            }
+            const QByteArray at = "page " + QByteArray::number(i + 1) + ": " + QByteArray::number(text.bottom());
+            QVERIFY2(text.left() > 45 && text.right() < 375 && text.top() > qMax(50.0, title) && text.bottom() < qMin(540.0, number), at);
+            const bool lastOfMonth = i + 1 == pdf.pages.size() || pdf.places[i + 1][0].at.top() > 50;
+            QVERIFY2(lastOfMonth || text.bottom() > 420, at);
+        }
+        // Every word is there, once and in its place.
+        QStringList written;
+        for (auto length = lengths.cbegin(); length != lengths.cend(); ++length) {
+            for (int word = 1; word <= length.value(); ++word)
+                written << QStringLiteral("%1.%2").arg(length.key()).arg(word);
+        }
+        QCOMPARE(read.size(), written.size());
+        QCOMPARE(read, written);
+
+        // The weeks of a fast follow one another down the page, and it is headed by
+        // the fast's name.
+        book.setSpan("fast");
+        book.turnTo({2026, 3, 20});
+        QCOMPARE(PrintedBook(book.title(), book.paragraphs()).save(dir.path() + "/fast.pdf"), QString());
+        const Pdf fast(dir.path() + "/fast.pdf");
+        QCOMPARE(fast.pages.value(0).value(0), QString("Great Lent 2026"));
+        int weeks = 0;
+        int amidst = 0;
+        for (qsizetype i = 0; i < fast.pages.size(); ++i) {
+            for (qsizetype line = 1; line < fast.pages[i].size(); ++line) {
+                const bool week = fast.pages[i][line].startsWith("GREAT LENT \u00b7 WEEK") || fast.pages[i][line] == "HOLY WEEK";
+                weeks += week;
+                amidst += week && line > 1;
+                QVERIFY2(!week || line + 2 < fast.pages[i].size(), qPrintable(fast.pages[i].join('\n')));
+            }
+            QVERIFY2(i == 0 || fast.pages[i].first() == "GREAT LENT 2026", qPrintable(fast.pages[i].join('\n')));
+        }
+        QCOMPARE(weeks, 7);
+        QVERIFY2(amidst >= 3, qPrintable(QString::number(amidst)));
+    }
+
+    void theBookIsSavedWhereItIsWanted() {
+        const Speaking english;
+        QTemporaryDir dir;
+        Pages days({{2026, 12, 21}, {2026, 11, 3}});
+        JournalBook book(days.reader());
+        BookSaver saver(book);
+        FakePicker picker;
+        saver.setPicker(&picker);
+        const auto outcome = [&saver] { return saver.savedAs() + '|' + saver.problem(); };
+        const auto choose = [&](const QUrl &file) {
+            emit picker.chosen(file);
+            return QTest::qWaitFor([&] { return !saver.isBusy(); });
+        };
+
+        // It is asked for first, under a name that tells what it is.
+        saver.save();
+        QCOMPARE(picker.asked.size(), 1);
+        QCOMPARE(picker.asked[0].fileName(), QString("Nepsis December 2026.pdf"));
+        QVERIFY(QFileInfo(picker.asked[0].toLocalFile()).absoluteDir().exists());
+        QVERIFY(!saver.isBusy());
+        QCOMPARE(outcome(), QString("|"));
+
+        // What was on the page when it was asked is what is saved.
+        book.step(-1);
+        QSignalSpy changed(&saver, &BookSaver::changed);
+        const QString file = dir.path() + "/A book of mine.pdf";
+        emit picker.chosen(QUrl::fromLocalFile(file));
+        QVERIFY(saver.isBusy());
+        saver.save(); // one at a time
+        QCOMPARE(picker.asked.size(), 1);
+        QTRY_VERIFY(!saver.isBusy());
+        QVERIFY(changed.count() >= 2);
+        QCOMPARE(outcome(), file + '|');
+        QVERIFY(Pdf(file).words().contains("December 21"));
+        QCOMPARE(QDir(dir.path()).entryList(QDir::Files | QDir::Hidden), QStringList{"A book of mine.pdf"});
+        // The next one begins where that one went, and the outcome goes with it.
+        saver.save();
+        QCOMPARE(picker.asked.last(), QUrl::fromLocalFile(dir.path() + "/Nepsis November 2026.pdf"));
+        QCOMPARE(outcome(), QString("|"));
+        QVERIFY(choose(picker.asked.last()));
+        QCOMPARE(outcome(), dir.path() + "/Nepsis November 2026.pdf|");
+        book.step(1); // it tells of the page that lies open
+        QCOMPARE(outcome(), QString("|"));
+
+        // A file that can't be written is told, and what stood there stays.
+        saver.save();
+        QVERIFY(choose(QUrl::fromLocalFile(dir.path() + "/no such folder/book.pdf")));
+        QVERIFY2(saver.savedAs().isEmpty() && !saver.problem().isEmpty(), qPrintable(outcome()));
+        saver.forget();
+        QCOMPARE(outcome(), QString("|"));
+        const QString locked = dir.path() + "/locked";
+        QVERIFY(QDir().mkpath(locked) && write(locked + "/book.pdf", "Another book"));
+        QVERIFY(QFile::setPermissions(locked, QFile::ReadOwner | QFile::ExeOwner));
+        saver.save();
+        QVERIFY(choose(QUrl::fromLocalFile(locked + "/book.pdf")));
+        QVERIFY(QFile::setPermissions(locked, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QVERIFY(!saver.problem().isEmpty());
+        QCOMPARE(read(locked + "/book.pdf"), QByteArray("Another book"));
+        // Neither does a disk that fills up leave half a book.
+        {
+            QVERIFY(write(dir.path() + "/full.pdf", "Another book"));
+            const auto before = std::signal(SIGXFSZ, SIG_IGN);
+            rlimit limit;
+            QCOMPARE(getrlimit(RLIMIT_FSIZE, &limit), 0);
+            const rlimit small{4096, limit.rlim_max};
+            saver.save();
+            QCOMPARE(setrlimit(RLIMIT_FSIZE, &small), 0);
+            const bool done = choose(QUrl::fromLocalFile(dir.path() + "/full.pdf"));
+            setrlimit(RLIMIT_FSIZE, &limit);
+            std::signal(SIGXFSZ, before);
+            QVERIFY(done);
+            QVERIFY2(saver.savedAs().isEmpty() && saver.problem().startsWith("The book couldn't be saved: "), qPrintable(outcome()));
+            QCOMPARE(read(dir.path() + "/full.pdf"), QByteArray("Another book"));
+        }
+        saver.save();
+        QVERIFY(choose(QUrl("sftp://elsewhere/book.pdf")));
+        QCOMPARE(outcome(), QString("|Nepsis can only save to a folder on this computer."));
+        saver.save();
+        emit picker.failed("There is no dialog.");
+        QCOMPARE(outcome(), QString("|There is no dialog."));
+
+        // Under ~ it is told as the user knows it.
+        const QByteArray home = qgetenv("HOME");
+        qputenv("HOME", dir.path().toUtf8());
+        saver.save();
+        QVERIFY(choose(QUrl::fromLocalFile(file)));
+        const QString told = saver.savedAs();
+        qputenv("HOME", home);
+        QCOMPARE(told, QString("~/A book of mine.pdf"));
+        // Whoever closes the program meanwhile has the book all the same.
+        const QString last = dir.path() + "/last.pdf";
+        {
+            BookSaver leaving(book);
+            leaving.setPicker(&picker);
+            leaving.save();
+            emit picker.chosen(QUrl::fromLocalFile(last));
+        }
+        QVERIFY(QFileInfo::exists(last));
+        QCOMPARE(Pdf(last).pages.size(), 1);
+
+        // There is nothing to save of an empty book.
+        Pages none({});
+        JournalBook empty(none.reader());
+        BookSaver idle(empty);
+        idle.setPicker(&picker);
+        const qsizetype asked = picker.asked.size();
+        idle.save();
+        QCOMPARE(picker.asked.size(), asked);
+    }
+
+    void thePickerAsksTheDesktop() {
+        const Speaking english;
+        FakePortal portal;
+        QVERIFY2(portal.bus.isConnected(), qPrintable(portal.bus.lastError().message()));
+        PortalFilePicker picker(portal.name);
+        QSignalSpy chosen(&picker, &FilePicker::chosen);
+        QSignalSpy failed(&picker, &FilePicker::failed);
+        const QUrl suggested = QUrl::fromLocalFile("/home/me/Documents/Nepsis December 2026.pdf");
+
+        picker.savePdf(suggested);
+        QTRY_COMPARE(portal.asked.size(), 1);
+        QCOMPARE(portal.asked[0].at(1).toString(), QString("Save the Book"));
+        const auto options = qdbus_cast<QVariantMap>(portal.asked[0].at(2));
+        QCOMPARE(options["current_name"].toString(), QString("Nepsis December 2026.pdf"));
+        QCOMPARE(options["current_folder"].toByteArray(), QByteArray("/home/me/Documents\0", 19));
+        QCOMPARE(options["accept_label"].toString(), QString("Save"));
+        QCOMPARE(options["filters"].value<QDBusArgument>().currentSignature(), QString("a(sa(us))"));
+        const QUrl file = QUrl::fromLocalFile("/home/me/Documents/50% \u00b7 mine.pdf");
+        portal.answer(portal.requests[0], 0, {{"uris", QStringList{file.toString(QUrl::FullyEncoded)}}});
+        QTRY_COMPARE(chosen.count(), 1);
+        QCOMPARE(chosen[0][0].toUrl(), file);
+
+        // Nothing is said of a dialog that was closed.
+        picker.savePdf(suggested);
+        QTRY_COMPARE(portal.asked.size(), 2);
+        portal.answer(portal.requests[1], 1, {{"uris", QStringList{"file:///tmp/closed.pdf"}}});
+        // One that is never answered doesn't stand in the way of the next, and its
+        // answer isn't taken for that one's.
+        picker.savePdf(suggested);
+        QTRY_COMPARE(portal.asked.size(), 3);
+        QVERIFY(portal.closed.isEmpty());
+        picker.savePdf(suggested);
+        QTRY_COMPARE(portal.asked.size(), 4);
+        QCOMPARE(portal.closed, QStringList{portal.requests[2]});
+        portal.answer(portal.requests[2], 0, {{"uris", QStringList{"file:///tmp/late.pdf"}}});
+        portal.answer(portal.requests[3], 0, {{"uris", QStringList{"file:///tmp/new.pdf"}}});
+        QTRY_COMPARE(chosen.count(), 2);
+        QCOMPARE(chosen[1][0].toUrl(), QUrl("file:///tmp/new.pdf"));
+
+        // An old portal names the request itself.
+        portal.path = "another";
+        picker.savePdf(suggested);
+        QTRY_COMPARE(portal.asked.size(), 5);
+        portal.settle(); // the picker has heard where to listen
+        portal.answer(portal.requests[4], 0, {{"uris", QStringList{"file:///tmp/old.pdf"}}});
+        QTRY_COMPARE(chosen.count(), 3);
+        portal.path.clear();
+
+        QCOMPARE(failed.count(), 0);
+        portal.refuses = true;
+        picker.savePdf(suggested);
+        QTRY_COMPARE(failed.count(), 1);
+        QVERIFY2(failed[0][0].toString().contains("No dialog today"), qPrintable(failed[0][0].toString()));
+        // What was refused needn't be closed, and an answer may hold nothing.
+        portal.refuses = false;
+        picker.savePdf(suggested);
+        QTRY_COMPARE(portal.asked.size(), 7);
+        QCOMPARE(portal.closed.size(), 1);
+        portal.answer(portal.requests[6], 0, {});
+        // Neither is it waited for when there is none at all.
+        PortalFilePicker alone(portal.name + ".missing");
+        QSignalSpy missing(&alone, &FilePicker::failed);
+        alone.savePdf(suggested);
+        QTRY_COMPARE(missing.count(), 1);
+        // A dialog doesn't outlive the program that asked.
+        {
+            PortalFilePicker leaving(portal.name);
+            leaving.savePdf(suggested);
+            QTRY_COMPARE(portal.asked.size(), 8);
+        }
+        QTRY_COMPARE(portal.closed.size(), 2);
+        QCOMPARE(portal.closed[1], portal.requests[7]);
+        QCOMPARE(chosen.count(), 3);
     }
 
     // The typeface came with signs that it drew instead of certain words, after an
@@ -5586,7 +6146,7 @@ private slots:
             }
         };
         gather(app.find("sourcesList"));
-        QCOMPARE(rows.size(), known + 12);
+        QCOMPARE(rows.size(), known + 13);
         for (QQuickItem *row : std::as_const(rows)) {
             app.click(item(row, "words"));
             QVERIFY2(browser.pages.size() == 1 && browser.pages.first().scheme() == "https", qPrintable(row->objectName()));
@@ -5879,6 +6439,65 @@ private slots:
 
     // What is being read stays where it is when the page is made narrower, step by
     // step, and wider again.
+    void theBookIsSavedFromItsPage() {
+        QTemporaryDir dir;
+        QVERIFY(writeTheYear(dir.path()));
+        Browser viewer("file");
+        TestWindow app(dir.path(), QDate(2026, 12, 21));
+        app.backend.setConfessionNotes("To be told to the priest");
+        FakePicker picker;
+        app.backend.bookSaver()->setPicker(&picker);
+        QVERIFY(app.isReady());
+        const auto shows = [&](const char *name) { return app.find(name) && app.find(name)->isVisible(); };
+        const QString file = dir.path() + "/book.pdf";
+
+        // The key belongs to the book.
+        app.press(Qt::Key_E, Qt::ControlModifier);
+        QVERIFY(picker.asked.isEmpty());
+        app.press(Qt::Key_L, Qt::ControlModifier);
+        QTRY_VERIFY(shows("saveBook"));
+        app.press(Qt::Key_E, Qt::ControlModifier);
+        QCOMPARE(picker.asked.size(), 1);
+        QVERIFY(!shows("bookSavedBanner") && !shows("bookProblemBanner"));
+        emit picker.chosen(QUrl::fromLocalFile(file));
+        QCOMPARE(app.find("saveBook")->property("text").toString(), QString("Saving\u2026"));
+        QVERIFY(!app.find("saveBook")->isEnabled());
+        QTRY_VERIFY(shows("bookSavedBanner"));
+        QCOMPARE(app.find("saveBook")->property("text").toString(), QString("Save as PDF\u2026"));
+        QCOMPARE(app.find("bookSavedBanner")->property("text").toString(), "Saved as " + file);
+        app.picture("book-saved");
+        // It holds what the page does, and never what is kept for confession.
+        const QString words = Pdf(file).words();
+        QVERIFY(words.contains("Sunday, December 20") && words.contains("Bread on the table"));
+        QVERIFY(!words.contains("sharp") && !words.contains("priest"));
+        app.click(app.find("openSavedBook"));
+        QCOMPARE(viewer.pages, QList<QUrl>{QUrl::fromLocalFile(file)});
+        app.click(app.find("closeSavedBook"));
+        QVERIFY(!shows("bookSavedBanner"));
+
+        // With the examinations on the page they are in the file.
+        app.click(app.find("withExaminations"));
+        app.click(app.find("saveBook"));
+        QCOMPARE(picker.asked.size(), 2);
+        emit picker.chosen(QUrl::fromLocalFile(file));
+        QTRY_VERIFY(shows("bookSavedBanner"));
+        const QString all = Pdf(file).words();
+        QVERIFY(all.contains("I was sharp.") && !all.contains("priest"));
+        // The word of it goes with the page.
+        app.press(Qt::Key_Left, Qt::AltModifier);
+        QVERIFY(!shows("bookSavedBanner"));
+        app.press(Qt::Key_E, Qt::ControlModifier);
+        emit picker.chosen(QUrl::fromLocalFile(dir.path() + "/nowhere/book.pdf"));
+        QTRY_VERIFY(shows("bookProblemBanner"));
+        QVERIFY(app.find("bookProblemBanner")->property("text").toString().startsWith("The book couldn't be saved: "));
+        app.press(Qt::Key_L, Qt::ControlModifier);
+        QVERIFY(!shows("bookProblemBanner"));
+        app.press(Qt::Key_L, Qt::ControlModifier);
+        QTRY_VERIFY(shows("saveBook"));
+        QVERIFY(!shows("bookProblemBanner"));
+        QCOMPARE(app.warnings, QStringList());
+    }
+
     void theBookHoldsItsPlace() {
         QTemporaryDir dir;
         QVERIFY(writeTheYear(dir.path()));
@@ -5942,6 +6561,7 @@ private slots:
         app.press(Qt::Key_L, Qt::ControlModifier);
         QTRY_VERIFY(app.find("bookHeader"));
         QCOMPARE(title(), QString("Nothing is written yet."));
+        QVERIFY(!app.find("saveBook")->isVisible());
         QVERIFY(!app.find("bookText")->isVisible() && !app.find("laterPage")->isVisible() && !app.find("prevDayButton")->isVisible());
         app.press(Qt::Key_Left, Qt::AltModifier);
         app.press(Qt::Key_Space);

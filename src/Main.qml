@@ -382,6 +382,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+R"; onActivated: backend.cycleQuote() }
     Shortcut { sequence: "Ctrl+I"; onActivated: iconLightbox.opened ? iconLightbox.close() : iconLightbox.open() }
     Shortcut { sequence: "Ctrl+S"; onActivated: backend.saveNow() }
+    Shortcut { sequence: "Ctrl+E"; enabled: win.onTheBook; onActivated: backend.bookSaver.save() }
     Shortcut { sequence: "F1"; onActivated: helpOverlay.opened ? helpOverlay.close() : helpOverlay.open() }
     Shortcut { sequence: "Ctrl+?"; onActivated: helpOverlay.opened ? helpOverlay.close() : helpOverlay.open() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: win.close() }
@@ -672,6 +673,40 @@ ApplicationWindow {
                         label: qsTr("Close")
                         active: false
                         onClicked: backend.dismissNotice()
+                    }
+                }
+
+                Banner {
+                    objectName: "bookSavedBanner"
+                    visible: win.onTheBook && backend.bookSaver.savedAs.length > 0
+                    winRoot: win
+                    text: qsTr("Saved as %1").arg(backend.bookSaver.savedAs)
+                    Pill {
+                        objectName: "openSavedBook"
+                        winRoot: win
+                        label: qsTr("Open")
+                        active: true
+                        onClicked: backend.bookSaver.show()
+                    }
+                    Pill {
+                        objectName: "closeSavedBook"
+                        winRoot: win
+                        label: qsTr("Close")
+                        active: false
+                        onClicked: backend.bookSaver.forget()
+                    }
+                }
+                Banner {
+                    objectName: "bookProblemBanner"
+                    visible: win.onTheBook && backend.bookSaver.problem.length > 0
+                    winRoot: win
+                    tint: theme.colors.red || "#b04040"
+                    text: backend.bookSaver.problem
+                    Pill {
+                        winRoot: win
+                        label: qsTr("Close")
+                        active: false
+                        onClicked: backend.bookSaver.forget()
                     }
                 }
 

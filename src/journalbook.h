@@ -25,13 +25,9 @@ class JournalBook : public QObject {
     Q_PROPERTY(QString title READ title NOTIFY changed)
     Q_PROPERTY(QString earlier READ earlier NOTIFY changed)
     Q_PROPERTY(QString later READ later NOTIFY changed)
-    // The page in HTML, for a style sheet to dress. Its paragraphs are
-    //   part      a month of a year, or a week of Great Lent
-    //   date      a day, as a link with its ISO date
-    //   feast     what the Church kept on it
-    //   hearts    how the heart was, morning and evening
-    //   question  what the reflection answers
-    //   words     what was written, with an .ask for the heading it was under
+    // The page in HTML, for a style sheet to dress. Its paragraphs have the classes
+    // part (a month or a week), date, feast, hearts, question and words, as below; a
+    // date is a link with its ISO date, and what the words were under is an .ask.
     Q_PROPERTY(QString text READ text NOTIFY changed)
     // The examinations and the thoughts are left out until they are asked for, and
     // again once the book is closed.
@@ -42,6 +38,26 @@ class JournalBook : public QObject {
     Q_PROPERTY(qreal placeBelow READ placeBelow NOTIFY turned)
 
 public:
+    // The page paragraph by paragraph, for whoever sets it.
+    struct Paragraph {
+        enum Kind {
+            Month,    // of a year
+            Week,     // of Great Lent
+            Date,     // a day
+            Feast,    // what the Church kept on it
+            Hearts,   // how the heart was, morning and evening
+            Question, // what the reflection answers
+            Words     // what was written
+        };
+        Kind kind;
+        QString text;
+        QString ask = {}; // the heading the words were under
+        QDate day = {};   // of a date
+
+        // It runs from the side its words do, whatever the desktop's language is.
+        bool isRightToLeft() const { return (text.isEmpty() ? ask : text).isRightToLeft(); }
+    };
+
     // The written days from a date on, the latest first, or all of them without one.
     using Reader = std::function<QSpan<const JournalEntry>(const QDate &since)>;
     explicit JournalBook(Reader days, QObject *parent = nullptr);
@@ -51,6 +67,7 @@ public:
     QString title() const { return titleOf(here()); }
     QString earlier() const { return titleOf(here() - 1); }
     QString later() const { return titleOf(here() + 1); }
+    QList<Paragraph> paragraphs() const;
     QString text() const;
     bool withExaminations() const { return m_withExaminations; }
     void setWithExaminations(bool with);
@@ -85,8 +102,8 @@ private:
     qsizetype here() const;
     QString titleOf(qsizetype part) const;
     QString sectionOf(const QDate &date) const;
-    QString pageOf(const JournalEntry &day) const;
-    QString answer(const QString &heading, const QStringList &thoughts, const QString &words) const;
+    QList<Paragraph> pageOf(const JournalEntry &day) const;
+    QList<Paragraph> answer(const QString &heading, const QStringList &thoughts, const QString &words) const;
 
     Reader m_days;
     CalendarStyle m_calendar = CalendarStyle::RevisedJulian;

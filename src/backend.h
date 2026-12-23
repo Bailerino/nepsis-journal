@@ -1,6 +1,7 @@
 #pragma once
 
 #include "backups.h"
+#include "booksaver.h"
 #include "churchday.h"
 #include "churchyear.h"
 #include "customquotes.h"
@@ -66,6 +67,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString remembered READ remembered NOTIFY rememberedChanged)
     Q_PROPERTY(ChurchDay *churchDay READ churchDay CONSTANT)
     Q_PROPERTY(JournalBook *book READ book CONSTANT)
+    Q_PROPERTY(BookSaver *bookSaver READ bookSaver CONSTANT)
 
     // The chips a day is marked with, each { key, label }, and a thought with
     // the words and the reference it is described by.
@@ -190,6 +192,7 @@ public:
     ChurchDay *churchDay() { return &m_churchDay; }
     Intercessions *intercessions() { return &m_intercessions; }
     JournalBook *book() { return &m_book; }
+    BookSaver *bookSaver() { return &m_bookSaver; }
 
     QVariantList heartStates() const;
     QVariantList eightThoughts() const;
@@ -428,6 +431,7 @@ private:
     Intercessions m_intercessions;
     ChurchDay m_churchDay;
     JournalBook m_book;
+    BookSaver m_bookSaver{m_book};
     JournalEntry m_entry;
     QVector<JournalEntry> m_allEntries;
     JournalStamps m_stamps;

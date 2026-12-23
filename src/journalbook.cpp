@@ -12,27 +12,28 @@
 
 namespace {
 
-// A paragraph of this text runs from the side its words do, whatever the desktop's
-// language is.
-QString paragraph(const char *kind, const QString &text, const QString &html) {
-    return QStringLiteral("<p class=\"%1\" dir=\"%2\" style=\"white-space: pre-wrap\">")
-               .arg(QLatin1String(kind), text.isRightToLeft() ? QLatin1String("rtl") : QLatin1String("ltr"))
-        + html + QStringLiteral("</p>");
-}
-
-QString paragraph(const char *kind, const QString &text) {
-    return paragraph(kind, text, text.toHtmlEscaped());
-}
+using Paragraph = JournalBook::Paragraph;
 
 // What the user wrote, with every space and line as it stands. A blank line parts
-// two paragraphs, and the first of them follows the opening.
-QString wordForWord(const QString &words, const QString &opening = {}) {
+// two paragraphs, and the first of them follows the heading it was under.
+QList<Paragraph> wordForWord(const QString &words, const QString &ask = {}) {
     static const QRegularExpression blankLines(QStringLiteral("\\n\\s*\\n"));
     static const QRegularExpression blankEnds(QStringLiteral("^(?:\\s*\\n)+|\\s+$"));
-    QString html;
+    QList<Paragraph> all;
     for (const QString &part : QString(words).remove(blankEnds).split(blankLines, Qt::SkipEmptyParts))
-        html += paragraph("words", part, (html.isEmpty() ? opening : QString()) + part.toHtmlEscaped());
-    return html;
+        all << Paragraph{Paragraph::Words, part, all.isEmpty() ? ask : QString()};
+    return all;
+}
+
+QString html(const Paragraph &paragraph) {
+    static constexpr const char *classes[] = {"part", "part", "date", "feast", "hearts", "question", "words"};
+    QString text = paragraph.text.toHtmlEscaped();
+    if (paragraph.kind == Paragraph::Date)
+        text = QStringLiteral("<a href=\"%1\">%2</a>").arg(paragraph.day.toString(Qt::ISODate), text);
+    if (!paragraph.ask.isEmpty())
+        text.prepend(QStringLiteral("<span class=\"ask\">%1</span> ").arg(paragraph.ask.toHtmlEscaped()));
+    return QStringLiteral("<p class=\"%1\" dir=\"%2\" style=\"white-space: pre-wrap\">%3</p>")
+        .arg(QLatin1String(classes[paragraph.kind]), QLatin1String(paragraph.isRightToLeft() ? "rtl" : "ltr"), text);
 }
 
 // Each day is headed by a link with its date, so the text itself tells where a
@@ -121,33 +122,41 @@ QString JournalBook::sectionOf(const QDate &date) const {
 }
 
 QString JournalBook::text() const {
+    QString text;
+    for (const Paragraph &paragraph : paragraphs())
+        text += html(paragraph);
+    return text;
+}
+
+QList<Paragraph> JournalBook::paragraphs() const {
     const qsizetype part = here();
     if (part < 0)
         return {};
     struct Page {
         QString section;
-        QString text;
+        QList<Paragraph> text;
     };
     QList<Page> pages;
     const QDate last = parts()[part].last;
     const QSpan<const JournalEntry> days = m_days(parts()[part].first);
     for (auto day = days.rbegin(); day != days.rend() && day->date <= last; ++day) {
-        if (const QString text = pageOf(*day); !text.isEmpty())
+        if (const QList<Paragraph> text = pageOf(*day); !text.isEmpty())
             pages << Page{sectionOf(day->date), text};
     }
     const bool divided = std::any_of(pages.cbegin(), pages.cend(), [&](const Page &page) { return page.section != pages.first().section; });
-    QString html, section;
+    QList<Paragraph> all;
+    QString section;
     for (const Page &page : std::as_const(pages)) {
         if (divided && page.section != section) {
             section = page.section;
-            html += paragraph("part", section);
+            all << Paragraph{m_span == QStringLiteral("year") ? Paragraph::Month : Paragraph::Week, section};
         }
-        html += page.text;
+        all << page.text;
     }
-    return html;
+    return all;
 }
 
-QString JournalBook::pageOf(const JournalEntry &day) const {
+QList<Paragraph> JournalBook::pageOf(const JournalEntry &day) const {
     const auto named = [](const QStringList &states) {
         QStringList names;
         for (const QString &state : states)
@@ -160,7 +169,7 @@ QString JournalBook::pageOf(const JournalEntry &day) const {
     if (!day.eveningStates.isEmpty())
         hearts << tr("Evening: %1").arg(named(day.eveningStates));
 
-    QString words = wordForWord(day.aboveHeadings) + wordForWord(day.underMorning)
+    QList<Paragraph> words = wordForWord(day.aboveHeadings) + wordForWord(day.underMorning)
         + answer(tr("Gratitude"), {}, day.morningGratitude)
         + answer(tr("Watchfulness"), day.morningThoughts, day.morningWatchfulness)
         + answer(tr("Intention"), {}, day.morningIntention)
@@ -170,29 +179,29 @@ QString JournalBook::pageOf(const JournalEntry &day) const {
         words += answer(tr("Examination"), day.eveningThoughts, day.eveningExamination);
     words += answer(tr("Entrusting"), {}, day.eveningEntrusting) + answer(tr("Through the Fast"), {}, day.throughTheFast);
     if (day.hasReflection())
-        words += paragraph("question", Patristics::inWords(day.reflectionPrompt)) + wordForWord(day.reflectionBody);
+        words << Paragraph{Paragraph::Question, Patristics::inWords(day.reflectionPrompt)} << wordForWord(day.reflectionBody);
     if (hearts.isEmpty() && words.isEmpty())
         return {};
 
-    const QString date = Dates::withoutYear(day.date);
-    QString html = paragraph("date", date, QStringLiteral("<a href=\"%1\">%2</a>").arg(day.date.toString(Qt::ISODate), date.toHtmlEscaped()));
+    QList<Paragraph> all = {{Paragraph::Date, Dates::withoutYear(day.date), {}, day.date}};
     if (const QStringList feasts = Liturgical::dayInfo(day.date, m_calendar).feastNames(); !feasts.isEmpty())
-        html += paragraph("feast", feasts.join(QStringLiteral(" · ")));
+        all << Paragraph{Paragraph::Feast, feasts.join(QStringLiteral(" · "))};
     if (!hearts.isEmpty())
-        html += paragraph("hearts", hearts.join(QStringLiteral(" · ")));
-    return html + words;
+        all << Paragraph{Paragraph::Hearts, hearts.join(QStringLiteral(" · "))};
+    return all + words;
 }
 
-QString JournalBook::answer(const QString &heading, const QStringList &thoughts, const QString &words) const {
+QList<Paragraph> JournalBook::answer(const QString &heading, const QStringList &thoughts, const QString &words) const {
     QStringList names;
     if (m_withExaminations) {
         for (const QString &thought : thoughts)
             names << Thoughts::name(thought);
     }
-    const QString marked = names.isEmpty() ? heading : tr("%1 · %2").arg(heading, names.join(QStringLiteral(", ")));
-    const QString opening = QStringLiteral("<span class=\"ask\">") + marked.toHtmlEscaped() + QStringLiteral(".</span> ");
-    const QString html = wordForWord(words, opening);
-    return html.isEmpty() && !names.isEmpty() ? paragraph("words", marked, opening) : html;
+    const QString ask = (names.isEmpty() ? heading : tr("%1 · %2").arg(heading, names.join(QStringLiteral(", ")))) + '.';
+    QList<Paragraph> all = wordForWord(words, ask);
+    if (all.isEmpty() && !names.isEmpty())
+        all << Paragraph{Paragraph::Words, {}, ask};
+    return all;
 }
 
 void JournalBook::setSpan(const QString &span) {

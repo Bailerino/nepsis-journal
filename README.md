@@ -15,7 +15,7 @@
   - **Evening**: Evening inner-state check-in plus *Thanksgiving*, *Examination of Conscience*, and *Entrusting to God*.
   - **The eight thoughts**: Under *Watchfulness* and *Examination of Conscience*, chips name the thoughts the desert Fathers learned to tell apart, from gluttony to pride. Mark the one to guard against, or the one that came; rest the pointer on one to read what Evagrius of Pontus says of it.
   - **Reflection**: Rotating Patristic reflection prompt and open writing space (supports Markdown subheadings safely).
-- **The Book** (`Ctrl+L`): Your journal read like a book: a month, a fast, or a year on one continuous page, from its first day to its last, each day under its date and feast. `Alt+Left` and `Alt+Right` turn to the one before or after, a day's heading opens it in the journal, and the book opens again where you left it. Evening examinations and marked thoughts stay out of it until you choose *Include examinations*.
+- **The Book** (`Ctrl+L`): Your journal read like a book: a month, a fast, or a year on one continuous page, from its first day to its last, each day under its date and feast. `Alt+Left` and `Alt+Right` turn to the one before or after, a day's heading opens it in the journal, and the book opens again where you left it. Evening examinations and marked thoughts stay out of it until you choose *Include examinations*. `Ctrl+E` saves the page you are on as a typeset A5 PDF, to print or to keep: exactly what the page shows, and never your confession notes.
 - **Search** (`Ctrl+F`): Finds the days that have every word you type, whatever the capitals and accents, and shows the passage with those words marked; `Enter` or a click opens it where it stands. Quotation marks keep a phrase together, and a date, a feast, a *State of the Heart*, or a thought can be searched for too.
 - **Intercessions** (`Ctrl+P`): A quiet, persistent prayer list for *The Living*, *Those in Need*, and *The Departed*. Click a name, or go to it with `Tab` and press `Enter`, to correct it, note why you pray for them, move it, or give it its day:
   - **Name days**: Nepsis suggests the usual one for the name, or type a saint, a feast, or a date to find another. The ones that move with Pascha move, so St. George is never kept in Great Lent.
@@ -41,6 +41,7 @@
 | `Ctrl+T` | Return to today |
 | `Ctrl+G` | The Day: feast, fast, and readings |
 | `Ctrl+L` | The Book: your days on one page |
+| `Ctrl+E` | Save the book's page as a PDF |
 | `Space` / `Shift+Space`, `Up` / `Down` | Read on or back, on The Day and in the book |
 | `Ctrl+I` | Contemplate the daily icon |
 | `Space` | Next icon, while contemplating |

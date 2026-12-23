@@ -35,6 +35,7 @@ Rectangle {
         Label {
             Layout.fillWidth: true
             text: root.text
+            textFormat: Text.PlainText // a file's name is told as it is
             font.pixelSize: root.winRoot.textUi
             color: theme.foreground
             wrapMode: Text.Wrap
