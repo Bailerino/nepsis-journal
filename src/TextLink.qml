@@ -5,10 +5,20 @@ import QtQuick.Controls
 Label {
     id: root
     required property var winRoot
+    property color hoverColor: theme.accent
+    // Whether Tab stops on it, for an action that has no other key.
+    property bool byKeyboard: false
     signal clicked()
 
     font.pixelSize: winRoot.textUi
-    color: hover.hovered ? theme.accent : winRoot.textMuted
+    font.underline: activeFocus
+    color: (hover.hovered || activeFocus) && enabled ? hoverColor : winRoot.textMuted
+    opacity: enabled ? 1 : 0.5
+
+    activeFocusOnTab: byKeyboard
+    Keys.onReturnPressed: clicked()
+    Keys.onEnterPressed: clicked()
+    Keys.onSpacePressed: clicked()
 
     HoverHandler { id: hover }
     MouseArea {

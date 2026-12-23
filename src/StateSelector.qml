@@ -2,12 +2,14 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
+// How the heart is: a question answered with chips.
 ColumnLayout {
     id: root
     required property var winRoot
     required property string promptText
-    required property var selectedStates
-    signal stateToggled(string stateKey)
+    property alias choices: chips.choices
+    property alias chosen: chips.chosen
+    signal toggled(string key)
 
     spacing: winRoot.px(12)
 
@@ -20,21 +22,12 @@ ColumnLayout {
         color: theme.foreground
     }
 
-    Flow {
+    Chips {
+        id: chips
         Layout.fillWidth: true
-        spacing: root.winRoot.px(8)
-
-        Repeater {
-            model: ["peaceful", "grateful", "watchful", "hopeful", "distracted", "restless", "heavy"]
-
-            delegate: Pill {
-                required property string modelData
-                objectName: "statePill_" + modelData
-                winRoot: root.winRoot
-                label: root.winRoot.stateLabel(modelData)
-                active: root.selectedStates.indexOf(modelData) !== -1
-                onClicked: root.stateToggled(modelData)
-            }
-        }
+        winRoot: root.winRoot
+        choices: []
+        chosen: []
+        onToggled: function(key) { root.toggled(key) }
     }
 }

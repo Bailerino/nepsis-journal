@@ -9,6 +9,9 @@ Item {
     required property var winRoot
     property bool compact: false
     signal contemplateRequested()
+    signal dayRequested()
+    signal fastRequested()
+    signal namesRequested()
 
     readonly property int iconWidth: compact ? winRoot.px(34) : winRoot.px(116)
     readonly property int iconHeight: compact ? winRoot.px(44) : winRoot.px(150)
@@ -48,6 +51,8 @@ Item {
                 // A tall icon loses its foot, never the face.
                 verticalAlignment: Image.AlignTop
                 asynchronous: false
+                // Read at about the size it is shown, so it is smooth on any display.
+                sourceSize.width: root.winRoot.px(116) * 3
                 mipmap: true
                 smooth: true
             }
@@ -60,7 +65,10 @@ Item {
             onClicked: root.contemplateRequested()
         }
         ToolTip.visible: iconHover.hovered
-        ToolTip.text: qsTr("Contemplate %1 (Ctrl+I)").arg(backend.iconTitle)
+        ToolTip.text: {
+            void(translator.language)
+            return qsTr("Contemplate %1 (Ctrl+I)").arg(backend.iconTitle)
+        }
     }
 
     ColumnLayout {
@@ -71,22 +79,77 @@ Item {
         y: Math.max(0, (root.height - implicitHeight) / 2)
         spacing: root.winRoot.px(8)
 
-        Label {
-            objectName: "liturgicalSummaryLabel"
+        // What the Church keeps today and what it reads. Either opens the day.
+        ColumnLayout {
             Layout.fillWidth: true
-            visible: !root.compact && backend.liturgicalSummary.length > 0
-            text: backend.liturgicalSummary
-            font.pixelSize: root.winRoot.textUi
-            color: root.winRoot.goldLeaf
-            wrapMode: Text.Wrap
+            visible: !root.compact
+            spacing: root.winRoot.px(3)
+
+            LinkWords {
+                objectName: "liturgicalSummaryLabel"
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: {
+                    void(translator.language)
+                    return backend.liturgicalSummary
+                }
+                font.pixelSize: root.winRoot.textUi
+                restingColor: root.winRoot.goldLeaf
+                // What may be eaten today, and why.
+                hint: {
+                    void(translator.language)
+                    return backend.fastNote
+                }
+                onOpened: root.dayRequested()
+            }
+            LinkWords {
+                objectName: "appointedReadingsLabel"
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: {
+                    void(translator.language)
+                    return backend.appointedReadings
+                }
+                font.pixelSize: root.winRoot.px(12)
+                restingColor: root.winRoot.textMuted
+                hint: qsTr("Read them in full (Ctrl+G)")
+                onOpened: root.dayRequested()
+            }
+            // Which of the Fathers is read on a day of the fast.
+            LinkWords {
+                objectName: "fastReadingLabel"
+                Layout.fillWidth: true
+                visible: backend.fastReadingFrom.length > 0
+                text: qsTr("Through the fast: %1").arg(backend.fastReadingFrom)
+                font.pixelSize: root.winRoot.px(12)
+                restingColor: root.winRoot.textMuted
+                hint: qsTr("Read his words, and write beside them")
+                onOpened: root.fastRequested()
+            }
+            // Whom the user prays for today.
+            LinkWords {
+                objectName: "rememberedLabel"
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: {
+                    void(translator.language)
+                    return backend.remembered
+                }
+                font.pixelSize: root.winRoot.textUi
+                restingColor: root.winRoot.textSecondary
+                hint: qsTr("Open the names you pray for (Ctrl+P)")
+                onOpened: root.namesRequested()
+            }
         }
 
         Label {
             objectName: "quoteTextLabel"
             Layout.fillWidth: true
             text: qsTr("“%1”").arg(backend.quoteText)
+            textFormat: Text.PlainText
             font.family: root.winRoot.serifFont
-            font.pixelSize: root.compact || saying.width < root.winRoot.px(360)
+            // A long one is set smaller too, or it would push the page away.
+            font.pixelSize: root.compact || saying.width < root.winRoot.px(360) || backend.quoteText.length > 240
                 ? root.winRoot.textWriting : root.winRoot.textHeading
             font.italic: root.compact
             lineHeight: root.compact ? 1.0 : 1.12
@@ -95,44 +158,43 @@ Item {
             color: root.compact ? root.winRoot.textMuted : theme.foreground
         }
 
-        // The link drops below the attribution when there is no room beside it.
-        GridLayout {
+        ColumnLayout {
             Layout.fillWidth: true
             visible: !root.compact
-            columns: saying.width < root.winRoot.px(360) ? 1 : 2
-            columnSpacing: root.winRoot.px(16)
-            rowSpacing: root.winRoot.px(8)
+            spacing: root.winRoot.px(2)
 
-            ColumnLayout {
+            RowLayout {
                 Layout.fillWidth: true
-                spacing: 0
+                spacing: root.winRoot.px(16)
 
                 Label {
                     objectName: "quoteAuthorLabel"
                     Layout.fillWidth: true
                     text: qsTr("— %1").arg(backend.quoteAuthor)
+                    textFormat: Text.PlainText
                     font.pixelSize: root.winRoot.textUi
                     color: root.winRoot.textSecondary
                     elide: Text.ElideRight
                 }
-
-                Label {
-                    Layout.fillWidth: true
-                    text: backend.quoteSource
-                    font.family: root.winRoot.serifFont
-                    font.pixelSize: root.winRoot.px(15)
-                    font.italic: true
-                    color: root.winRoot.textMuted
-                    elide: Text.ElideRight
+                TextLink {
+                    objectName: "cycleQuoteLink"
+                    winRoot: root.winRoot
+                    text: qsTr("Another saying")
+                    onClicked: backend.cycleQuote()
                 }
             }
 
-            TextLink {
-                objectName: "cycleQuoteLink"
-                Layout.alignment: Qt.AlignBottom
-                winRoot: root.winRoot
-                text: qsTr("Another saying")
-                onClicked: backend.cycleQuote()
+            // Where it is written, with the page itself a click away.
+            PageLink {
+                objectName: "quoteSourceLabel"
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: backend.quoteSource
+                link: backend.quoteLink
+                font.family: root.winRoot.serifFont
+                font.pixelSize: root.winRoot.px(15)
+                font.italic: true
+                restingColor: root.winRoot.textMuted
             }
         }
     }

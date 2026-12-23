@@ -57,6 +57,33 @@ ColumnLayout {
                 }
             }
         }
+
+        Label {
+            Layout.topMargin: root.winRoot.px(8)
+            text: qsTr("The fasts follow")
+            font.pixelSize: root.winRoot.px(12)
+            color: root.winRoot.textSecondary
+        }
+        Flow {
+            Layout.fillWidth: true
+            spacing: root.winRoot.px(8)
+
+            Repeater {
+                model: [
+                    { key: "antiochian", label: qsTr("Antiochian Archdiocese") },
+                    { key: "greek", label: qsTr("Greek Archdiocese") }
+                ]
+                delegate: Pill {
+                    required property var modelData
+                    objectName: "fastsOf_" + modelData.key
+                    winRoot: root.winRoot
+                    label: modelData.label
+                    active: backend.archdiocese === modelData.key
+                    onClicked: backend.setArchdiocese(modelData.key)
+                }
+            }
+        }
+        Explanation { text: qsTr("The two fast differently on some days of the year. What your priest tells you comes first.") }
     }
 
     Hairline { winRoot: root.winRoot }
@@ -202,6 +229,7 @@ ColumnLayout {
                         Label {
                             Layout.fillWidth: true
                             text: qsTr("“%1”").arg(quote.modelData.text)
+                            textFormat: Text.PlainText
                             font.family: root.winRoot.serifFont
                             font.pixelSize: root.winRoot.textWriting
                             wrapMode: Text.Wrap
@@ -212,6 +240,7 @@ ColumnLayout {
                             text: quote.modelData.source && quote.modelData.source.length > 0
                                 ? qsTr("— %1 · %2").arg(quote.modelData.author).arg(quote.modelData.source)
                                 : qsTr("— %1").arg(quote.modelData.author)
+                            textFormat: Text.PlainText
                             font.pixelSize: root.winRoot.px(12)
                             color: root.winRoot.textMuted
                             elide: Text.ElideRight
@@ -360,5 +389,45 @@ ColumnLayout {
                 onClicked: reminders.applyReminders()
             }
         }
+    }
+
+    Hairline { winRoot: root.winRoot }
+
+    // 5. Counting the days, for those it helps.
+    ColumnLayout {
+        Layout.fillWidth: true
+        spacing: root.winRoot.px(12)
+
+        Eyebrow {
+            winRoot: root.winRoot
+            text: qsTr("STREAKS")
+        }
+        Switch {
+            objectName: "showStreaks"
+            Layout.fillWidth: true
+            checked: backend.showStreaks
+            text: qsTr("Show streaks")
+            font.pixelSize: root.winRoot.textUi
+            onToggled: backend.setShowStreaks(checked)
+        }
+        Explanation { text: qsTr("How many days in a row you have written. Without them, a missed day is only a missed day.") }
+    }
+
+    Hairline { winRoot: root.winRoot }
+
+    // 6. The way back from a mistake.
+    BackupsSection {
+        objectName: "backupsSection"
+        Layout.fillWidth: true
+        winRoot: root.winRoot
+    }
+
+    Hairline { winRoot: root.winRoot }
+
+    // 7. Whose words, dates and pictures these are.
+    SourcesSection {
+        objectName: "sourcesSection"
+        Layout.fillWidth: true
+        winRoot: root.winRoot
     }
 }

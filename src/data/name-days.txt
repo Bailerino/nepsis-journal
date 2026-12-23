@@ -1,0 +1,385 @@
+# The days on which the bearers of a name keep their name day, to suggest one from the name.
+#
+# The days first, by the Church's calendar, the usual one before the others. A day that moves goes by
+# its name. Then the forms the name takes, in Latin letters. A name that isn't here is looked for among
+# the saints of the calendar, in saints.json.
+#
+# Every day here is the feast of somebody of that name in the calendar, or stands in one of two lists
+# of the name days kept in Greece: github.com/alexstyl/Greek-namedays (Unlicense) and
+# github.com/pasiopou/grecal (MIT License, licenses/grecal.txt). tools/check-name-days.py checks them.
+
+01-01: Basil, Basile, Basilio, Basilios, Basilia, Vasil, Vasile, Vasileios, Vasili, Vasilij, Vasiliki, Vasilios, Vasilis, Vasily, Vaso, Vassili, Vassiliki, Vassilios, Vassilis
+01-02, 07-19: Seraphim, Serafeim, Serafim
+01-02: Sylvester, Silvester, Sylvestros
+01-05: Syncletike, Syncletica, Synkletiki
+01-06: Fani, Fania
+01-06: Jordan, Iordan, Iordanis, Yordan
+01-07, 06-24, 05-08, 11-13, 12-04, 03-30, 07-02: John, Giannis, Giovanni, Hans, Ian, Ioan, Ioann, Ioannis, Ion, Ivan, Jack, Jan, Janis, Jens, Joao, Johan, Johann, Johannes, Johnny, Jovan, Juan, Sean, Shaun, Shawn, Yanni, Yannis, Yianni, Yiannis, Youhanna, Yuhanna
+01-07: Prodromos
+01-08: Domnica, Domna, Domniki
+01-08, 04-16: Vasilissa, Vassilisa, Vasilisa, Basilissa
+01-11: Theodosius, Theodosios
+01-12: Tatiana, Tania, Tanya, Tatjana, Tatyana
+01-13: Hilary, Hillary
+01-14: Nina
+01-17: Anthony, Andonis, Antoine, Anton, Antonia, Antonio, Antonios, Antonis, Antoun, Antony, Tony
+01-18, 05-02: Athanasius, Afanasy, Athanasios, Thanasis
+01-18, 06-09, 05-11, 03-18: Cyril, Cyrille, Cyrillus, Kiril, Kirill, Kyril, Kyrillos
+01-19, 04-17: Macarius, Macarios, Makarios, Makary
+01-20: Euthymius, Efthimia, Efthimios, Efthymia, Efthymios, Euthymia, Euthymios, Evfimy
+01-21: Agnes, Agne, Agni
+01-21, 12-13: Eugene, Eugen, Eugenios, Eugenius, Evgenios, Evgeny, Yevgeny
+01-21, 08-13: Maximus, Maksim, Max, Maxim, Maxime, Maximos
+01-21: Neophytos, Neofytos
+01-22, Holy Pascha: Anastasios, Anastasius, Tasos, Tassos
+01-22: Timothy, Tim, Timofey, Timotheos, Timotheus
+01-24: Xenia, Kseniya, Ksenia, Xenya
+01-25, 11-14, 01-10: Gregory, Greg, Gregers, Gregor, Gregorios, Gregorius, Grigorios, Grigoris, Grigory
+01-26: Xenophon, Xenofon
+01-28, 05-05: Ephraim, Efraim, Efrem, Ephrem
+01-28: Grace, Charis
+01-31: Cyrus, Kyros
+01-31: Eudoxia, Evdoxia
+02-01: Brigid, Birgit, Birgitte, Bridget, Bridgette, Brigida, Brigitta, Brigitte
+02-01: Tryphon, Trifon, Tryfon
+02-03: Stamatios, Stamatia, Stamatis
+02-03, 09-01: Symeon, Semyon, Simeon
+02-04: Isidore, Isidor, Isidoros
+02-05: Agatha, Agathe, Agathi
+02-06, 06-05: Dorothea, Dorothee, Dorothy, Dorte, Dorthe, Dorthea
+02-06, 01-06: Photios, Fotios, Fotis, Photius
+02-07: Parthenios, Parthena, Parthenius
+02-10: Haralambos, Charalambos, Charalampos, Haralambia, Haralampos, Harry
+02-11: Blaise, Blaze, Vlasios, Vlasis
+02-11, 09-11, 03-11: Theodora, Feodora, Teodora
+02-13: Aquila, Akylas
+02-13: Priscilla, Prisca, Priska, Priskilla
+02-18: Leo, Leon, Lev
+02-18, 04-17: Agapetus, Agapetos, Agapitos
+02-19: Philothei, Filothei, Philothea
+02-23: Polycarp, Polykarpos
+02-25: Regina, Rigina
+02-25: Tarasius, Taras, Tarasios
+02-26, Sunday of the Samaritan Woman, 01-06, 03-20: Photini, Foteini, Fotini, Photina, Photine, Svetlana
+02-29: Cassian, Kassianos
+03-01: Eudokia, Eudocia, Evdokia
+03-12, 01-06: Theophanes, Fanis, Theofanis
+03-13: Marios, Mario, Marius
+03-14: Benedict, Benedikt, Bennett
+03-17: Alexis, Aleksei, Aleksey, Alexei, Alexey, Alexia, Alexios, Alexius
+03-17: Patrick, Padraig, Patricia, Patricio, Patrik, Patrizia
+03-18: Edward, Edvard, Eduard, Eduardo, Edouard
+03-19: Chrysanthus, Chrysanthos
+03-25: Evangelos, Bishara, Evangelia, Evangelina, Evangeline, Vangelis
+03-31, 11-26: Innocent, Innokenty
+04-07: Tikhon, Tychon
+04-10: Heracles, Hercules, Iraklis
+04-10: Miltiades, Miltiadis
+04-10: Pericles, Periklis
+04-12, 05-07, 11-26: Acacius, Akakios
+04-14, 01-03: Thomais
+04-15: Leonidas, Leonid
+04-16: Nike, Niki
+04-18, 01-18: Athanasia
+04-21: Alexandra, Aleksandra, Alessandra, Sandra
+04-22, 11-27: Nathaniel, Nathanael
+04-23: George, Georg, Georges, Georgi, Georgia, Georgiana, Georgina, Georgios, Georgy, Giorgio, Giorgos, Jeries, Jirjis, Jorge, Jorgen, Yiorgos, Yorgos, Yuri, Yuriy
+04-24, 09-05: Elizabeth, Beth, Betty, Elisabeta, Elisabeth, Elisavet, Eliza, Elizabet, Elizaveta, Elsa, Else, Isabel, Isabella, Isabelle, Lisa, Lisbeth, Liz, Liza
+04-25: Mark, Marc, Marco, Marcos, Marcus, Marko, Markos, Markus
+04-29: Jason, Iason
+04-30: Argyro, Argyroula
+04-30, 10-23, 10-09: James, Iakovos, Jacques, Jaime
+05-01: Jeremiah, Ieremias, Jeremias, Jeremy
+05-01: Tamara, Tamar
+05-02, Bright Friday: Zoe, Zoey, Zoi, Zoya
+05-03: Maura, Mavra
+05-05: Irene, Eirini, Irena, Irina, Irini, Rena
+05-06: Job, Iov
+05-08, 11-10, 01-19, 08-18: Arsenius, Arsenios, Arseny
+05-09: Christopher, Christoffer, Christophe, Christophoros, Cristobal, Kristofer, Kristoffer
+05-09: Isaiah, Esaias, Isaia, Isaias
+05-10: Simon, Simone
+05-11: Argyrios, Argyris
+05-11, 06-14: Methodius, Methodios
+05-12: Germanos, Germanus
+05-13: Glyceria, Glykeria
+05-14: Aristotle, Aristotelis
+05-15: Pachomius, Pachomios, Pahomios
+05-16: Brendan, Brandon, Brenden, Brendon
+05-17, 07-30: Andronicus, Andronikos
+05-17: Junia, Iounia
+05-17, 06-07, 03-02: Theodotus, Theodotos
+05-20: Lydia, Lidia, Lidiya
+05-21: Constantine, Constantin, Constantina, Constantinos, Costa, Costas, Dina, Dino, Konstantin, Konstantina, Konstantinos, Kosta, Kostas
+05-21: Helen, Elaine, Elena, Eleni, Ellen, Helena, Helene, Jelena, Yelena
+05-22: Basiliscus, Basiliskos, Vasiliskos
+05-29, 01-11: Theodosia
+05-30, 01-01: Emmelia, Emelia, Emilia, Emilie, Emily
+06-01: Justin, Ioustinos, Iustin, Justinos, Justus
+06-02: Erasmus, Erasmos, Rasmus
+06-02, 02-09: Nicephorus, Nikephoros, Nikiforos
+06-03: Kevin
+06-04: Martha, Marta, Marthe
+06-05, 08-13: Dorotheos, Dorofei, Dorotheus
+06-06, 02-20, 09-15: Bessarion, Vissarion
+06-08: Kalliope, Calliope, Kalliopi
+06-09: Columba, Colum
+06-11: Barnabas, Barnaby, Varnavas
+06-11, 08-25: Bartholomew, Bartholomaios, Bartolomeo, Vartholomaios
+06-12: Onuphrius, Onouphrios, Onoufrios
+06-14: Elisha, Elisaios, Elissaios
+06-15: Amos
+06-15: Augustine, Augustin, Augustinos, Augustus, Austin, Avgoustinos
+06-15: Jerome, Hieronymos, Ieronymos
+06-18: Leontius, Leontios
+06-19: Jude
+06-21: Julian, Ioulianos, Julianos, Julien
+06-22: Eusebius, Eusebios, Evsevios
+06-23: Etheldreda, Audrey
+06-25: Febronia, Fevronia
+06-26, Sunday after the Nativity, 03-01: David, Davide, Davit, Dawud
+06-27, 01-07: Joanna, Gianna, Ioanna, Ivana, Jane, Janet, Jeanne, Joan, Joanne, Johanna, Yianna
+06-27: Samson, Sampson
+06-29: Paul, Boulos, Pablo, Paolo, Paula, Paulina, Pauline, Paulos, Pavel, Pavlina, Pavlos, Poul
+06-29: Peter, Boutros, Peder, Pedro, Per, Petar, Pete, Petr, Petra, Petros, Pierre, Pietro, Piotr, Pyotr
+06-30: Apostolos, Apostolia
+07-01, 11-01: Cosmas, Cosmo, Kosmas, Kosmo
+07-01, 11-01: Damian, Damianos, Damien, Damiano
+07-07: Kyriaki, Kyriake
+07-08: Procopius, Prokopios, Prokopis
+07-08: Theophilos, Theofilos, Theophilus
+07-09: Pancratius, Pankratios, Pancras
+07-10: Amalia, Amelia, Amelie
+07-11: Olga, Helga
+07-12, 06-19: Paisios, Paisius, Paisy
+07-12: Veronica, Veronika, Veroniki
+07-13, Sunday of the Forefathers: Sarah, Sara, Sarra
+07-14: Nicodemus, Nikodemos, Nikodimos
+07-15: Julitta, Ioulitta, Juliette
+07-15: Vladimir, Valdemar, Volodymyr, Waldemar, Wladimir
+07-16, 05-18: Julia, Giulia, Ioulia, Iulia, Julie, Yulia
+07-17: Aliki, Alice, Alicia
+07-17: Marina, Greta, Grete, Maggie, Maren, Margaret, Margarete, Margarethe, Margarita, Margit, Margot, Margrethe, Marguerite, Mette
+07-18: Emilian, Aimilianos, Emil, Emiliano, Emilio
+07-19: Macrina, Makrina
+07-20: Elijah, Elia, Elias, Elie, Ilia, Ilias, Ilya
+07-22: Magdalene, Madeleine, Madeline, Magda, Magdalena, Magdalini, Malene
+07-22: Marcella, Markella
+07-24, 05-02: Boris
+07-24, 12-25: Christina, Christine, Cristina, Kirsten, Kirstin, Kristen, Kristin, Kristina, Kristine
+07-24: Gleb
+07-25: Olympias, Olimpia, Olympia
+07-26: Paraskeve, Paraskeva, Paraskevas, Paraskevi, Praskovia
+07-27: Panteleimon, Pantaleon, Pantelis
+07-29: Olaf, Olav, Ole, Oluf
+07-29: Seraphima, Serafima
+07-29, 08-08: Callinicus, Kallinikos
+07-29, 01-02: Theodota, Theodote, Theodoti
+08-04: Violet, Violeta, Violetta
+08-06: Sotirios, Sotiria, Sotiris
+08-07: Asterios, Asteris
+08-07, 03-08: Dometius, Dometios
+08-08: Triantafyllos, Triantafyllia
+08-09: Matthias, Mads, Mathias, Mattias
+08-10: Laurence, Lars, Laura, Lauren, Laurent, Laurits, Lavrentios, Lawrence, Lorenzo
+08-10, 01-30: Hippolytus, Hippolytos, Ippolytos
+08-15, 11-21: Despina, Despoina
+08-15, 11-21, 04-01, 07-22: Mary, Mari, Maria, Mariam, Marie, Marija, Marika, Mariya, Maryam
+08-15: Panagiotis, Panagiota, Panayiota, Panayiotis, Panos
+08-17: Myron
+08-20: Samuel, Sam, Samouil
+08-21, 06-19: Thaddeus, Thaddaeus, Thaddaios, Thaddeos
+08-23, 03-26: Irenaeus, Irinaios, Irinaeos, Irinej
+08-25, 04-02: Titus, Titos
+08-26: Adrian, Adriana, Adriano, Adrianos, Adrienne, Hadrian
+08-26: Natalie, Natalia, Natalya, Natasha, Nathalie
+08-27: Monica, Monika, Monique
+08-27: Phanourios, Fanouria, Fanourios
+08-30: Alexander, Aleksandar, Aleksander, Aleksandr, Alejandro, Alessandro, Alex, Alexandre, Alexandros, Iskandar, Sander, Xander
+08-31: Aidan, Aiden
+09-01: Antigone, Antigoni
+09-01: Aphrodite, Afroditi
+09-01: Aspasia
+09-01: Athena, Athina
+09-01, 02-10: Charikleia, Hariklia
+09-01: Cleopatra, Kleopatra
+09-01: Elpiniki
+09-01: Euterpe, Evterpi
+09-01: Joshua, Josh
+09-01: Kalliroi, Callirhoe
+09-01: Melpomene, Melpomeni
+09-01: Penelope, Pinelopi
+09-01: Thalia, Thaleia
+09-03: Aristea
+09-03: Phoebe, Foivi, Phoebus
+09-03: Anthimus, Anthimos
+09-03, 01-04: Theoctistus, Theoktistos
+09-04: Hermione, Ermioni
+09-04, 08-28: Moses, Moises, Moisis, Mousa, Moussa
+09-05, 02-08: Zachariah, Zacarias, Zacharia, Zacharias, Zachary, Zach, Zakharia, Zechariah
+09-07: Kassiani, Cassia, Cassiani, Kassia
+09-07: Euodus, Euodos, Evodos
+09-07: Sozon
+09-09: Joachim, Ioakeim, Ioakim, Joakim
+09-10, 02-17: Pulcheria, Poulcheria
+09-11: Evanthia, Evanthis
+09-13: Aristides, Aristeidis, Aristidis
+09-13: Cornelius, Cornelia, Kornelios
+09-14: Stavros, Salib, Stavroula
+09-15: Nicetas, Niketas, Nikita, Nikitas
+09-16, 07-11: Euphemia, Effie, Eufemia, Evfimia
+09-17: Agape, Agapi, Charity, Lyubov
+09-17: Faith, Pistis, Vera
+09-17: Hope, Elpida, Elpis, Nadezhda, Nadia
+09-17: Sophia, Sofia, Sofie, Sofiya, Sonia, Sonja, Sonya, Sophie
+09-18: Ariadne, Ariadni
+09-18, 07-10: Eumenius, Eumenios, Evmenios
+09-19, 04-14: Trophimus, Trophimos
+09-20: Eustathius, Efstathios, Eustace, Eustathios, Stathis
+09-21: Jonah, Ionas, Jonas
+09-22: Phocas, Fokas, Phokas
+09-23: Polyxene, Polyxeni
+09-23: Xanthippe, Xanthippi
+09-24: Persephone, Persefoni
+09-24: Silouan, Siluan, Silouanos
+09-24: Thecla, Takla, Tekla, Thekla
+09-25: Euphrosyne, Efrosini, Evfrosini, Frosini
+09-28: Wenceslaus, Vaclav, Wenceslas
+09-28: Chariton, Hariton
+09-29: Cyriacus, Cyriac, Kyriacos, Kyriakos
+10-01: Ananias, Hananiah
+10-01: Romanos, Roman, Romanus
+10-02: Cyprian, Kyprianos
+10-02: Justina, Ioustina, Justine
+10-03, 12-17: Dionysius, Denis, Denise, Dennis, Dionysia, Dionysios, Dionysis
+10-04: Hierotheus, Hierotheos, Ierotheos
+10-05: Charitina, Charitini, Haritini
+10-06, Thomas Sunday: Thomas, Tom, Toma, Tomas, Tommy
+10-07: Bacchus, Vakchos
+10-07, 09-25: Sergius, Sarkis, Serge, Sergei, Sergey, Sergio, Sergios
+10-08: Pelagia, Pelageya
+10-09, Sunday of the Forefathers: Abraham, Abram, Avraam, Ibrahim
+10-10: Eulampius, Eulampios, Evlampios, Eulampia, Evlampia
+10-13, 12-29, Sunday of the Forefathers: Benjamin, Ben, Veniamin
+10-16: Longinus, Longinos, Longin
+10-18, 06-11: Luke, Louka, Loukas, Luca, Lucas, Luka, Lukas
+10-18, 03-17: Marinus, Marinos
+10-20: Artemius, Artem, Artemios, Artemis, Artyom
+10-20, 08-16: Gerasimos, Gerasimus
+10-21: Christodoulos
+10-21: Hilarion, Ilarion
+10-21: Socrates, Sokratis
+10-21: Ursula
+10-25: Tabitha, Dorcas
+10-26: Demetrius, Demetra, Demetri, Demetrios, Dimitar, Dimitra, Dimitri, Dimitrios, Dimitris, Dmitri, Dmitriy, Dmitry, Mitri
+10-27: Nestor
+10-29: Abramius, Abramios
+10-30: Zenobia, Zenobios, Zinovia, Zinovios
+10-31: Epimachus, Epimachos
+11-08: Angelos, Angel, Angela, Angelica, Angeliki, Angelina, Angelo
+11-08, 03-26: Gabriel, Gabriela, Gabriele, Gabriella, Gabrielle, Gavriil, Gavril, Jibrail
+11-08: Michael, Micaela, Michaela, Michail, Michal, Michalis, Michel, Michele, Michelle, Miguel, Mihail, Mihalis, Mikael, Mikaela, Mike, Mikhail, Mikkel, Misha, Mitchell
+11-08, First Saturday of November, Bright Tuesday, 02-27: Raphael, Rafael, Rafaela, Raffaele, Raphaela
+11-08: Taxiarchis
+11-09: Nektarios, Nectarios, Nectarius, Nektaria
+11-10, 12-13: Orestes, Orestis
+11-11: Menas, Mina, Minas
+11-11: Victor, Victoria, Viktor, Viktoria, Vittorio
+11-11: Vincent, Vicente, Vikentios
+11-12: Martin, Martinos, Morten
+11-12, 05-07: Nilus, Nilos, Neilos
+11-13: Chrysostomos, Chrysostom
+11-14: Philip, Felipe, Filip, Filippos, Phil, Philippa, Philippe, Philippos, Phillip
+11-16: Iphigenia, Ifigenia
+11-16: Matthew, Mateo, Mateus, Mathew, Matt, Matteo, Matthaios, Matthieu, Matvei, Matvey
+11-17, 08-31: Gennadius, Gennadios, Gennady
+11-18: Plato, Platon
+11-19: Barlaam, Varlaam
+11-20: Proclus, Proklos
+11-21: Virginia
+11-22: Cecilia, Cecilie, Cecily, Celia, Silje
+11-22, 02-19: Philemon, Filimon
+11-23, 04-16: Amphilochius, Amphilochios, Amfilochios
+11-24, 01-23: Clement, Kliment, Klimis
+11-25: Catherine, Aikaterini, Caitlin, Catalina, Caterina, Cathy, Ekaterina, Ekaterini, Kaitlyn, Karen, Karin, Katarina, Kate, Katerina, Katharina, Katherine, Kathleen, Kathryn, Kathy, Katie, Katrina, Katrine, Katya, Trine, Yekaterina
+11-26: Stergios, Stergiani
+11-26: Stylianos, Stelios, Stella, Styliani
+11-26, 03-23: Nikon
+11-29: Philoumenos, Philumenus, Filoumenos
+11-30: Andrew, Anders, Andre, Andrea, Andreas, Andrei, Andrej, Andrey, Andria, Andy, Drew
+12-01: Areti
+12-01: Nahum, Naoum, Naum
+12-01: Philaret, Filaretos, Philaretos
+12-01, 02-26: Theocletus, Theoklitos
+12-02, 02-26: Porphyrios, Porfirios, Porphyrius, Porphyry
+12-04: Barbara, Barbro, Varvara
+12-05, 01-14: Sabbas, Saba, Sabas, Sava, Savas, Savvas
+12-06: Nicholas, Claus, Klaus, Mikolaj, Nic, Nick, Nicky, Nico, Nicola, Nicolai, Nicolaj, Nicolas, Nicole, Nicoletta, Nicolette, Niels, Nikki, Niko, Nikola, Nikolai, Nikolaj, Nikolaos, Nikolas, Nikolay, Nikoletta, Nikos, Nils
+12-07: Ambrose, Ambrosios, Amvrosios
+12-09, 07-25, 09-09: Anna, Ana, Ane, Anja, Ann, Anne, Annette, Annie, Anya, Hannah
+12-10, 02-17: Hermogenes, Ermogenis, Germogen
+12-12: Spyridon, Spiridon, Spiro, Spiros, Spyridoula, Spyro, Spyros
+12-13: Eustratius, Efstratios, Eustratios, Stratos
+12-13, 08-09: Herman, Hermann
+12-13: Lucia, Loukia, Lucie, Lucy
+12-15: Anthia, Anthea, Anthi
+12-15: Eleutherius, Eleftheria, Eleftherios, Eleutherios, Lefteris
+12-15: Susanna, Sousanna, Susan, Susannah, Suzanna, Suzanne
+12-16: Theophania, Theofania, Theophano, Tiffany
+12-17: Daniel, Dan, Daniela, Daniella, Danielle, Daniil, Danny
+12-18: Sebastian, Bastian, Sebastianos, Sevastianos
+12-19: Aglaia
+12-19: Boniface, Vonifatios
+12-20, 01-29: Ignatius, Ignacio, Ignatios
+12-21: Juliana, Iouliani, Juliane, Julianna, Ulyana
+12-21: Themistocles, Themistoklis
+12-22, 10-29, Holy Pascha: Anastasia, Stacey, Stacy, Stasia, Tasia
+12-24: Eugenia, Evgenia, Evgeniya, Yevgenia
+12-25: Balthasar, Balthazar
+12-25: Christos, Christian, Kristian, Milad, Noel, Noelle
+12-25, 01-30: Chrysoula, Chrysa, Chryssa
+12-25: Gaspar, Casper, Jasper, Jesper, Kasper
+12-25: Melchior
+12-26: Constance, Konstantia
+12-26, 12-25: Emmanuel, Emanuel, Emmanouil, Immanuel, Manolis, Manos, Manuel
+12-27, 11-11: Stephanie, Stefani, Stefania, Stefanie, Stephania
+12-27, 08-02: Stephen, Esteban, Etienne, Stefan, Stefano, Stefanos, Steffen, Stepan, Stephan, Stephanos, Steve, Steven
+12-30: Anysia, Anisia
+12-31: Melania, Melanie, Melany
+First Saturday of Lent, 02-17, 02-08: Theodore, Feodor, Fyodor, Fedor, Ted, Teddy, Teodor, Theo, Theodor, Theodoros, Thodoris, Tudor
+Lazarus Saturday, 10-17: Lazarus, Lazar, Lazaros
+Palm Sunday: Daphne, Dafni
+Palm Sunday: Vaios, Vaia
+Holy Pascha: Anestis, Anesti
+Holy Pascha: Lambros, Lambrini
+Holy Pascha: Paschalis, Pascal, Paschal, Paschalia
+Sunday of the Forefathers: Aaron
+Sunday of the Forefathers: Abel
+Sunday of the Forefathers: Adam
+Sunday of the Forefathers: Deborah, Debora, Debra
+Sunday of the Forefathers: Enoch
+Sunday of the Forefathers: Esther, Ester
+Sunday of the Forefathers: Eve, Eva
+Sunday of the Forefathers: Gideon
+Sunday of the Forefathers: Isaac, Isaak
+Sunday of the Forefathers, 07-26: Jacob, Jakob, Jakub, Yakov, Yaqoub
+Sunday of the Forefathers: Jesse
+Sunday of the Forefathers: Josiah
+Sunday of the Forefathers: Judah
+Sunday of the Forefathers: Judith
+Sunday of the Forefathers: Levi
+Sunday of the Forefathers: Miriam
+Sunday of the Forefathers: Nathan
+Sunday of the Forefathers: Nehemiah
+Sunday of the Forefathers: Noah
+Sunday of the Forefathers: Rachel, Rakel
+Sunday of the Forefathers: Rebecca, Rebekah
+Sunday of the Forefathers: Ruth
+Sunday of the Forefathers: Seth
+Sunday of the Forefathers: Solomon
+Sunday before the Nativity: Asher
+Sunday before the Nativity: Ezra
+Sunday before the Nativity: Jared
+Sunday before the Nativity: Leah, Lea
+Sunday before the Nativity: Reuben, Ruben
+Sunday after the Nativity, 07-31: Joseph, Iosif, Joe, Josef, Josephine, Jose, Josip, Yosef, Yousef, Youssef, Yusuf

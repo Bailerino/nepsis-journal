@@ -1,0 +1,1653 @@
+{
+  "authors": {
+    "agathon": {"name": "Abba Agathon"},
+    "ammon": {"name": "Abba Ammon"},
+    "amonis": {"name": "Abba Amonis"},
+    "anthony": {"name": "St. Anthony the Great", "days": ["01-17"]},
+    "apollo": {"name": "Abba Apollo"},
+    "arsenius": {"name": "St. Arsenius the Great", "days": ["05-08"]},
+    "athanasius": {"name": "St. Athanasius the Great", "days": ["01-18", "05-02"]},
+    "basil": {"name": "St. Basil the Great", "days": ["01-01", "01-30"]},
+    "benjamin": {"name": "Abba Benjamin"},
+    "cassian": {"name": "St. John Cassian", "days": ["02-28", "02-29"]},
+    "chrysostom": {"name": "St. John Chrysostom", "days": ["01-27", "01-30", "11-13"]},
+    "copres": {"name": "Abba Copres"},
+    "cyril": {"name": "St. Cyril of Jerusalem", "days": ["03-18"]},
+    "damascene": {"name": "St. John of Damascus", "days": ["12-04"]},
+    "elder": {"name": "An elder of the desert"},
+    "elijah": {"name": "Abba Elijah"},
+    "ephrem": {"name": "St. Ephrem the Syrian", "days": ["01-28"]},
+    "fathers": {"name": "The Desert Fathers"},
+    "gregory": {"name": "St. Gregory the Theologian", "days": ["01-25", "01-30"]},
+    "gregory-of-the-desert": {"name": "Abba Gregory"},
+    "hyparchus": {"name": "Abba Hyparchus"},
+    "ignatius": {"name": "St. Ignatius of Antioch", "days": ["12-20"]},
+    "isaac": {"name": "St. Isaac the Syrian"},
+    "isidore": {"name": "Abba Isidore"},
+    "john": {"name": "Abba John"},
+    "joseph": {"name": "Abba Joseph"},
+    "kronstadt": {"name": "St. John of Kronstadt", "days": ["12-20"]},
+    "leo": {"name": "St. Leo the Great", "days": ["02-18"]},
+    "macarius": {"name": "St. Macarius the Great", "days": ["01-19"]},
+    "monk": {"name": "A monk of the desert"},
+    "moses": {"name": "Abba Moses", "days": ["08-28"]},
+    "muthues": {"name": "Abba Muthues"},
+    "poemen": {"name": "Abba Poemen", "days": ["08-27"]},
+    "sarah": {"name": "Amma Sarah"},
+    "serapion": {"name": "Abba Serapion"},
+    "sisoes": {"name": "Abba Sisoes", "days": ["07-06"]},
+    "sylvanus": {"name": "Abba Sylvanus"},
+    "theodore": {"name": "Abba Theodore"},
+    "timath": {"name": "Abba Timath"}
+  },
+  "sayings": [
+    {
+      "id": 100,
+      "author": "poemen",
+      "text": "We need nothing except a watchful and strenuous heart.",
+      "book": "paradise",
+      "place": "p. 69",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/69/mode/1up",
+      "icon": "palamas"
+    },
+    {
+      "id": 101,
+      "author": "poemen",
+      "text": "The rule of the monk is this — to bear at all times his own blame.",
+      "book": "paradise",
+      "place": "p. 13",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/13/mode/1up",
+      "icon": "climacus"
+    },
+    {
+      "id": 102,
+      "author": "poemen",
+      "text": "If thou holdest thyself in thine own sight to be of no account, thou mayest dwell where thou pleasest, and find rest.",
+      "book": "paradise",
+      "place": "p. 13",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/13/mode/1up",
+      "icon": "vladimirskaya"
+    },
+    {
+      "id": 103,
+      "author": "poemen",
+      "text": "A man will be always tripped up by that thing which he will not cut off from himself.",
+      "book": "paradise",
+      "place": "p. 13",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/13/mode/1up",
+      "icon": "ladder"
+    },
+    {
+      "id": 104,
+      "author": "moses",
+      "text": "Get thee gone, and sit in thy cell, and thy cell shall teach thee everything.",
+      "book": "paradise",
+      "place": "p. 16",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/16/mode/1up",
+      "icon": "climacus"
+    },
+    {
+      "id": 105,
+      "author": "poemen",
+      "text": "As smoke driveth away bees, and men take the sweetness of their labour, even so also doth ease of the body drive away the fear of God from the heart, and it carrieth away all the good [effect] of its labour.",
+      "book": "paradise",
+      "place": "p. 22",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/22/mode/1up",
+      "icon": "climacus",
+      "days": ["lent", "any"]
+    },
+    {
+      "id": 106,
+      "author": "elder",
+      "text": "Whensoever a man readeth the Divine Books, the devils are afraid.",
+      "book": "paradise",
+      "place": "p. 24",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/24/mode/1up",
+      "icon": "pantocrator"
+    },
+    {
+      "id": 107,
+      "author": "timath",
+      "text": "When I come upon thee bear with me; and when thou comest upon me I will bear with thee.",
+      "book": "paradise",
+      "place": "p. 45",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/45/mode/1up",
+      "icon": "trinity"
+    },
+    {
+      "id": 108,
+      "author": "sisoes",
+      "text": "Whensoever passion cometh cut it off immediately.",
+      "book": "paradise",
+      "place": "p. 60",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/60/mode/1up",
+      "icon": "climacus"
+    },
+    {
+      "id": 109,
+      "author": "sarah",
+      "text": "Whensoever I put my foot on the ladder to go up, before I ascend it I set my death before mine eyes.",
+      "book": "paradise",
+      "place": "p. 61",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/61/mode/1up",
+      "icon": "ladder",
+      "days": ["pascha-21", "03-30", "any"]
+    },
+    {
+      "id": 110,
+      "author": "poemen",
+      "text": "Teach thy heart to keep that which thy tongue teacheth.",
+      "book": "paradise",
+      "place": "p. 66",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/66/mode/1up",
+      "icon": "climacus"
+    },
+    {
+      "id": 111,
+      "author": "joseph",
+      "text": "If thou wishest, let the whole of thee be like unto fire.",
+      "book": "paradise",
+      "place": "p. 68",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/68/mode/1up",
+      "icon": "palamas",
+      "days": ["pascha-35", "11-14", "any"]
+    },
+    {
+      "id": 112,
+      "author": "copres",
+      "text": "Blessed is the man who beareth temptation with thanksgiving.",
+      "book": "paradise",
+      "place": "p. 69",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/69/mode/1up",
+      "icon": "pantocrator"
+    },
+    {
+      "id": 113,
+      "author": "elder",
+      "text": "Eat not before thou art hungry; lie not down to sleep before thou art sleepy; and speak not before thou art asked a question.",
+      "book": "paradise",
+      "place": "p. 69",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/69/mode/1up",
+      "icon": "climacus"
+    },
+    {
+      "id": 114,
+      "author": "agathon",
+      "text": "I have never lain down to sleep and kept anger in my heart, or even a thought of enmity against any man; and I have never allowed any man to lie down to sleep keeping any anger against me.",
+      "book": "paradise",
+      "place": "p. 79",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/79/mode/1up",
+      "icon": "trinity"
+    },
+    {
+      "id": 115,
+      "author": "hyparchus",
+      "text": "Do not abuse thy neighbour, and drive not away a man who turneth towards thee, so that thou mayest be able to say to our Lord, ‘Forgive us our sins, even as we also forgive those who trespass against us.’",
+      "book": "paradise",
+      "place": "p. 79",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/79/mode/1up",
+      "icon": "trinity",
+      "days": ["pascha-49", "any"]
+    },
+    {
+      "id": 116,
+      "author": "poemen",
+      "text": "Think lightly of no man; think no evil in thy heart; condemn no man and curse no man; then shall God give thee rest, and thy habitation shall be without trouble.",
+      "book": "paradise",
+      "place": "p. 83",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/83/mode/1up",
+      "icon": "trinity"
+    },
+    {
+      "id": 117,
+      "author": "anthony",
+      "text": "It is not seemly for us to remember the time which hath passed, but let a man be each day as one who beginneth his toil…",
+      "book": "paradise",
+      "place": "p. 85",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/85/mode/1up",
+      "icon": "ladder"
+    },
+    {
+      "id": 118,
+      "author": "elder",
+      "text": "Fasting hath its reward, and he who eateth for the sake of love fulfilleth two commandments, for he setteth aside his own desire and he fulfilleth the commandment, and refresheth the brethren.",
+      "book": "paradise",
+      "place": "p. 90",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/90/mode/1up",
+      "icon": "trinity",
+      "days": ["lent", "any"]
+    },
+    {
+      "id": 119,
+      "author": "apollo",
+      "text": "I go to-day with the King Christ to work on my own behalf, for this is the reward of this labour.",
+      "book": "paradise",
+      "place": "p. 95",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/95/mode/1up",
+      "icon": "pantocrator"
+    },
+    {
+      "id": 120,
+      "author": "isidore",
+      "text": "My brethren, it is written, Forgive thy brother that thou also mayest be accounted worthy of forgiveness.",
+      "book": "paradise",
+      "place": "p. 99",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/99/mode/1up",
+      "icon": "trinity",
+      "days": ["pascha-49", "any"]
+    },
+    {
+      "id": 121,
+      "author": "monk",
+      "text": "My rule is to refresh thee, and to send thee away in peace.",
+      "book": "paradise",
+      "place": "p. 102",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/102/mode/1up",
+      "icon": "trinity"
+    },
+    {
+      "id": 122,
+      "author": "john",
+      "text": "We relinquish a light burden when we condemn ourselves, but we take upon ourselves a heavy burden when we [attempt to] make ourselves righteous.",
+      "book": "paradise",
+      "place": "p. 108",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/108/mode/1up",
+      "icon": "climacus"
+    },
+    {
+      "id": 123,
+      "author": "elder",
+      "text": "Blessed is he who seeth his sins continually.",
+      "book": "paradise",
+      "place": "p. 112",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/112/mode/1up",
+      "icon": "climacus",
+      "days": ["lent", "any"]
+    },
+    {
+      "id": 124,
+      "author": "theodore",
+      "text": "There is no spiritual excellence greater than that of a man who despiseth not his companion.",
+      "book": "paradise",
+      "place": "p. 113",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/113/mode/1up",
+      "icon": "trinity"
+    },
+    {
+      "id": 125,
+      "author": "elder",
+      "text": "I would rather have defeat with humility than conquest with boasting.",
+      "book": "paradise",
+      "place": "p. 117",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/117/mode/1up",
+      "icon": "pantocrator"
+    },
+    {
+      "id": 126,
+      "author": "elder",
+      "text": "When a man saith unto his companion, ‘Forgive me,’ and at the same time humbleth himself, the devils are consumed.",
+      "book": "paradise",
+      "place": "p. 118",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/118/mode/1up",
+      "icon": "trinity",
+      "days": ["pascha-49", "lent", "any"]
+    },
+    {
+      "id": 127,
+      "author": "moses",
+      "text": "[The sands are] my sins which are running down behind me and I cannot see them, and I, even I, have come this day to judge shortcomings which are not mine.",
+      "book": "paradise",
+      "place": "p. 122",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/122/mode/1up",
+      "icon": "climacus",
+      "days": ["lent", "any"]
+    },
+    {
+      "id": 128,
+      "author": "arsenius",
+      "text": "That I have spoken I have many times repented; that I held my peace I have never repented.",
+      "book": "paradise",
+      "place": "p. 124",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/124/mode/1up",
+      "icon": "palamas"
+    },
+    {
+      "id": 129,
+      "author": "anthony",
+      "text": "…better is he who falleth and riseth up than he who standeth and then falleth.",
+      "book": "paradise",
+      "place": "p. 140",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/140/mode/1up",
+      "icon": "ladder",
+      "days": ["lent", "any"]
+    },
+    {
+      "id": 130,
+      "author": "fathers",
+      "text": "They used to say that the thoughts of a certain old man used to say unto him, ‘Let to-day go by, and repent to-morrow’; but he would say, ‘Nay, not so, for I will repent to-day, and to-morrow shall be as God willeth.’",
+      "book": "paradise",
+      "place": "p. 140",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/140/mode/1up",
+      "icon": "ladder",
+      "days": ["lent", "any"]
+    },
+    {
+      "id": 131,
+      "author": "poemen",
+      "text": "Water is by nature soft, and stone is hard, nevertheless if thou suspendest a vessel full of water above a stone, and wilt pour it out upon it drop by drop, it will wear away the stone. In the same way the Word of God is soft, and our heart is hard, but if it heareth continually the Word of God, the heart will be opened, and will turn to the fear of God.",
+      "book": "paradise",
+      "place": "p. 145",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/145/mode/1up",
+      "icon": "pantocrator"
+    },
+    {
+      "id": 132,
+      "author": "gregory-of-the-desert",
+      "text": "God demandeth three things from the man who hath been baptized, true faith from the soul, and truth from the tongue, and chastity from the body.",
+      "book": "paradise",
+      "place": "p. 162",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/162/mode/1up",
+      "icon": "pantocrator",
+      "days": ["01-06..01-13", "any"]
+    },
+    {
+      "id": 133,
+      "author": "anthony",
+      "text": "A man’s life or death cometh from his neighbour; if we benefit our brother we benefit ourselves, and if we offend him we sin against God.",
+      "book": "paradise",
+      "place": "p. 162",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/162/mode/1up",
+      "icon": "trinity"
+    },
+    {
+      "id": 134,
+      "author": "elder",
+      "text": "Acquire silence, and take no care for any earthly thing, and examine closely thy meditations, and when thou sleepest and when thou risest up, be with God, and fear not the attack of the wicked.",
+      "book": "paradise",
+      "place": "p. 172",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/172/mode/1up",
+      "icon": "palamas"
+    },
+    {
+      "id": 135,
+      "author": "sarah",
+      "text": "…I pray to God especially that my heart may be pure with Him and with every man.",
+      "book": "paradise",
+      "place": "p. 173",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/173/mode/1up",
+      "icon": "vladimirskaya"
+    },
+    {
+      "id": 136,
+      "author": "elder",
+      "text": "Spread abroad the Name of Jesus in humility, and with a meek heart; shew thy feebleness before Him, and He will become strength unto thee.",
+      "book": "paradise",
+      "place": "p. 174",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/174/mode/1up",
+      "icon": "pantocrator"
+    },
+    {
+      "id": 137,
+      "author": "elder",
+      "text": "If when thou art sitting down, or standing up, or when thou art doing anything else, God be set before thine eyes continually, no [act] of the Enemy can terrify thee; if this thought abide with a man, the power of God will abide with him also.",
+      "book": "paradise",
+      "place": "p. 174",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/174/mode/1up",
+      "icon": "pantocrator"
+    },
+    {
+      "id": 138,
+      "author": "elder",
+      "text": "Satan is a twister of cords, and as long as thou givest him threads he will plait them.",
+      "book": "paradise",
+      "place": "p. 176",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/176/mode/1up",
+      "icon": "climacus"
+    },
+    {
+      "id": 139,
+      "author": "macarius",
+      "text": "Do no harm to any man, and condemn no man; observe these [words], and thou shalt be redeemed.",
+      "book": "paradise",
+      "place": "p. 177",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/177/mode/1up",
+      "icon": "trinity"
+    },
+    {
+      "id": 140,
+      "author": "moses",
+      "text": "If works do not correspond to prayer he who prayeth laboureth in vain.",
+      "book": "paradise",
+      "place": "p. 180",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/180/mode/1up",
+      "icon": "climacus"
+    },
+    {
+      "id": 141,
+      "author": "muthues",
+      "text": "I would rather have the man with a little work, which abideth and is constant, than him who at the beginning laboureth severely, and soon ceaseth altogether.",
+      "book": "paradise",
+      "place": "p. 184",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/184/mode/1up",
+      "icon": "ladder"
+    },
+    {
+      "id": 142,
+      "author": "elijah",
+      "text": "What is sin able to do where repentance is found? And what will love profit where there is pride?",
+      "book": "paradise",
+      "place": "p. 189",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/189/mode/1up",
+      "icon": "vladimirskaya",
+      "days": ["lent", "any"]
+    },
+    {
+      "id": 143,
+      "author": "elder",
+      "text": "Do nothing without prayer, and afterwards thou wilt never be sorry.",
+      "book": "paradise",
+      "place": "p. 196",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/196/mode/1up",
+      "icon": "pantocrator"
+    },
+    {
+      "id": 144,
+      "author": "anthony",
+      "text": "Put no confidence in thine own righteousness, and regret not nor cogitate upon a matter which is past, and be persistent in restraining thy tongue and thy belly.",
+      "book": "paradise",
+      "place": "p. 196",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/196/mode/1up",
+      "icon": "climacus",
+      "days": ["lent", "any"]
+    },
+    {
+      "id": 145,
+      "author": "arsenius",
+      "text": "If we seek God He will be revealed unto us, and if we lay hold upon Him, He will remain with us.",
+      "book": "paradise",
+      "place": "p. 197",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/197/mode/1up",
+      "icon": "pantocrator"
+    },
+    {
+      "id": 146,
+      "author": "sylvanus",
+      "text": "Abba Moses asked Abba Sylvanus, saying, ‘Is it possible for a man to make a beginning each day?’ And he said unto him, ‘If he be a man who is a worker it is possible for him to make a beginning every day.’",
+      "book": "paradise",
+      "place": "p. 204",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/204/mode/1up",
+      "icon": "ladder"
+    },
+    {
+      "id": 147,
+      "author": "poemen",
+      "text": "Every time a man falleth into any shortcoming or folly, if he saith, ‘I have sinned,’ immediately God will receive him.",
+      "book": "paradise",
+      "place": "p. 206",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/206/mode/1up",
+      "icon": "vladimirskaya",
+      "days": ["lent", "any"]
+    },
+    {
+      "id": 148,
+      "author": "ammon",
+      "text": "I have spent fourteen years in Scete in making supplication unto God by day and by night that He would grant me to overcome anger.",
+      "book": "paradise",
+      "place": "p. 210",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/210/mode/1up",
+      "icon": "climacus"
+    },
+    {
+      "id": 149,
+      "author": "elder",
+      "text": "Unto every thought that riseth up in thee say, ‘Art thou of us, or of our enemies?’ And the thought will always make confession unto thee.",
+      "book": "paradise",
+      "place": "p. 220",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/220/mode/1up",
+      "icon": "palamas"
+    },
+    {
+      "id": 150,
+      "author": "benjamin",
+      "text": "Do these things and ye shall be able to live. Rejoice at all times, and pray without ceasing, and give thanks for everything.",
+      "book": "paradise",
+      "place": "p. 221",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/221/mode/1up",
+      "icon": "vladimirskaya"
+    },
+    {
+      "id": 151,
+      "author": "benjamin",
+      "text": "Travel in the path of the kingdom, and count the miles, and thy spirit shall not be sad in thee.",
+      "book": "paradise",
+      "place": "p. 221",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/221/mode/1up",
+      "icon": "ladder"
+    },
+    {
+      "id": 152,
+      "author": "elder",
+      "text": "We and our neighbour are two faces. Now if we provide the mirror of prayer we shall see the beam in our own eye, and we shall also see in the mirror the face of our brother polished and pure.",
+      "book": "paradise",
+      "place": "p. 225",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/225/mode/1up",
+      "icon": "trinity"
+    },
+    {
+      "id": 153,
+      "author": "amonis",
+      "text": "Bear with every man in such a way that God may also bear with thee.",
+      "book": "paradise",
+      "place": "p. 227",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/227/mode/1up",
+      "icon": "trinity"
+    },
+    {
+      "id": 154,
+      "author": "serapion",
+      "text": "When thou prayest say, ‘Lord, teach me to do Thy will.’",
+      "book": "paradise",
+      "place": "p. 231",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/231/mode/1up",
+      "icon": "pantocrator"
+    },
+    {
+      "id": 155,
+      "author": "anthony",
+      "text": "I do not fear God, on the contrary I love Him.",
+      "book": "paradise",
+      "place": "p. 234",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/234/mode/1up",
+      "icon": "pantocrator"
+    },
+    {
+      "id": 156,
+      "author": "fathers",
+      "text": "O man, for thy sake was Christ born, and the Son of God came that He might make thee to live; He became a babe, He became a child, and He became a man, being [at the same time] God in His Nature, and the Son of God.",
+      "book": "paradise",
+      "place": "p. 243",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/243/mode/1up",
+      "icon": "vladimirskaya",
+      "days": ["12-25..12-31"]
+    },
+    {
+      "id": 157,
+      "author": "fathers",
+      "text": "Like a servant He girded a napkin about His loins, and washed the feet of His disciples, and He commanded them to wash the feet of their brethren.",
+      "book": "paradise",
+      "place": "p. 135",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/135/mode/1up",
+      "icon": "pantocrator",
+      "days": ["pascha-3"]
+    },
+    {
+      "id": 158,
+      "author": "elder",
+      "text": "God giveth a man the opportunity to repent as long as he wisheth to do, and in proportion as he wisheth, for it is written, ‘Speak first thy sins, and thou shalt be justified.’",
+      "book": "paradise",
+      "place": "p. 248",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/248/mode/1up",
+      "icon": "vladimirskaya",
+      "days": ["lent", "any"]
+    },
+    {
+      "id": 159,
+      "author": "elder",
+      "text": "Silence is filled with all life, but in the speech which is abundant death is hidden.",
+      "book": "paradise",
+      "place": "p. 248",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/248/mode/1up",
+      "icon": "climacus"
+    },
+    {
+      "id": 160,
+      "author": "elder",
+      "text": "Humility never becometh angry, and never provoketh a man to wrath.",
+      "book": "paradise",
+      "place": "p. 248",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/248/mode/1up",
+      "icon": "vladimirskaya"
+    },
+    {
+      "id": 161,
+      "author": "elder",
+      "text": "If thy brother offend thee, and thou forgive him before he can repent and entreat thee [that is humility].",
+      "book": "paradise",
+      "place": "p. 248",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/248/mode/1up",
+      "icon": "trinity",
+      "days": ["pascha-49", "any"]
+    },
+    {
+      "id": 162,
+      "author": "elder",
+      "text": "Keep thy conscience with thy brother, and thou shalt find rest.",
+      "book": "paradise",
+      "place": "p. 248",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/248/mode/1up",
+      "icon": "trinity"
+    },
+    {
+      "id": 163,
+      "author": "agathon",
+      "text": "If the inner man be watchful he will be able to guard the outer man also; but if he be not, let us guard the tongue by every means in our power.",
+      "book": "paradise",
+      "place": "p. 251",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/251/mode/1up",
+      "icon": "palamas"
+    },
+    {
+      "id": 164,
+      "author": "elder",
+      "text": "Whether thou art eating, or drinking, or even travelling on the road, or if thou art doing some piece of work, thou shalt not let prayer be remote from thy heart.",
+      "book": "paradise",
+      "place": "p. 274",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/274/mode/1up",
+      "icon": "palamas"
+    },
+    {
+      "id": 165,
+      "author": "ignatius",
+      "text": "It is better for a man to be silent and be [a Christian], than to talk and not to be one. It is good to teach, if he who speaks also acts.",
+      "book": "ignatius",
+      "place": "ch. 15",
+      "link": "https://www.ccel.org/ccel/schaff/anf01.v.ii.xv.html",
+      "icon": "pantocrator"
+    },
+    {
+      "id": 166,
+      "author": "ignatius",
+      "text": "Let us therefore do all things as those who have Him dwelling in us, that we may be His temples…",
+      "book": "ignatius",
+      "place": "ch. 15",
+      "link": "https://www.ccel.org/ccel/schaff/anf01.v.ii.xv.html",
+      "icon": "trinity"
+    },
+    {
+      "id": 167,
+      "author": "athanasius",
+      "text": "Let us each one note and write down our actions and the impulses of our soul as though we were going to relate them to each other.",
+      "book": "antony",
+      "place": "ch. 55",
+      "link": "https://www.ccel.org/ccel/schaff/npnf204.xvi.ii.xx.html",
+      "icon": "palamas"
+    },
+    {
+      "id": 168,
+      "author": "athanasius",
+      "text": "…as we rise day by day we should think that we shall not abide till evening; and again, when about to lie down to sleep, we should think that we shall not rise up.",
+      "book": "antony",
+      "place": "ch. 19",
+      "link": "https://www.ccel.org/ccel/schaff/npnf204.xvi.ii.xi.html",
+      "icon": "ladder"
+    },
+    {
+      "id": 169,
+      "author": "athanasius",
+      "text": "For He was made man that we might be made God; and He manifested Himself by a body that we might receive the idea of the unseen Father; and He endured the insolence of men that we might inherit immortality.",
+      "book": "incarnation",
+      "place": "ch. 54",
+      "link": "https://www.ccel.org/ccel/schaff/npnf204.vii.ii.liv.html",
+      "icon": "vladimirskaya",
+      "days": ["03-25", "12-25..12-31"]
+    },
+    {
+      "id": 170,
+      "author": "basil",
+      "text": "What state can be more blessed than to imitate on earth the choruses of angels? to begin the day with prayer, and honour our Maker with hymns and songs?",
+      "book": "basil-letters",
+      "place": "II, 2",
+      "link": "https://www.ccel.org/ccel/schaff/npnf208.ix.iii.html",
+      "icon": "basil"
+    },
+    {
+      "id": 171,
+      "author": "basil",
+      "text": "Quiet, then, as I have said, is the first step in our sanctification…",
+      "book": "basil-letters",
+      "place": "II, 2",
+      "link": "https://www.ccel.org/ccel/schaff/npnf208.ix.iii.html",
+      "icon": "basil"
+    },
+    {
+      "id": 172,
+      "author": "basil",
+      "text": "…that prayer is good which imprints a clear idea of God in the soul; and the having God established in self by means of memory is God’s indwelling.",
+      "book": "basil-letters",
+      "place": "II, 4",
+      "link": "https://www.ccel.org/ccel/schaff/npnf208.ix.iii.html",
+      "icon": "basil"
+    },
+    {
+      "id": 173,
+      "author": "basil",
+      "text": "…the silence of night gives leisure to their soul; no noxious sounds or sights obtrude upon their hearts; the mind is alone with itself and God, correcting itself by the recollection of its sins, giving itself precepts to help it to shun evil, and imploring aid from God for the perfecting of what it longs for.",
+      "book": "basil-letters",
+      "place": "II, 6",
+      "link": "https://www.ccel.org/ccel/schaff/npnf208.ix.iii.html",
+      "icon": "basil"
+    },
+    {
+      "id": 174,
+      "author": "basil",
+      "text": "I want creation to penetrate you with so much admiration that everywhere, wherever you may be, the least plant may bring to you the clear remembrance of the Creator.",
+      "book": "basil-hexaemeron",
+      "place": "V, 2",
+      "link": "https://www.ccel.org/ccel/schaff/npnf208.viii.vi.html",
+      "icon": "basil"
+    },
+    {
+      "id": 175,
+      "author": "basil",
+      "text": "The strength of prayer lies rather in the purpose of our soul and in deeds of virtue reaching every part and moment of our life.",
+      "book": "basil-homily",
+      "place": "p. lxix",
+      "link": "https://www.ccel.org/ccel/schaff/npnf208.vi.ii.v.html",
+      "icon": "basil"
+    },
+    {
+      "id": 176,
+      "author": "basil",
+      "text": "As thou takest thy seat at table, pray. As thou liftest the loaf, offer thanks to the Giver.",
+      "book": "basil-homily",
+      "place": "p. lxix",
+      "link": "https://www.ccel.org/ccel/schaff/npnf208.vi.ii.v.html",
+      "icon": "basil"
+    },
+    {
+      "id": 177,
+      "author": "basil",
+      "text": "Is the day done? Give thanks to Him Who has given us the sun for our daily work, and has provided for us a fire to light up the night, and to serve the rest of the needs of life.",
+      "book": "basil-homily",
+      "place": "p. lxix",
+      "link": "https://www.ccel.org/ccel/schaff/npnf208.vi.ii.v.html",
+      "icon": "basil"
+    },
+    {
+      "id": 178,
+      "author": "basil",
+      "text": "Through the Holy Spirit comes our restoration to paradise, our ascension into the kingdom of heaven, our return to the adoption of sons, our liberty to call God our Father…",
+      "book": "basil-spirit",
+      "place": "ch. 15",
+      "link": "https://www.ccel.org/ccel/schaff/npnf208.vii.xvi.html",
+      "icon": "trinity",
+      "days": ["pascha+49..pascha+55"]
+    },
+    {
+      "id": 179,
+      "author": "gregory",
+      "text": "It is the Day of the Resurrection, and my Beginning has good auspices. Let us then keep the Festival with splendour, and let us embrace one another. Let us say Brethren, even to those who hate us; much more to those who have done or suffered aught out of love for us. Let us forgive all offences for the Resurrection’s sake…",
+      "book": "gregory",
+      "place": "I, 1",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.iii.iii.html",
+      "icon": "pantocrator",
+      "days": ["pascha"]
+    },
+    {
+      "id": 180,
+      "author": "gregory",
+      "text": "Yesterday I was crucified with Him; today I am glorified with Him; yesterday I died with Him; to-day I am quickened with Him; yesterday I was buried with Him; to-day I rise with Him.",
+      "book": "gregory",
+      "place": "I, 4",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.iii.iii.html",
+      "icon": "pantocrator",
+      "days": ["pascha..pascha+6"]
+    },
+    {
+      "id": 181,
+      "author": "gregory",
+      "text": "Let us become like Christ, since Christ became like us. Let us become God’s for His sake, since He for ours became Man.",
+      "book": "gregory",
+      "place": "I, 5",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.iii.iii.html",
+      "icon": "vladimirskaya",
+      "days": ["12-25..12-31", "any"]
+    },
+    {
+      "id": 182,
+      "author": "gregory",
+      "text": "…we ought to think of God even more often than we draw our breath…",
+      "book": "gregory",
+      "place": "XXVII, 5",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.iii.xiii.html",
+      "icon": "palamas"
+    },
+    {
+      "id": 183,
+      "author": "gregory",
+      "text": "Christ is born, glorify ye Him. Christ from heaven, go ye out to meet Him. Christ on earth; be ye exalted.",
+      "book": "gregory",
+      "place": "XXXVIII, 1",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.iii.xxi.html",
+      "icon": "vladimirskaya",
+      "days": ["12-25"]
+    },
+    {
+      "id": 184,
+      "author": "gregory",
+      "text": "This is our present Festival; it is this which we are celebrating to-day, the Coming of God to Man, that we might go forth, or rather (for this is the more proper expression) that we might go back to God…",
+      "book": "gregory",
+      "place": "XXXVIII, 4",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.iii.xxi.html",
+      "icon": "vladimirskaya",
+      "days": ["12-25..12-31"]
+    },
+    {
+      "id": 185,
+      "author": "gregory",
+      "text": "Christ is illumined, let us shine forth with Him. Christ is baptized, let us descend with Him that we may also ascend with Him.",
+      "book": "gregory",
+      "place": "XXXIX, 14",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.iii.xxii.html",
+      "icon": "pantocrator",
+      "days": ["01-06"]
+    },
+    {
+      "id": 186,
+      "author": "gregory",
+      "text": "We are keeping the feast of Pentecost and of the Coming of the Spirit, and the appointed time of the Promise, and the fulfilment of our hope. And how great, how august, is the Mystery.",
+      "book": "gregory",
+      "place": "XLI, 5",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.iii.xxiv.html",
+      "icon": "trinity",
+      "days": ["pascha+49"]
+    },
+    {
+      "id": 187,
+      "author": "gregory",
+      "text": "Christ is risen from the dead, rise ye with Him. Christ is returned again to Himself, return ye. Christ is freed from the tomb, be ye freed from the bond of sin.",
+      "book": "gregory",
+      "place": "XLV, 1",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.iii.xxvii.html",
+      "icon": "pantocrator",
+      "days": ["pascha..pascha+6"]
+    },
+    {
+      "id": 188,
+      "author": "gregory",
+      "text": "If you are a Simon of Cyrene, take up the Cross and follow.",
+      "book": "gregory",
+      "place": "XLV, 24",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.iii.xxvii.html",
+      "icon": "pantocrator",
+      "days": ["pascha-28", "pascha-2"]
+    },
+    {
+      "id": 189,
+      "author": "gregory",
+      "text": "We needed an Incarnate God, a God put to death, that we might live. We were put to death together with Him, that we might be cleansed; we rose again with Him because we were put to death with Him; we were glorified with Him, because we rose again with Him.",
+      "book": "gregory",
+      "place": "XLV, 28",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.iii.xxvii.html",
+      "icon": "pantocrator",
+      "days": ["pascha-2"]
+    },
+    {
+      "id": 190,
+      "author": "gregory",
+      "text": "…if you be a Joseph of Arimathæa, beg the Body from him that crucified Him, make thine own that which cleanses the world. If you be a Nicodemus, the worshipper of God by night, bury Him with spices.",
+      "book": "gregory",
+      "place": "XLV, 24",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.iii.xxvii.html",
+      "icon": "pantocrator",
+      "days": ["pascha-1"]
+    },
+    {
+      "id": 191,
+      "author": "gregory",
+      "text": "If you be a Mary, or another Mary, or a Salome, or a Joanna, weep in the early morning. Be first to see the stone taken away, and perhaps you will see the Angels and Jesus Himself.",
+      "book": "gregory",
+      "place": "XLV, 24",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.iii.xxvii.html",
+      "icon": "pantocrator",
+      "days": ["pascha+14"]
+    },
+    {
+      "id": 192,
+      "author": "gregory",
+      "text": "And if, like a Thomas, you were left out when the disciples were assembled to whom Christ shews Himself, when you do see Him be not faithless; and if you do not believe, then believe those who tell you; and if you cannot believe them either, then have confidence in the print of the nails.",
+      "book": "gregory",
+      "place": "XLV, 24",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.iii.xxvii.html",
+      "icon": "pantocrator",
+      "days": ["pascha+7"]
+    },
+    {
+      "id": 193,
+      "author": "cyril",
+      "text": "Great is the Baptism that lies before you: a ransom to captives; a remission of offences; a death of sin; a new-birth of the soul; a garment of light…",
+      "book": "cyril",
+      "place": "Procatechesis, 16",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.ii.iv.html",
+      "icon": "pantocrator",
+      "days": ["01-06..01-13"]
+    },
+    {
+      "id": 194,
+      "author": "cyril",
+      "text": "Sin then is, as we have said, a fearful evil, but not incurable; fearful for him who clings to it, but easy of cure for him who by repentance puts it from him.",
+      "book": "cyril",
+      "place": "II, 1",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.ii.vi.html",
+      "icon": "pantocrator",
+      "days": ["lent", "any"]
+    },
+    {
+      "id": 195,
+      "author": "cyril",
+      "text": "Thine accumulated offences surpass not the multitude of God’s mercies: thy wounds surpass not the great Physician’s skill. Only give thyself up in faith: tell the Physician thine ailment…",
+      "book": "cyril",
+      "place": "II, 6",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.ii.vi.html",
+      "icon": "vladimirskaya",
+      "days": ["lent", "any"]
+    },
+    {
+      "id": 196,
+      "author": "cyril",
+      "text": "Let us, therefore, not be ashamed of the Cross of Christ… Make then this sign at eating and drinking, at sitting, at lying down, at rising up, at speaking, at walking: in a word, at every act.",
+      "book": "cyril",
+      "place": "IV, 14",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.ii.viii.html",
+      "icon": "pantocrator",
+      "days": ["09-14", "pascha-28", "any"]
+    },
+    {
+      "id": 197,
+      "author": "cyril",
+      "text": "Every deed of Christ is a cause of glorying to the Catholic Church, but her greatest of all glorying is in the Cross…",
+      "book": "cyril",
+      "place": "XIII, 1",
+      "link": "https://www.ccel.org/ccel/schaff/npnf207.ii.xvii.html",
+      "icon": "pantocrator",
+      "days": ["09-14", "pascha-28"]
+    },
+    {
+      "id": 198,
+      "author": "chrysostom",
+      "text": "For let not the mouth only fast, but also the eye, and the ear, and the feet, and the hands, and all the members of our bodies.",
+      "book": "statues",
+      "place": "III, 11",
+      "link": "https://www.ccel.org/ccel/schaff/npnf109.xix.v.html",
+      "icon": "chrysostom",
+      "days": ["lent", "fast"]
+    },
+    {
+      "id": 199,
+      "author": "chrysostom",
+      "text": "The fasting of the ear consists in refusing to receive evil speakings and calumnies.",
+      "book": "statues",
+      "place": "III, 11",
+      "link": "https://www.ccel.org/ccel/schaff/npnf109.xix.v.html",
+      "icon": "chrysostom",
+      "days": ["lent", "fast"]
+    },
+    {
+      "id": 200,
+      "author": "chrysostom",
+      "text": "For he who scans with bitterness the conduct of others, can never obtain pardon for the sins committed by himself.",
+      "book": "statues",
+      "place": "III, 16",
+      "link": "https://www.ccel.org/ccel/schaff/npnf109.xix.v.html",
+      "icon": "chrysostom",
+      "days": ["lent", "any"]
+    },
+    {
+      "id": 201,
+      "author": "chrysostom",
+      "text": "Let us then rend our hearts, that if any evil plant, any treacherous thought be present in us, we may tear it up by the roots, and provide a pure soil for the seeds of godliness.",
+      "book": "statues",
+      "place": "IV, 2",
+      "link": "https://www.ccel.org/ccel/schaff/npnf109.xix.vi.html",
+      "icon": "chrysostom",
+      "days": ["lent", "any"]
+    },
+    {
+      "id": 202,
+      "author": "chrysostom",
+      "text": "Let us then leave to Him the time for the removal of our evils; let us only pray; let us live in piety: for this is our work, to turn to virtue; but to set us free from these evils is God’s work!",
+      "book": "statues",
+      "place": "IV, 6",
+      "link": "https://www.ccel.org/ccel/schaff/npnf109.xix.vi.html",
+      "icon": "chrysostom"
+    },
+    {
+      "id": 203,
+      "author": "chrysostom",
+      "text": "Let us therefore no more grieve for the loss of wealth, but let us grieve only when we commit sin.",
+      "book": "statues",
+      "place": "V, 13",
+      "link": "https://www.ccel.org/ccel/schaff/npnf109.xix.vii.html",
+      "icon": "chrysostom"
+    },
+    {
+      "id": 204,
+      "author": "chrysostom",
+      "text": "Seest thou not that for this reason, especially, the bee is more honoured than the other animals; not because she labours, but because she labours for others?",
+      "book": "statues",
+      "place": "XII, 5",
+      "link": "https://www.ccel.org/ccel/schaff/npnf109.xix.xiv.html",
+      "icon": "chrysostom"
+    },
+    {
+      "id": 205,
+      "author": "chrysostom",
+      "text": "…going through the fast does not consist in merely going through the time, but in going through it with amendment of manners.",
+      "book": "statues",
+      "place": "XVI, 13",
+      "link": "https://www.ccel.org/ccel/schaff/npnf109.xix.xviii.html",
+      "icon": "chrysostom",
+      "days": ["lent", "fast"]
+    },
+    {
+      "id": 206,
+      "author": "chrysostom",
+      "text": "If another says, ‘I have fasted the whole of Lent,’ do thou say, ‘I had an enemy, but I was reconciled; I had a custom of evil-speaking, but I put a stop to it; I had a custom of swearing, but I have broken through this evil practice.’",
+      "book": "statues",
+      "place": "XVI, 13",
+      "link": "https://www.ccel.org/ccel/schaff/npnf109.xix.xviii.html",
+      "icon": "chrysostom",
+      "days": ["lent"]
+    },
+    {
+      "id": 207,
+      "author": "chrysostom",
+      "text": "Let every one, therefore, consider with himself what defect he hath corrected, what good work he hath attained to; what sin he hath cast off, what stain he hath purged away; in what respect he has become better.",
+      "book": "statues",
+      "place": "XX, 1",
+      "link": "https://www.ccel.org/ccel/schaff/npnf109.xix.xxii.html",
+      "icon": "chrysostom",
+      "days": ["lent", "any"]
+    },
+    {
+      "id": 208,
+      "author": "chrysostom",
+      "text": "How canst thou ask thy Lord to be mild and merciful to thee, when thou hast been so hard and unforgiving to thy fellow-servant?",
+      "book": "statues",
+      "place": "XX, 2",
+      "link": "https://www.ccel.org/ccel/schaff/npnf109.xix.xxii.html",
+      "icon": "chrysostom",
+      "days": ["pascha-49", "lent", "any"]
+    },
+    {
+      "id": 209,
+      "author": "chrysostom",
+      "text": "For there is only one thing, Olympias, which is really terrible, only one real trial, and that is sin…",
+      "book": "olympias",
+      "place": "I, 1",
+      "link": "https://www.ccel.org/ccel/schaff/npnf109.xvii.iii.html",
+      "icon": "chrysostom"
+    },
+    {
+      "id": 210,
+      "author": "chrysostom",
+      "text": "Glory be to God for all things, Amen.",
+      "book": "life-of-chrysostom",
+      "place": "ch. 10",
+      "link": "https://www.ccel.org/ccel/schaff/npnf109.iii.x.html",
+      "icon": "chrysostom"
+    },
+    {
+      "id": 211,
+      "author": "chrysostom",
+      "text": "…God hath no need at all of golden vessels, but of golden souls.",
+      "book": "matthew",
+      "place": "L, 4",
+      "link": "https://www.ccel.org/ccel/schaff/npnf110.iii.L.html",
+      "icon": "chrysostom"
+    },
+    {
+      "id": 212,
+      "author": "chrysostom",
+      "text": "For what is the profit, when His table indeed is full of golden cups, but He perishes with hunger? First fill Him, being an hungered, and then abundantly deck out His table also.",
+      "book": "matthew",
+      "place": "L, 4",
+      "link": "https://www.ccel.org/ccel/schaff/npnf110.iii.L.html",
+      "icon": "chrysostom",
+      "days": ["pascha-56"]
+    },
+    {
+      "id": 213,
+      "author": "chrysostom",
+      "text": "Again, if a perfume shed no sweet odor on those who approach it, could we call it a perfume?",
+      "book": "acts",
+      "place": "XX",
+      "link": "https://www.ccel.org/ccel/schaff/npnf111.vi.xx.html",
+      "icon": "chrysostom"
+    },
+    {
+      "id": 214,
+      "author": "chrysostom",
+      "text": "Therefore I admire the city, not for the much gold, not for the columns, not for the other display there, but for these pillars of the Church.",
+      "book": "romans",
+      "place": "XXXII",
+      "link": "https://www.ccel.org/ccel/schaff/npnf111.vii.xxxiv.html",
+      "icon": "pantocrator",
+      "days": ["06-29"]
+    },
+    {
+      "id": 215,
+      "author": "chrysostom",
+      "text": "Let us raise up our thoughts on high. … Thus I would have you always, and if not always, at least very often; and if not very often, at least now and then, at least in the morning, at least in the evening prayers.",
+      "book": "hebrews",
+      "place": "XXII, 7",
+      "link": "https://www.ccel.org/ccel/schaff/npnf114.v.xxvi.html",
+      "icon": "chrysostom"
+    },
+    {
+      "id": 216,
+      "author": "chrysostom",
+      "text": "Prayer is a mighty weapon if it be made with suitable mind.",
+      "book": "hebrews",
+      "place": "XXVII, 9",
+      "link": "https://www.ccel.org/ccel/schaff/npnf114.v.xxxi.html",
+      "icon": "chrysostom"
+    },
+    {
+      "id": 217,
+      "author": "cassian",
+      "text": "The end of our profession indeed, as I said, is the kingdom of God or the kingdom of heaven: but the immediate aim or goal, is purity of heart, without which no one can gain that end…",
+      "book": "conferences",
+      "place": "I, 4",
+      "link": "https://www.ccel.org/ccel/schaff/npnf211.iv.iv.ii.iv.html",
+      "icon": "climacus"
+    },
+    {
+      "id": 218,
+      "author": "cassian",
+      "text": "For the gain from fasting will not balance the loss from anger, nor is the profit from reading so great as the harm which results from despising a brother.",
+      "book": "conferences",
+      "place": "I, 7",
+      "link": "https://www.ccel.org/ccel/schaff/npnf211.iv.iv.ii.vii.html",
+      "icon": "trinity",
+      "days": ["lent", "any"]
+    },
+    {
+      "id": 219,
+      "author": "cassian",
+      "text": "And this movement of the heart is not unsuitably illustrated by the comparison of a mill wheel, which the headlong rush of water whirls round, with revolving impetus, and which can never stop its work so long as it is driven round by the action of the water: but it is in the power of the man who directs it, to decide whether he will have wheat or barley or darnel ground by it.",
+      "book": "conferences",
+      "place": "I, 18",
+      "link": "https://www.ccel.org/ccel/schaff/npnf211.iv.iv.ii.xviii.html",
+      "icon": "climacus"
+    },
+    {
+      "id": 220,
+      "author": "cassian",
+      "text": "‘O God, make speed to save me: O Lord, make haste to help me’… When you wake let it be the first thing to come into your mind, let it anticipate all your waking thoughts, let it when you rise from your bed send you down on your knees, and thence send you forth to all your work and business, and let it follow you about all day long.",
+      "book": "conferences",
+      "place": "X, 10",
+      "link": "https://www.ccel.org/ccel/schaff/npnf211.iv.iv.xi.x.html",
+      "icon": "palamas"
+    },
+    {
+      "id": 221,
+      "author": "cassian",
+      "text": "…the pains of disturbances are not always caused in us by other people’s faults, but rather by our own…",
+      "book": "institutes",
+      "place": "IX, 5",
+      "link": "https://www.ccel.org/ccel/schaff/npnf211.iv.iii.ix.v.html",
+      "icon": "climacus"
+    },
+    {
+      "id": 222,
+      "author": "leo",
+      "text": "Our Saviour, dearly-beloved, was born today: let us be glad. For there is no proper place for sadness, when we keep the birthday of the Life, which destroys the fear of mortality and brings to us the joy of promised eternity.",
+      "book": "leo",
+      "place": "XXI, 1",
+      "link": "https://www.ccel.org/ccel/schaff/npnf212.ii.v.x.html",
+      "icon": "vladimirskaya",
+      "days": ["12-25"]
+    },
+    {
+      "id": 223,
+      "author": "leo",
+      "text": "Christian, acknowledge thy dignity, and becoming a partner in the Divine nature, refuse to return to the old baseness by degenerate conduct.",
+      "book": "leo",
+      "place": "XXI, 3",
+      "link": "https://www.ccel.org/ccel/schaff/npnf212.ii.v.x.html",
+      "icon": "pantocrator"
+    },
+    {
+      "id": 224,
+      "author": "leo",
+      "text": "The Lord displays His glory, therefore, before chosen witnesses, and invests that bodily shape which He shared with others with such splendour, that His face was like the sun’s brightness and His garments equalled the whiteness of snow.",
+      "book": "leo",
+      "place": "LI, 2",
+      "link": "https://www.ccel.org/ccel/schaff/npnf212.ii.v.xxvi.html",
+      "icon": "pantocrator",
+      "days": ["08-06..08-13"]
+    },
+    {
+      "id": 225,
+      "author": "leo",
+      "text": "Since then Christ’s Ascension is our uplifting, and the hope of the Body is raised, whither the glory of the Head has gone before, let us exult, dearly-beloved, with worthy joy…",
+      "book": "leo",
+      "place": "LXXIII, 4",
+      "link": "https://www.ccel.org/ccel/schaff/npnf212.ii.v.xxxvii.html",
+      "icon": "pantocrator",
+      "days": ["pascha+39..pascha+47"]
+    },
+    {
+      "id": 226,
+      "author": "ephrem",
+      "text": "In this night of reconcilement let no man be wroth or gloomy! in this night that stills all, none that threatens or disturbs! This night belongs to the sweet One; bitter or harsh be in it none!",
+      "book": "ephrem",
+      "place": "Hymn I",
+      "link": "https://www.ccel.org/ccel/schaff/npnf213.iii.v.ii.html",
+      "icon": "vladimirskaya",
+      "days": ["12-24"]
+    },
+    {
+      "id": 227,
+      "author": "ephrem",
+      "text": "In this day of pardoning let us not exact trespasses! In this day of gladnesses let us not spread sadnesses! In this day so sweet, let us not be harsh! In this day of peaceful rest, let us not be wrathful in it!",
+      "book": "ephrem",
+      "place": "Hymn I",
+      "link": "https://www.ccel.org/ccel/schaff/npnf213.iii.v.ii.html",
+      "icon": "vladimirskaya",
+      "days": ["12-25..12-31"]
+    },
+    {
+      "id": 228,
+      "author": "ephrem",
+      "text": "By power from Him did Simeon carry Him; he that presented Him, was by Him presented [to God].",
+      "book": "ephrem",
+      "place": "Hymn III",
+      "link": "https://www.ccel.org/ccel/schaff/npnf213.iii.v.iv.html",
+      "icon": "vladimirskaya",
+      "days": ["02-02"]
+    },
+    {
+      "id": 229,
+      "author": "damascene",
+      "text": "Prayer is an uprising of the mind to God or a petitioning of God for what is fitting.",
+      "book": "damascene",
+      "place": "III, 24",
+      "link": "https://www.ccel.org/ccel/schaff/npnf209.iii.iv.iii.xxiv.html",
+      "icon": "palamas"
+    },
+    {
+      "id": 230,
+      "author": "damascene",
+      "text": "For what greater thing is there, than that God should become Man?",
+      "book": "damascene",
+      "place": "III, 1",
+      "link": "https://www.ccel.org/ccel/schaff/npnf209.iii.iv.iii.i.html",
+      "icon": "vladimirskaya",
+      "days": ["03-25"]
+    },
+    {
+      "id": 231,
+      "author": "damascene",
+      "text": "Accordingly it was grace (for this is the interpretation of Anna) that bore the lady: (for she became truly the Lady of all created things in becoming the Mother of the Creator).",
+      "book": "damascene",
+      "place": "IV, 14",
+      "link": "https://www.ccel.org/ccel/schaff/npnf209.iii.iv.iv.xiv.html",
+      "icon": "vladimirskaya",
+      "days": ["09-08"]
+    },
+    {
+      "id": 232,
+      "author": "damascene",
+      "text": "Then planted in the House of God and increased by the Spirit, like a fruitful olive tree, she became the home of every virtue…",
+      "book": "damascene",
+      "place": "IV, 14",
+      "link": "https://www.ccel.org/ccel/schaff/npnf209.iii.iv.iv.xiv.html",
+      "icon": "vladimirskaya",
+      "days": ["11-21"]
+    },
+    {
+      "id": 233,
+      "author": "damascene",
+      "text": "On what grounds, then, do we shew reverence to each other unless because we are made after God’s image?",
+      "book": "damascene",
+      "place": "IV, 16",
+      "link": "https://www.ccel.org/ccel/schaff/npnf209.iii.iv.iv.xvi.html",
+      "icon": "trinity"
+    },
+    {
+      "id": 234,
+      "author": "damascene",
+      "text": "I do not worship matter, I worship the God of matter, who became matter for my sake, and deigned to inhabit matter, who worked out my salvation through matter.",
+      "book": "images",
+      "place": "p. 15",
+      "link": "https://archive.org/details/stjohndamasceneo00alliuoft/page/n30/mode/1up",
+      "icon": "pantocrator",
+      "days": ["pascha-42"]
+    },
+    {
+      "id": 235,
+      "author": "damascene",
+      "text": "What a book is to the literate, that an image is to the illiterate. The image speaks to the sight as words to the ear; it brings us understanding.",
+      "book": "images",
+      "place": "p. 19",
+      "link": "https://archive.org/details/stjohndamasceneo00alliuoft/page/n34/mode/1up",
+      "icon": "pantocrator",
+      "days": ["pascha-42", "any"]
+    },
+    {
+      "id": 236,
+      "author": "damascene",
+      "text": "Blessed are they who see with spiritual eyes. This night shines as the day. What countless angels acclaim the death of the life-giving Mother!",
+      "book": "images",
+      "place": "p. 153",
+      "link": "https://archive.org/details/stjohndamasceneo00alliuoft/page/n168/mode/1up",
+      "icon": "vladimirskaya",
+      "days": ["08-15"]
+    },
+    {
+      "id": 237,
+      "author": "chrysostom",
+      "text": "Let no one bewail his poverty, for the universal kingdom hath been revealed. Let no one weep for his iniquities, for pardon hath shone forth from the grave. Let no one fear death, for the Saviour’s death hath set us free.",
+      "book": "service-book",
+      "place": "p. 235",
+      "link": "https://archive.org/details/cu31924029363128/page/235/mode/1up",
+      "icon": "pantocrator",
+      "days": ["pascha", "pascha..pascha+6"]
+    },
+    {
+      "id": 238,
+      "author": "chrysostom",
+      "text": "O Death, where is thy sting? O Hell, where is thy victory? Christ is risen, and thou art overthrown. Christ is risen, and the demons are fallen. Christ is risen, and the Angels rejoice. Christ is risen, and life reigneth.",
+      "book": "service-book",
+      "place": "p. 236",
+      "link": "https://archive.org/details/cu31924029363128/page/236/mode/1up",
+      "icon": "pantocrator",
+      "days": ["pascha", "pascha..pascha+6"]
+    },
+    {
+      "id": 239,
+      "author": "isaac",
+      "text": "Be on peaceful terms with thy soul; then heaven and earth will be on peaceful terms with thee.",
+      "book": "isaac",
+      "place": "p. 8",
+      "link": "https://archive.org/details/isaac_of_nineveh_mystical_treatises/page/8/mode/1up",
+      "icon": "trinity"
+    },
+    {
+      "id": 240,
+      "author": "isaac",
+      "text": "The ladder unto the Kingdom is hidden within thee and within thy soul. Dive into thyself [freed] from sin; there thou wilt find steps along which thou canst ascend.",
+      "book": "isaac",
+      "place": "p. 8",
+      "link": "https://archive.org/details/isaac_of_nineveh_mystical_treatises/page/8/mode/1up",
+      "icon": "ladder",
+      "days": ["pascha-21", "03-30", "any"]
+    },
+    {
+      "id": 241,
+      "author": "isaac",
+      "text": "Support with thy word the weak and the distressed in spirit whenever thou canst; then the hand that bears the universe will support thee.",
+      "book": "isaac",
+      "place": "p. 9",
+      "link": "https://archive.org/details/isaac_of_nineveh_mystical_treatises/page/9/mode/1up",
+      "icon": "vladimirskaya"
+    },
+    {
+      "id": 242,
+      "author": "isaac",
+      "text": "Merciful is he, who shows his compassion towards his neighbour not only in gifts, but who after hearing or seeing anything that causes suffering to any one, cannot withhold his heart from burning…",
+      "book": "isaac",
+      "place": "p. 30",
+      "link": "https://archive.org/details/isaac_of_nineveh_mystical_treatises/page/30/mode/1up",
+      "icon": "vladimirskaya"
+    },
+    {
+      "id": 243,
+      "author": "isaac",
+      "text": "Love the poor; through them thou wilt find mercy.",
+      "book": "isaac",
+      "place": "p. 54",
+      "link": "https://archive.org/details/isaac_of_nineveh_mystical_treatises/page/54/mode/1up",
+      "icon": "vladimirskaya"
+    },
+    {
+      "id": 244,
+      "author": "isaac",
+      "text": "Be on thy guard against dejectedness. Thou servest not under a tyrant; thy service is under a kind Lord, who has given thee all, without taking from thee anything…",
+      "book": "isaac",
+      "place": "p. 122",
+      "link": "https://archive.org/details/isaac_of_nineveh_mystical_treatises/page/122/mode/1up",
+      "icon": "pantocrator"
+    },
+    {
+      "id": 245,
+      "author": "isaac",
+      "text": "When thou prayest, remember the husbandman who sows in hope.",
+      "book": "isaac",
+      "place": "p. 123",
+      "link": "https://archive.org/details/isaac_of_nineveh_mystical_treatises/page/123/mode/1up",
+      "icon": "palamas"
+    },
+    {
+      "id": 246,
+      "author": "isaac",
+      "text": "Great is the power of a little discipline, if it is combined with constancy. The soft drop on account of its constancy makes a hole even in hard rocks.",
+      "book": "isaac",
+      "place": "p. 222",
+      "link": "https://archive.org/details/isaac_of_nineveh_mystical_treatises/page/222/mode/1up",
+      "icon": "ladder"
+    },
+    {
+      "id": 247,
+      "author": "isaac",
+      "text": "As a handful of sand thrown into the ocean, so are the sins of all flesh as compared with God’s mind.",
+      "book": "isaac",
+      "place": "p. 231",
+      "link": "https://archive.org/details/isaac_of_nineveh_mystical_treatises/page/231/mode/1up",
+      "icon": "pantocrator",
+      "days": ["lent", "any"]
+    },
+    {
+      "id": 248,
+      "author": "isaac",
+      "text": "Be the persecuted, not the persecutor. Be the crucified, not the crucifyer. Be treated unjustly rather than treat unjustly. Be the oppressed, not the oppressor. Be peaceful, not a zealot.",
+      "book": "isaac",
+      "place": "p. 234",
+      "link": "https://archive.org/details/isaac_of_nineveh_mystical_treatises/page/234/mode/1up",
+      "icon": "pantocrator"
+    },
+    {
+      "id": 249,
+      "author": "isaac",
+      "text": "If thou lovest truth, thou must love silence. This will make thee illuminated in God like the sun and it will deliver thee from the idle thoughts of ignorance; silence will even unite thee with God.",
+      "book": "isaac",
+      "place": "p. 299",
+      "link": "https://archive.org/details/isaac_of_nineveh_mystical_treatises/page/299/mode/1up",
+      "icon": "palamas"
+    },
+    {
+      "id": 250,
+      "author": "isaac",
+      "text": "When thy kneeling gives thee delight, do not hasten to reach its end.",
+      "book": "isaac",
+      "place": "p. 299",
+      "link": "https://archive.org/details/isaac_of_nineveh_mystical_treatises/page/299/mode/1up",
+      "icon": "palamas"
+    },
+    {
+      "id": 251,
+      "author": "isaac",
+      "text": "Love silence above all things. It brings thee near the fruit which the tongue is too weak to interpret.",
+      "book": "isaac",
+      "place": "p. 302",
+      "link": "https://archive.org/details/isaac_of_nineveh_mystical_treatises/page/302/mode/1up",
+      "icon": "climacus"
+    },
+    {
+      "id": 252,
+      "author": "isaac",
+      "text": "Silence is a symbol of the future world. Speech is an organ of this world.",
+      "book": "isaac",
+      "place": "p. 315",
+      "link": "https://archive.org/details/isaac_of_nineveh_mystical_treatises/page/315/mode/1up",
+      "icon": "pantocrator"
+    },
+    {
+      "id": 253,
+      "author": "macarius",
+      "text": "For the soul that is privileged to be in communion with the Spirit of His light, and is irradiated by the beauty of the unspeakable glory of Him who has prepared her to be a seat and a dwelling for Himself, becomes all light, all face, all eye…",
+      "book": "macarius",
+      "place": "I, 2",
+      "link": "https://archive.org/details/fiftyspiritualho00pseuuoft/page/2/mode/1up",
+      "icon": "palamas",
+      "days": ["pascha-35", "11-14", "any"]
+    },
+    {
+      "id": 254,
+      "author": "macarius",
+      "text": "Let him who is at work say of him who is at prayer, ‘The treasure that my brother gets is common, and therefore mine.’",
+      "book": "macarius",
+      "place": "III, 2",
+      "link": "https://archive.org/details/fiftyspiritualho00pseuuoft/page/16/mode/1up",
+      "icon": "trinity"
+    },
+    {
+      "id": 255,
+      "author": "macarius",
+      "text": "Like a bee secretly forming her comb in the hive, grace secretly forms in hearts the love of herself, and changes them from bitterness to sweetness, from roughness to smoothness.",
+      "book": "macarius",
+      "place": "XVI, 7",
+      "link": "https://archive.org/details/fiftyspiritualho00pseuuoft/page/137/mode/1up",
+      "icon": "vladimirskaya"
+    },
+    {
+      "id": 256,
+      "author": "macarius",
+      "text": "I am not righteous, not I; I do not take pains, but only make a beginning every day.",
+      "book": "macarius",
+      "place": "XXVI, 11",
+      "link": "https://archive.org/details/fiftyspiritualho00pseuuoft/page/190/mode/1up",
+      "icon": "ladder"
+    },
+    {
+      "id": 257,
+      "author": "macarius",
+      "text": "He should every day have the hope and the joy and the expectation of the coming kingdom and deliverance, and to say, ‘If to-day I have not been delivered, I shall to-morrow.’",
+      "book": "macarius",
+      "place": "XXVI, 11",
+      "link": "https://archive.org/details/fiftyspiritualho00pseuuoft/page/190/mode/1up",
+      "icon": "ladder"
+    },
+    {
+      "id": 258,
+      "author": "kronstadt",
+      "text": "Watch your heart during all your life — examine it, listen to it, and see what prevents its union with the most blessed Lord.",
+      "book": "kronstadt",
+      "place": "p. 13",
+      "link": "https://archive.org/details/MyLifeInChrist/page/13/mode/1up",
+      "icon": "palamas"
+    },
+    {
+      "id": 259,
+      "author": "kronstadt",
+      "text": "You gaze upon the icon of the Saviour and see that He looks at you from it with brightest eyes; this look is the image of how He actually looks upon you with His eyes, that are brighter than the sun, and sees all your thoughts, hears all your heartfelt distress and sighs.",
+      "book": "kronstadt",
+      "place": "p. 9",
+      "link": "https://archive.org/details/MyLifeInChrist/page/9/mode/1up",
+      "icon": "pantocrator",
+      "days": ["pascha-42", "any"]
+    },
+    {
+      "id": 260,
+      "author": "kronstadt",
+      "text": "Often during the day I have been a great sinner, and at night, after prayer, I have gone to rest, justified and whiter than snow by the grace of the Holy Ghost, with the deepest peace and joy in my heart!",
+      "book": "kronstadt",
+      "place": "p. 27",
+      "link": "https://archive.org/details/MyLifeInChrist/page/27/mode/1up",
+      "icon": "vladimirskaya"
+    },
+    {
+      "id": 261,
+      "author": "kronstadt",
+      "text": "What are your sins in comparison to God’s mercy, whatever they be, if only you truly repent of them?",
+      "book": "kronstadt",
+      "place": "p. 66",
+      "link": "https://archive.org/details/MyLifeInChrist/page/66/mode/1up",
+      "icon": "vladimirskaya",
+      "days": ["lent", "any"]
+    },
+    {
+      "id": 262,
+      "author": "kronstadt",
+      "text": "Examine yourself oftener; where the eyes of your heart are looking.",
+      "book": "kronstadt",
+      "place": "p. 69",
+      "link": "https://archive.org/details/MyLifeInChrist/page/69/mode/1up",
+      "icon": "climacus"
+    },
+    {
+      "id": 263,
+      "author": "kronstadt",
+      "text": "Be true in heart always and everywhere, and you will always and everywhere have peace…",
+      "book": "kronstadt",
+      "place": "p. 79",
+      "link": "https://archive.org/details/MyLifeInChrist/page/79/mode/1up",
+      "icon": "climacus"
+    },
+    {
+      "id": 264,
+      "author": "kronstadt",
+      "text": "Thank God every day with your whole heart for having given to you life according to His image and likeness — an intelligently free and immortal life.",
+      "book": "kronstadt",
+      "place": "p. 104",
+      "link": "https://archive.org/details/MyLifeInChrist/page/104/mode/1up",
+      "icon": "trinity"
+    },
+    {
+      "id": 265,
+      "author": "kronstadt",
+      "text": "When praying, keep to the rule that it is better to say five words from the depth of your heart than ten thousand words with your tongue only.",
+      "book": "kronstadt",
+      "place": "p. 113",
+      "link": "https://archive.org/details/MyLifeInChrist/page/113/mode/1up",
+      "icon": "palamas"
+    },
+    {
+      "id": 266,
+      "author": "kronstadt",
+      "text": "Do not hurry; say and do everything calmly. You will succeed. It is the enemy who hurries and disturbs us, for there is no sense in confused hurry.",
+      "book": "kronstadt",
+      "place": "p. 115",
+      "link": "https://archive.org/details/MyLifeInChrist/page/115/mode/1up",
+      "icon": "trinity"
+    },
+    {
+      "id": 267,
+      "author": "kronstadt",
+      "text": "God is long-suffering and merciful to you: this you experience many times every day. Be long-suffering and merciful to your brethren…",
+      "book": "kronstadt",
+      "place": "p. 163",
+      "link": "https://archive.org/details/MyLifeInChrist/page/163/mode/1up",
+      "icon": "vladimirskaya"
+    },
+    {
+      "id": 268,
+      "author": "kronstadt",
+      "text": "Do not confound man — that image of God — with the wickedness that is in him, because the wickedness is only accidental, his misfortune, sickness, an illusion of the Devil; but his being — the image of God — still remains in him.",
+      "book": "kronstadt",
+      "place": "p. 310",
+      "link": "https://archive.org/details/MyLifeInChrist/page/310/mode/1up",
+      "icon": "trinity"
+    },
+    {
+      "id": 269,
+      "author": "kronstadt",
+      "text": "Prayer is the breathing of the soul; prayer is our spiritual food and drink.",
+      "book": "kronstadt",
+      "place": "p. 311",
+      "link": "https://archive.org/details/MyLifeInChrist/page/311/mode/1up",
+      "icon": "palamas"
+    },
+    {
+      "id": 270,
+      "author": "poemen",
+      "text": "Spread out thy skirt, and catch the winds. … Thou canst not do this, neither canst thou prevent thy thoughts from coming, but it belongeth to thee to stand up against them.",
+      "book": "paradise",
+      "place": "p. 171",
+      "link": "https://archive.org/details/paradiseorgarden02anan/page/171/mode/1up",
+      "icon": "climacus"
+    }
+  ]
+}
