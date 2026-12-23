@@ -58,6 +58,5 @@
         <file alias="data/scripture.txt">data/scripture.txt</file>
         <file alias="data/thoughts.json">data/thoughts.json</file>
         <file alias="i18n/en.json">i18n/en.json</file>
-        <file alias="i18n/da.json">i18n/da.json</file>
     </qresource>
 </RCC>

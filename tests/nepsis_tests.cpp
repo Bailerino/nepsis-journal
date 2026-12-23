@@ -297,11 +297,35 @@ struct LanguageKept {
     const Qt::LayoutDirection direction = QGuiApplication::layoutDirection();
 };
 
+// The app comes in English only, so the tests bring a translation of their own to see
+// that it can speak another language: the English words with "Zz" before each, and the
+// dates of a desktop in German. This is the folder with both.
+QString catalogsForTests() {
+    static const QTemporaryDir folder;
+    static const bool written = [] {
+        const QByteArray english = read(":/i18n/en.json");
+        QJsonObject other = QJsonDocument::fromJson(english).object();
+        for (auto it = other.begin(); it != other.end(); ++it) {
+            if (it.value().isString()) {
+                it.value() = "Zz " + it.value().toString();
+                continue;
+            }
+            QJsonObject forms = it.value().toObject();
+            for (auto form = forms.begin(); form != forms.end(); ++form)
+                form.value() = "Zz " + form.value().toString();
+            it.value() = forms;
+        }
+        return write(folder.path() + "/en.json", english)
+            && write(folder.path() + "/de.json", QJsonDocument(other).toJson());
+    }();
+    return written ? folder.path() : QString();
+}
+
 // The app's own language, as its window has it: "A year ago", not "1 years ago".
 struct Speaking {
     explicit Speaking(const QByteArray &language = "en")
         : written(write(dir.path() + "/language", language + '\n'))
-        , translator(dir.path() + "/language") {
+        , translator(dir.path() + "/language", catalogsForTests()) {
         QCoreApplication::installTranslator(&translator);
     }
     ~Speaking() { QCoreApplication::removeTranslator(&translator); }
@@ -400,7 +424,7 @@ struct BarWidget {
 // The app's real window, on a journal in a folder of its own.
 struct TestWindow {
     TestWindow(const QString &folder, const QDate &today)
-        : translator(folder + "/language")
+        : translator(folder + "/language", catalogsForTests())
         , theme(folder)
         , backend(folder + "/entries", today) {
         QCoreApplication::installTranslator(&translator);
@@ -1663,7 +1687,7 @@ private slots:
         const QString question = "End the day in thanksgiving: name three quiet mercies that might easily go unnoticed.";
         day.reflectionPrompt = question;
         QVERIFY(told(book).contains(question));
-        const Speaking danish("da");
+        const Speaking german("de");
         const QString asked = QCoreApplication::translate("Patristics", question.toUtf8());
         QVERIFY(asked != question && told(book).contains(asked));
     }
@@ -3826,13 +3850,16 @@ private slots:
         QCOMPARE(Printed(home.path(), {"today", "--json", "--date", "2026-05-06"}, home.path() + "/greek/entries").json()["isFast"],
                  QJsonValue(true));
 
-        // In the desktop's language, from right to left too.
+        // With the desktop's dates, from right to left too, and in English where
+        // there is no translation.
         QVERIFY(QDir().mkpath(home.path() + "/.config/omarchy") && QDir().mkpath(home.path() + "/journal"));
-        QVERIFY(write(home.path() + "/.config/omarchy/language", "da\n"));
+        QVERIFY(write(home.path() + "/.config/omarchy/language", "de\n"));
         QVERIFY(write(home.path() + "/journal/nepsis.json", R"({"calendarStyle": "julian", "archdiocese": "greek"})"));
-        const Printed danish(home.path(), {"today", "--json", "--date=2027-01-07"}, home.path() + "/journal/entries");
-        QCOMPARE(danish.json()["feasts"], QJsonValue(QJsonArray({"Kristi fødsel"})));
-        QCOMPARE(danish.json()["settings"].toString(), home.path() + "/journal/nepsis.json");
+        const Printed german(home.path(), {"today", "--json", "--date=2027-01-07"}, home.path() + "/journal/entries");
+        QCOMPARE(german.json()["feasts"], QJsonValue(QJsonArray({"Nativity of Christ"})));
+        QCOMPARE(german.json()["settings"].toString(), home.path() + "/journal/nepsis.json");
+        const Printed dated(home.path(), {"today", "--date=2027-01-07"}, home.path() + "/journal/entries");
+        QVERIFY2(dated.out.startsWith("Donnerstag, 7. Januar 2027\n"), qPrintable(dated.out));
         QCOMPARE(Printed(home.path(), {"today", "--json", "--date", "2027-01-07"}).json()["feasts"], QJsonValue(QJsonArray()));
         QVERIFY(write(home.path() + "/.config/omarchy/language", "ar\n"));
         const Printed arabic(home.path(), {"today"});
@@ -4071,7 +4098,7 @@ private slots:
         QVERIFY(!widget.asks());
         auto *i18n = widget.engine.singletonInstance<QObject *>("qs.Commons", "I18n");
         QVERIFY(i18n);
-        i18n->setProperty("language", "da");
+        i18n->setProperty("language", "de");
         QVERIFY(widget.asks());
     }
 
@@ -4122,9 +4149,6 @@ private slots:
             used << it.next().captured(1);
         used.sort();
         QCOMPARE(used, english.keys());
-        QCOMPARE(readCatalog(folder + "/i18n/da.json").keys(), english.keys());
-        for (const QString &key : english.keys())
-            QVERIFY(readCatalog(folder + "/i18n/da.json")[key] != english[key]);
     }
 
     void pomyanikRoundTripAndMutations() {
@@ -4361,10 +4385,10 @@ private slots:
             QCOMPARE(NameDay::fromText("First Saturday of Lent").whose(nobody), QStringLiteral("St. Theodore the Tyro and the Miracle of the Kollyva"));
             QCOMPARE(NameDay::fromText("Lazarus Saturday").whose(nobody), QString());
         }
-        const Speaking danish("da");
-        QCOMPARE(NameDay(12, 6).inWords(), QStringLiteral("6. december"));
-        QCOMPARE(NameDay::fromText("Lazarus Saturday").inWords(), QStringLiteral("Lazarus-lørdag"));
-        QCOMPARE(NameDay(1, 6).whose("Fani"), QStringLiteral("Herrens Theofani"));
+        const Speaking german("de");
+        QCOMPARE(NameDay(12, 6).inWords(), QStringLiteral("6. Dezember"));
+        QCOMPARE(NameDay::fromText("Lazarus Saturday").inWords(), QStringLiteral("Zz Lazarus Saturday"));
+        QCOMPARE(NameDay(1, 6).whose("Fani"), QStringLiteral("Zz Theophany of the Lord"));
         // The file is the same in every language.
         QCOMPARE(NameDay::fromText("Lazarus Saturday").text(), QStringLiteral("Lazarus Saturday"));
     }
@@ -4538,9 +4562,9 @@ private slots:
         // theirs has the Sunday of all of them.
         QCOMPARE(found(" ", "Nick").value(0).left(5), QStringLiteral("12-06"));
         QCOMPARE(found("", "Zebulon"), QStringList{"Sunday of All Saints "});
-        const Speaking danish("da");
-        QCOMPARE(found("palmes", "Bob"), QStringList{"Palm Sunday "});
-        QCOMPARE(found("6. december", "Nick").value(0).left(5), QStringLiteral("12-06"));
+        const Speaking german("de");
+        QCOMPARE(found("zz palm", "Bob"), QStringList{"Palm Sunday "});
+        QCOMPARE(found("6. dezember", "Nick").value(0).left(5), QStringLiteral("12-06"));
     }
 
     void aDateIsReadAsItIsTyped_data() {
@@ -5424,12 +5448,12 @@ private slots:
 
     void translatorSeesAFirstPick() {
         QTemporaryDir dir;
-        QVERIFY(write(dir.path() + "/da.json", R"({"Save": "Gem"})"));
+        QVERIFY(write(dir.path() + "/de.json", R"({"Save": "Sichern"})"));
         const LanguageKept kept;
         Translator translator(dir.path() + "/omarchy/language", dir.path());
         QVERIFY(QDir(dir.path()).mkpath("omarchy"));
-        QVERIFY(write(dir.path() + "/omarchy/language", "da\n"));
-        QTRY_COMPARE(translator.translate("Main", "Save"), QString("Gem"));
+        QVERIFY(write(dir.path() + "/omarchy/language", "de\n"));
+        QTRY_COMPARE(translator.translate("Main", "Save"), QString("Sichern"));
     }
 
     void translatorPicksPluralForms() {
@@ -5783,12 +5807,12 @@ private slots:
         // day's file keeps its question in English.
         const QString question = app.backend.reflectionPrompt();
         QVERIFY(Patristics::reflectionPrompts().contains(question));
-        QVERIFY(write(dir.path() + "/language", "da\n"));
+        QVERIFY(write(dir.path() + "/language", "de\n"));
         QTRY_COMPARE(text("liturgicalSummaryLabel"),
-                     QStringLiteral("Den store og hellige torsdag  ·  Vin og olie tilladt"));
+                     QStringLiteral("Zz Great & Holy Thursday  ·  Zz Wine and oil allowed"));
         QVERIFY(app.backend.reflectionPrompt() != question);
-        QCOMPARE(app.backend.formatShortDate(QDate(2027, 4, 29)), QStringLiteral("tors. den 29. apr."));
-        app.backend.setReflectionBody(QStringLiteral("Stille."));
+        QCOMPARE(app.backend.formatShortDate(QDate(2027, 4, 29)), QStringLiteral("Do., 29. Apr."));
+        app.backend.setReflectionBody(QStringLiteral("Quiet."));
         QVERIFY(app.backend.saveNow());
         QVERIFY(read(entries + "/2027-04-29.md").contains(question.toUtf8()));
         QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
@@ -5960,8 +5984,8 @@ private slots:
         // It follows the settings and the desktop's language.
         app.backend.setCalendarStyle(Liturgical::calendarStyleKey(CalendarStyle::OldCalendar));
         QCOMPARE(text("dayChurchDate"), QStringLiteral("December 6 on the Old Calendar"));
-        QVERIFY(write(dir.path() + "/language", "da\n"));
-        QTRY_COMPARE(text("dayChurchDate"), QStringLiteral("6. december efter den gamle kalender"));
+        QVERIFY(write(dir.path() + "/language", "de\n"));
+        QTRY_COMPARE(text("dayChurchDate"), QStringLiteral("Zz 6. Dezember on the Old Calendar"));
         QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
     }
 
@@ -6551,8 +6575,8 @@ private slots:
         const auto isGold = [&app](const QString &day) { return item(app.find("memory_" + day), "memoryTold")->property("color") == app.window->property("goldLeaf"); };
         QVERIFY(isGold("2026-04-12") && !isGold("2026-05-02"));
         app.picture("on-this-day");
-        QVERIFY(write(dir.path() + "/language", "da\n"));
-        QTRY_COMPARE(told("2026-05-02"), QString("For et år siden \u00b7 lørdag den 2. maj 2026"));
+        QVERIFY(write(dir.path() + "/language", "de\n"));
+        QTRY_COMPARE(told("2026-05-02"), QString("Zz Zz A year ago \u00b7 Samstag, 2. Mai 2026"));
         app.click(app.find("memory_2026-04-12"));
         QCOMPARE(app.window->property("activeView").toString(), QString("journal"));
         QCOMPARE(app.backend.currentDateIso(), QString("2026-04-12"));
@@ -6788,8 +6812,8 @@ private slots:
         QCOMPARE(book.scrolled(), 0.0);
 
         // In another language at once.
-        QVERIFY(write(dir.path() + "/language", "da\n"));
-        QTRY_VERIFY(book.text().contains("Lørdag den 5. december"));
+        QVERIFY(write(dir.path() + "/language", "de\n"));
+        QTRY_VERIFY(book.text().contains("Samstag, 5. Dezember"));
         app.press(Qt::Key_Left, Qt::AltModifier);
         app.press(Qt::Key_Left, Qt::AltModifier);
         QCOMPARE(app.find("bookHeader")->property("title").toString(), QString("Oktober 2026"));
@@ -6954,12 +6978,12 @@ private slots:
 
         // It follows the language, and so does the summary for confession.
         app.backend.setConfessionRange("all");
-        QVERIFY(write(dir.path() + "/language", "da\n"));
-        QTRY_COMPARE(words(), QString("Markeret på 3 dage."));
-        QVERIFY2(app.backend.formatConfessionSummary().contains("\nTilbagevendende tanker: Vrede (3)\n"),
+        QVERIFY(write(dir.path() + "/language", "de\n"));
+        QTRY_COMPARE(words(), QString("Zz Marked on 3 days."));
+        QVERIFY2(app.backend.formatConfessionSummary().contains("\nZz Recurring thoughts: Zz Anger (3)\n"),
                  qPrintable(app.backend.formatConfessionSummary()));
-        QCOMPARE(app.find("chip_anger")->property("label").toString(), QString("Vrede"));
-        QCOMPARE(app.find("chip_peaceful")->property("label").toString(), QString("Fredfyldt"));
+        QCOMPARE(app.find("chip_anger")->property("label").toString(), QString("Zz Anger"));
+        QCOMPARE(app.find("chip_peaceful")->property("label").toString(), QString("Zz Peaceful"));
         QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
     }
 
@@ -7175,9 +7199,9 @@ private slots:
         QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
     }
 
-    // The way to the settings is named in full, in either language.
+    // The way to the settings is named in full, in a longer language too.
     void settingsAreNamedInTheSidebar() {
-        const QMap<QByteArray, QString> names = {{"en", "Rule & Settings"}, {"da", "Regel og indstillinger"}};
+        const QMap<QByteArray, QString> names = {{"en", "Rule & Settings"}, {"de", "Zz Rule & Settings"}};
         for (auto it = names.cbegin(); it != names.cend(); ++it) {
             QTemporaryDir dir;
             QVERIFY(write(dir.path() + "/language", it.key() + '\n'));
@@ -7673,12 +7697,12 @@ private slots:
         QTRY_COMPARE(names.text("living", 0, "commemorationNext"), QString("Sun, Dec 6"));
         app.backend.setCalendarStyle("julian");
         QTRY_COMPARE(names.text("living", 0, "commemorationNext"), QString("Sat, Dec 19"));
-        QVERIFY(write(dir.path() + "/language", "da\n"));
-        QTRY_COMPARE(names.text("living", 0, "commemorationNext"), QString("l\u00f8r. den 19. dec."));
+        QVERIFY(write(dir.path() + "/language", "de\n"));
+        QTRY_COMPARE(names.text("living", 0, "commemorationNext"), QString("Sa., 19. Dez."));
         app.click(names.in("living", 0, "commemorationTitle"));
-        QCOMPARE(names.text("living", 0, "commemorationDayLabel"), QString("Navnedag efter den gamle kalender"));
+        QCOMPARE(names.text("living", 0, "commemorationDayLabel"), QString("Zz Name day, on the Old Calendar"));
         app.backend.setCalendarStyle("revised");
-        QCOMPARE(names.text("living", 0, "commemorationDayLabel"), QString("Navnedag"));
+        QCOMPARE(names.text("living", 0, "commemorationDayLabel"), QString("Zz Name day"));
         QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
     }
 

@@ -1,9 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Nepsis
-Name[da]=Nepsis
 Comment=Orthodox daily journal of watchfulness and Patristic reflection
-Comment[da]=Ortodoks dagbog til årvågenhed og refleksion med kirkefædrene
 Exec=nepsis %f
 Icon=nepsis
 Terminal=false
