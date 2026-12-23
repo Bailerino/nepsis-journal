@@ -1,5 +1,6 @@
 #include "journalstore.h"
 #include "patristics.h"
+#include "thoughts.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -32,11 +33,11 @@ QString unescapeYaml(QString value) {
     return value;
 }
 
-QString formatStateList(const QStringList &states) {
-    return QStringLiteral("[") + states.join(QStringLiteral(", ")) + QStringLiteral("]");
+QString formatList(const QStringList &marked) {
+    return QStringLiteral("[") + marked.join(QStringLiteral(", ")) + QStringLiteral("]");
 }
 
-QStringList parseStateList(QString raw) {
+QStringList parseList(QString raw, const QStringList &chips) {
     raw = raw.trimmed();
     if (raw.startsWith('['))
         raw.remove(0, 1);
@@ -48,7 +49,7 @@ QStringList parseStateList(QString raw) {
     for (const QString &part : raw.split(',', Qt::SkipEmptyParts)) {
         const QString item = unescapeYaml(part);
         const QString known = item.toLower();
-        const QString kept = Patristics::canonicalStates().contains(known) ? known : item;
+        const QString kept = chips.contains(known) ? known : item;
         if (!kept.isEmpty() && !result.contains(kept))
             result << kept;
     }
@@ -78,6 +79,27 @@ JournalEntry emptyEntryForDate(const QDate &date, CalendarStyle style = Calendar
     entry.setQuote(Sayings::forDay(date, style));
     entry.reflectionPrompt = Patristics::promptForDate(date);
     return entry;
+}
+
+// The chips marked on a day, by the names its file has them under.
+struct MarkedList {
+    const char *key;
+    QStringList JournalEntry::*marked;
+    QStringList chips;
+};
+
+const MarkedList *markedListNamed(const QString &key) {
+    static const MarkedList lists[] = {
+        {"morning_states", &JournalEntry::morningStates, Patristics::canonicalStates()},
+        {"evening_states", &JournalEntry::eveningStates, Patristics::canonicalStates()},
+        {"morning_thoughts", &JournalEntry::morningThoughts, Thoughts::keys()},
+        {"evening_thoughts", &JournalEntry::eveningThoughts, Thoughts::keys()},
+    };
+    for (const MarkedList &list : lists) {
+        if (key == QLatin1String(list.key))
+            return &list;
+    }
+    return nullptr;
 }
 
 // The app's own headings, however they are capitalised by hand. Empty for any
@@ -133,6 +155,7 @@ void JournalEntry::setQuote(const PatristicQuote &quote) {
 
 bool JournalEntry::hasMorning() const {
     return !morningStates.isEmpty()
+        || !morningThoughts.isEmpty()
         || !morningGratitude.trimmed().isEmpty()
         || !morningWatchfulness.trimmed().isEmpty()
         || !morningIntention.trimmed().isEmpty()
@@ -141,6 +164,7 @@ bool JournalEntry::hasMorning() const {
 
 bool JournalEntry::hasEvening() const {
     return !eveningStates.isEmpty()
+        || !eveningThoughts.isEmpty()
         || !eveningThanksgiving.trimmed().isEmpty()
         || !eveningExamination.trimmed().isEmpty()
         || !eveningEntrusting.trimmed().isEmpty()
@@ -174,12 +198,12 @@ int JournalEntry::wordCount() const {
 }
 
 QString JournalEntry::excerpt() const {
+    // The list of days is in sight of anyone nearby, so it doesn't tell what is
+    // kept for confession: what there was to guard against, and what came.
     const QStringList candidates = {
         morningGratitude,
-        morningWatchfulness,
         morningIntention,
         eveningThanksgiving,
-        eveningExamination,
         eveningEntrusting,
         reflectionBody,
         otherText(),
@@ -199,8 +223,12 @@ QString JournalEntry::toMarkdown() const {
     QString out;
     out += QStringLiteral("---\n");
     out += QStringLiteral("date: ") + date.toString(Qt::ISODate) + QStringLiteral("\n");
-    out += QStringLiteral("morning_states: ") + formatStateList(morningStates) + QStringLiteral("\n");
-    out += QStringLiteral("evening_states: ") + formatStateList(eveningStates) + QStringLiteral("\n");
+    out += QStringLiteral("morning_states: ") + formatList(morningStates) + QStringLiteral("\n");
+    out += QStringLiteral("evening_states: ") + formatList(eveningStates) + QStringLiteral("\n");
+    if (!morningThoughts.isEmpty())
+        out += QStringLiteral("morning_thoughts: ") + formatList(morningThoughts) + QStringLiteral("\n");
+    if (!eveningThoughts.isEmpty())
+        out += QStringLiteral("evening_thoughts: ") + formatList(eveningThoughts) + QStringLiteral("\n");
     out += QStringLiteral("quote_id: ") + QString::number(quoteId) + QStringLiteral("\n");
     out += QStringLiteral("icon: ") + escapeYaml(iconKey) + QStringLiteral("\n");
     out += QStringLiteral("quote_text: ") + escapeYaml(quoteText) + QStringLiteral("\n");
@@ -258,18 +286,16 @@ JournalEntry JournalEntry::fromMarkdown(const QDate &date, const QString &markdo
                 }
                 const QString key = line.left(colon).trimmed();
                 QString value = line.mid(colon + 1).trimmed();
-                const bool isList = key == QStringLiteral("morning_states") || key == QStringLiteral("evening_states");
+                const MarkedList *list = markedListNamed(key);
                 // Obsidian writes a list as one "- item" line for each.
-                while (isList && i + 1 < front.size() && front[i + 1].trimmed().startsWith(QStringLiteral("- ")))
+                while (list && i + 1 < front.size() && front[i + 1].trimmed().startsWith(QStringLiteral("- ")))
                     value += QStringLiteral(",") + front[++i].trimmed().mid(2);
-                if (key == QStringLiteral("date")) {
+                if (list) {
+                    entry.*(list->marked) = parseList(value, list->chips);
+                } else if (key == QStringLiteral("date")) {
                     const QDate parsed = QDate::fromString(unescapeYaml(value), Qt::ISODate);
                     if (parsed.isValid() && !entry.date.isValid())
                         entry.date = parsed;
-                } else if (key == QStringLiteral("morning_states")) {
-                    entry.morningStates = parseStateList(value);
-                } else if (key == QStringLiteral("evening_states")) {
-                    entry.eveningStates = parseStateList(value);
                 } else if (key == QStringLiteral("quote_id")) {
                     bool ok = false;
                     const int id = value.toInt(&ok);

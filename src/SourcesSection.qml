@@ -99,6 +99,13 @@ ColumnLayout {
                 color: root.winRoot.textMuted
             }
 
+            Group { text: qsTr("The eight thoughts are described in these words, in the public domain:") }
+            Source {
+                name: qsTr("%1 · %2").arg(backend.thoughtsBook.author).arg(backend.thoughtsBook.title)
+                link: backend.thoughtsBook.link
+                details: qsTr("%1 · without the notes in brackets").arg(backend.thoughtsBook.translation)
+            }
+
             Group { text: qsTr("The readings are given in these translations, both in the public domain:") }
             Source {
                 name: qsTr("King James Version · The New Testament")

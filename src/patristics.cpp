@@ -105,17 +105,38 @@ QString nextPrompt(const QString &currentPrompt) {
     return prompts[(idx + 1) % prompts.size()];
 }
 
+namespace {
+
+struct State {
+    const char *key;
+    const char *name;
+};
+
+const State states[] = {
+    {"peaceful", QT_TR_NOOP("Peaceful")},     {"grateful", QT_TR_NOOP("Grateful")},
+    {"watchful", QT_TR_NOOP("Watchful")},     {"hopeful", QT_TR_NOOP("Hopeful")},
+    {"distracted", QT_TR_NOOP("Distracted")}, {"restless", QT_TR_NOOP("Restless")},
+    {"heavy", QT_TR_NOOP("Heavy")},
+};
+
+} // namespace
+
 const QStringList &canonicalStates() {
-    static const QStringList states = {
-        QStringLiteral("peaceful"),
-        QStringLiteral("grateful"),
-        QStringLiteral("watchful"),
-        QStringLiteral("hopeful"),
-        QStringLiteral("distracted"),
-        QStringLiteral("restless"),
-        QStringLiteral("heavy"),
-    };
-    return states;
+    static const QStringList keys = [] {
+        QStringList all;
+        for (const State &state : states)
+            all << QString::fromLatin1(state.key);
+        return all;
+    }();
+    return keys;
+}
+
+QString stateName(const QString &key) {
+    for (const State &state : states) {
+        if (key == QLatin1String(state.key))
+            return inWords(QString::fromLatin1(state.name));
+    }
+    return key;
 }
 
 } // namespace Patristics

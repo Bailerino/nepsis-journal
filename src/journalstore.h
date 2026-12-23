@@ -24,6 +24,9 @@ struct JournalEntry {
 
     QStringList morningStates;
     QStringList eveningStates;
+    // Which of the eight thoughts there was to guard against, and which came.
+    QStringList morningThoughts;
+    QStringList eveningThoughts;
 
     QString morningGratitude;
     QString morningWatchfulness;
@@ -55,6 +58,7 @@ struct JournalEntry {
     bool hasContent() const;
     QString otherText() const;
     int wordCount() const;
+    // A few of its words, for the list of days.
     QString excerpt() const;
 
     QString toMarkdown() const;

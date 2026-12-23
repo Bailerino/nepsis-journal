@@ -27,6 +27,9 @@ const QStringList &reflectionPrompts();
 QString promptForDate(const QDate &date);
 QString nextPrompt(const QString &currentPrompt);
 
+// How a heart may be, by the words a day's file has for it.
 const QStringList &canonicalStates();
+// In the desktop's language. A word of the user's own comes back as it is.
+QString stateName(const QString &key);
 
 } // namespace Patristics

@@ -49,8 +49,9 @@ Item {
                     Layout.fillWidth: true
                     winRoot: root.winRoot
                     promptText: qsTr("How is your heart as this day begins?")
-                    selectedStates: backend.morningStates
-                    onStateToggled: function(key) { backend.toggleMorningState(key) }
+                    choices: root.winRoot.heartStates
+                    chosen: backend.morningStates
+                    onToggled: function(key) { backend.toggleMorningState(key) }
                 }
 
                 PromptCard {
@@ -70,6 +71,7 @@ Item {
 
                 PromptCard {
                     id: morningWatchfulnessCard
+                    objectName: "morningWatchfulness"
                     Layout.fillWidth: true
                     winRoot: root.winRoot
                     eyebrow: qsTr("WATCHFULNESS · NEPSIS")
@@ -77,6 +79,9 @@ Item {
                     placeholder: qsTr("Notice where impatience, anxiety, or pride may knock…")
                     initialText: backend.morningWatchfulness
                     editorObjectName: "morningWatchfulnessEditor"
+                    choices: root.winRoot.eightThoughts
+                    chosen: backend.morningThoughts
+                    onChoiceToggled: function(key) { backend.toggleMorningThought(key) }
                     onEdited: function(v) { backend.setMorningWatchfulness(v) }
                     onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
                     onWritingStarted: root.writingStarted()
@@ -114,8 +119,9 @@ Item {
                     Layout.fillWidth: true
                     winRoot: root.winRoot
                     promptText: qsTr("How does your heart rest tonight?")
-                    selectedStates: backend.eveningStates
-                    onStateToggled: function(key) { backend.toggleEveningState(key) }
+                    choices: root.winRoot.heartStates
+                    chosen: backend.eveningStates
+                    onToggled: function(key) { backend.toggleEveningState(key) }
                 }
 
                 PromptCard {
@@ -135,6 +141,7 @@ Item {
 
                 PromptCard {
                     id: eveningExaminationCard
+                    objectName: "eveningExamination"
                     Layout.fillWidth: true
                     winRoot: root.winRoot
                     eyebrow: qsTr("EXAMINATION OF CONSCIENCE")
@@ -142,6 +149,9 @@ Item {
                     placeholder: qsTr("Be honest and gentle—bring each failing quietly before God…")
                     initialText: backend.eveningExamination
                     editorObjectName: "eveningExaminationEditor"
+                    choices: root.winRoot.eightThoughts
+                    chosen: backend.eveningThoughts
+                    onChoiceToggled: function(key) { backend.toggleEveningThought(key) }
                     onEdited: function(v) { backend.setEveningExamination(v) }
                     onCursorViewportRequested: function(ed, rect) { root.cursorViewportRequested(ed, rect) }
                     onWritingStarted: root.writingStarted()

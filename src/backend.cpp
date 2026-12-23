@@ -138,6 +138,16 @@ QVariantList Backend::quotedBooks() const {
     return list;
 }
 
+QVariantMap Backend::thoughtsBook() const {
+    const QuotedBook &book = Thoughts::book();
+    return {
+        {QStringLiteral("title"), book.title},
+        {QStringLiteral("author"), book.author},
+        {QStringLiteral("translation"), book.translation},
+        {QStringLiteral("link"), book.link},
+    };
+}
+
 QVariantList Backend::iconSources() const {
     QVariantList list;
     for (const SacredIcon &icon : Patristics::sacredIcons()) {
@@ -146,6 +156,26 @@ QVariantList Backend::iconSources() const {
             {QStringLiteral("provenance"), Patristics::inWords(icon.provenance)},
             {QStringLiteral("link"), icon.link},
         });
+    }
+    return list;
+}
+
+QVariantList Backend::heartStates() const {
+    QVariantList list;
+    for (const QString &key : Patristics::canonicalStates())
+        list << QVariantMap{{QStringLiteral("key"), key}, {QStringLiteral("label"), Patristics::stateName(key)}};
+    return list;
+}
+
+QVariantList Backend::eightThoughts() const {
+    QVariantList list;
+    for (const Thoughts::Thought &thought : Thoughts::all()) {
+        list << QVariantMap{
+            {QStringLiteral("key"), thought.key},
+            {QStringLiteral("label"), Thoughts::name(thought.key)},
+            {QStringLiteral("words"), thought.text},
+            {QStringLiteral("reference"), thought.reference},
+        };
     }
     return list;
 }
@@ -233,6 +263,15 @@ QVariantList Backend::customQuotes() const {
     return out;
 }
 
+QSpan<const JournalEntry> Backend::daysSince(const QDate &start) const {
+    // A file made by hand may be of a day to come.
+    const auto first = std::partition_point(m_allEntries.cbegin(), m_allEntries.cend(),
+                                            [this](const JournalEntry &day) { return day.date > m_today; });
+    const auto last = std::partition_point(first, m_allEntries.cend(),
+                                           [&start](const JournalEntry &day) { return !start.isValid() || day.date >= start; });
+    return {first, last};
+}
+
 QDate Backend::confessionWindowStart() const {
     if (m_confessionRange == QStringLiteral("all"))
         return QDate();
@@ -247,18 +286,15 @@ QDate Backend::confessionWindowStart() const {
 }
 
 QVariantList Backend::confessionItems() const {
-    const QDate start = confessionWindowStart();
     QVariantList result;
 
-    for (const auto &item : m_allEntries) {
-        if (item.date > m_today)
-            continue;
-        if (start.isValid() && item.date < start)
-            continue;
-
+    for (const JournalEntry &item : daysSince(confessionWindowStart())) {
         const QString exam = item.eveningExamination.trimmed();
         const QString watch = m_includeMorningWatchfulness ? item.morningWatchfulness.trimmed() : QString();
-        if (exam.isEmpty() && watch.isEmpty())
+        QStringList thoughts;
+        for (const QString &key : Thoughts::on(item, m_includeMorningWatchfulness))
+            thoughts << Thoughts::name(key);
+        if (exam.isEmpty() && watch.isEmpty() && thoughts.isEmpty())
             continue;
 
         QStringList combinedStates = item.eveningStates;
@@ -272,6 +308,7 @@ QVariantList Backend::confessionItems() const {
         map.insert(QStringLiteral("date"), item.date);
         map.insert(QStringLiteral("examination"), exam);
         map.insert(QStringLiteral("watchfulness"), watch);
+        map.insert(QStringLiteral("thoughts"), thoughts);
         map.insert(QStringLiteral("states"), combinedStates);
         result.append(map);
     }
@@ -280,14 +317,9 @@ QVariantList Backend::confessionItems() const {
 }
 
 QVariantList Backend::confessionStateCounts() const {
-    const QDate start = confessionWindowStart();
     QHash<QString, int> counts;
 
-    for (const auto &item : m_allEntries) {
-        if (item.date > m_today)
-            continue;
-        if (start.isValid() && item.date < start)
-            continue;
+    for (const JournalEntry &item : daysSince(confessionWindowStart())) {
         for (const QString &s : item.morningStates)
             counts[s] += 1;
         for (const QString &s : item.eveningStates)
@@ -313,13 +345,45 @@ QVariantList Backend::confessionStateCounts() const {
     return out;
 }
 
-QVariantMap Backend::patternsData() const {
-    QDate start;
-    if (m_patternsRange == QStringLiteral("month"))
-        start = QDate(m_today.year(), m_today.month(), 1);
-    else if (m_patternsRange == QStringLiteral("30d"))
-        start = m_today.addDays(-29);
+QVariantList Backend::confessionThoughtCounts() const {
+    QVariantList list;
+    for (const Thoughts::Count &count : Thoughts::count(daysSince(confessionWindowStart()), m_includeMorningWatchfulness))
+        list << QVariantMap{{QStringLiteral("label"), Thoughts::name(count.key)}, {QStringLiteral("count"), count.days}};
+    return list;
+}
 
+QDate Backend::patternsWindowStart() const {
+    if (m_patternsRange == QStringLiteral("month"))
+        return QDate(m_today.year(), m_today.month(), 1);
+    if (m_patternsRange == QStringLiteral("30d"))
+        return m_today.addDays(-29);
+    return QDate();
+}
+
+QVariantMap Backend::thoughtPatterns() const {
+    const QSpan<const JournalEntry> days = daysSince(patternsWindowStart());
+    QVariantList rhythms;
+    for (const Thoughts::Rhythm &rhythm : Thoughts::rhythms(days, m_calendarStyle, m_archdiocese)) {
+        rhythms << QVariantMap{{QStringLiteral("name"), Thoughts::name(rhythm.key)},
+                               {QStringLiteral("words"), Thoughts::inWords(rhythm)}};
+    }
+    return {
+        {QStringLiteral("marked"), !Thoughts::count(days, true).isEmpty()},
+        {QStringLiteral("rhythms"), rhythms},
+    };
+}
+
+QVariantMap Backend::thoughtsSaying() const {
+    const PatristicQuote saying = Thoughts::saying();
+    return {
+        {QStringLiteral("text"), saying.text},
+        {QStringLiteral("author"), saying.author},
+        {QStringLiteral("source"), saying.source},
+        {QStringLiteral("link"), saying.link},
+    };
+}
+
+QVariantMap Backend::patternsData() const {
     int daysPracticed = 0;
     int morningCount = 0;
     int eveningCount = 0;
@@ -331,12 +395,7 @@ QVariantMap Backend::patternsData() const {
     for (const QString &s : Patristics::canonicalStates())
         stateMap.insert(s, 0);
 
-    for (const auto &item : m_allEntries) {
-        if (item.date > m_today)
-            continue;
-        if (start.isValid() && item.date < start)
-            continue;
-
+    for (const JournalEntry &item : daysSince(patternsWindowStart())) {
         ++daysPracticed;
         if (item.hasMorning())
             ++morningCount;
@@ -473,6 +532,7 @@ void Backend::setCalendarStyle(const QString &styleKey) {
         emit entryChanged();
     }
     emit historyChanged();
+    emit patternsChanged();
 }
 
 void Backend::toggleCalendarStyle() {
@@ -488,6 +548,7 @@ void Backend::setArchdiocese(const QString &key) {
     m_archdiocese = next;
     saveSettings();
     updateLiturgical();
+    emit patternsChanged();
 }
 
 void Backend::setShowStreaks(bool show) {
@@ -529,14 +590,16 @@ void Backend::cycleReflectionPrompt() {
         scheduleSave();
 }
 
-void Backend::toggleMorningState(const QString &stateKey) { toggleState(&JournalEntry::morningStates, stateKey); }
-void Backend::toggleEveningState(const QString &stateKey) { toggleState(&JournalEntry::eveningStates, stateKey); }
+void Backend::toggleMorningState(const QString &stateKey) { toggleChip(&JournalEntry::morningStates, Patristics::canonicalStates(), stateKey); }
+void Backend::toggleEveningState(const QString &stateKey) { toggleChip(&JournalEntry::eveningStates, Patristics::canonicalStates(), stateKey); }
+void Backend::toggleMorningThought(const QString &key) { toggleChip(&JournalEntry::morningThoughts, Thoughts::keys(), key); }
+void Backend::toggleEveningThought(const QString &key) { toggleChip(&JournalEntry::eveningThoughts, Thoughts::keys(), key); }
 
-void Backend::toggleState(QStringList JournalEntry::*states, const QString &stateKey) {
-    if (!m_entry.fileProblem.isEmpty() || !Patristics::canonicalStates().contains(stateKey))
+void Backend::toggleChip(QStringList JournalEntry::*marked, const QStringList &chips, const QString &key) {
+    if (!m_entry.fileProblem.isEmpty() || !chips.contains(key))
         return;
-    if ((m_entry.*states).removeAll(stateKey) == 0)
-        (m_entry.*states).append(stateKey);
+    if ((m_entry.*marked).removeAll(key) == 0)
+        (m_entry.*marked).append(key);
     emit entryChanged();
     scheduleSave();
     saveNow();
@@ -1079,50 +1142,54 @@ void Backend::setConfessionNotes(const QString &notes) {
     m_confessionNotesTimer.start();
 }
 
+// In the desktop's language, like the page it is copied from.
 QString Backend::formatConfessionSummary() const {
-    QString out;
-    out += QStringLiteral("# Confession Preparation\n");
+    const QString today = m_today.toString(Qt::ISODate);
     const QDate start = confessionWindowStart();
-    if (start.isValid())
-        out += QStringLiteral("Window: %1 to %2\n\n")
-                   .arg(start.toString(Qt::ISODate), m_today.toString(Qt::ISODate));
-    else
-        out += QStringLiteral("Window: All entries through %1\n\n").arg(m_today.toString(Qt::ISODate));
+    QStringList out;
+    out << QStringLiteral("# ") + tr("Confession Preparation") + QLatin1Char('\n')
+            + (start.isValid() ? tr("Window: %1 to %2").arg(start.toString(Qt::ISODate), today)
+                               : tr("Window: All entries through %1").arg(today));
 
-    const QVariantList states = confessionStateCounts();
-    if (!states.isEmpty()) {
-        QStringList parts;
-        for (const QVariant &v : states) {
-            const QVariantMap m = v.toMap();
-            parts << QStringLiteral("%1 (%2)")
-                         .arg(m.value(QStringLiteral("stateKey")).toString())
-                         .arg(m.value(QStringLiteral("count")).toInt());
-        }
-        out += QStringLiteral("Recurring states: ") + parts.join(QStringLiteral(", ")) + QStringLiteral("\n\n");
+    QStringList states;
+    for (const QVariant &v : confessionStateCounts()) {
+        const QVariantMap state = v.toMap();
+        states << QStringLiteral("%1 (%2)").arg(Patristics::stateName(state.value(QStringLiteral("stateKey")).toString()),
+                                                state.value(QStringLiteral("count")).toString());
     }
+    if (!states.isEmpty())
+        out << tr("Recurring states: %1").arg(states.join(QStringLiteral(", ")));
 
-    if (!m_notes.text().trimmed().isEmpty()) {
-        out += QStringLiteral("## Personal Notes\n")
-            + m_notes.text().trimmed()
-            + QStringLiteral("\n\n");
+    QStringList thoughts;
+    for (const QVariant &v : confessionThoughtCounts()) {
+        const QVariantMap thought = v.toMap();
+        thoughts << QStringLiteral("%1 (%2)").arg(thought.value(QStringLiteral("label")).toString(),
+                                                  thought.value(QStringLiteral("count")).toString());
     }
+    if (!thoughts.isEmpty())
+        out << tr("Recurring thoughts: %1").arg(thoughts.join(QStringLiteral(", ")));
+
+    if (!m_notes.text().trimmed().isEmpty())
+        out << QStringLiteral("## ") + tr("Personal Notes") + QLatin1Char('\n') + m_notes.text().trimmed();
 
     const QVariantList items = confessionItems();
-    if (!items.isEmpty()) {
-        out += QStringLiteral("## Examination of Conscience\n\n");
-        for (const QVariant &v : items) {
-            const QVariantMap m = v.toMap();
-            out += QStringLiteral("### %1\n").arg(m.value(QStringLiteral("dateIso")).toString());
-            const QString exam = m.value(QStringLiteral("examination")).toString();
-            const QString watch = m.value(QStringLiteral("watchfulness")).toString();
-            if (!exam.isEmpty())
-                out += exam + QStringLiteral("\n");
-            if (!watch.isEmpty())
-                out += QStringLiteral("Watchfulness: ") + watch + QStringLiteral("\n");
-            out += QStringLiteral("\n");
-        }
+    if (!items.isEmpty())
+        out << QStringLiteral("## ") + tr("Examination of Conscience");
+    for (const QVariant &v : items) {
+        const QVariantMap item = v.toMap();
+        const QStringList came = item.value(QStringLiteral("thoughts")).toStringList();
+        const QString exam = item.value(QStringLiteral("examination")).toString();
+        const QString watch = item.value(QStringLiteral("watchfulness")).toString();
+        QStringList day{QStringLiteral("### ") + item.value(QStringLiteral("dateIso")).toString()};
+        if (!came.isEmpty())
+            day << tr("Thoughts: %1").arg(came.join(QStringLiteral(", ")));
+        if (!exam.isEmpty())
+            day << exam;
+        if (!watch.isEmpty())
+            day << tr("Watchfulness: %1").arg(watch);
+        out << day.join(QLatin1Char('\n'));
     }
-    return out.trimmed() + QStringLiteral("\n");
+    return out.join(QStringLiteral("\n\n")) + QLatin1Char('\n');
 }
 
 bool Backend::copyConfessionSummary() const {

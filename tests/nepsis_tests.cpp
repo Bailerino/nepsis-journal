@@ -13,6 +13,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QTextBlock>
@@ -36,6 +37,7 @@
 #include "scripture.h"
 #include "singleinstance.h"
 #include "theme.h"
+#include "thoughts.h"
 #include "translator.h"
 
 namespace {
@@ -77,6 +79,38 @@ QQuickItem *item(QQuickItem *from, const QString &name) {
             return found;
     }
     return nullptr;
+}
+
+JournalEntry markedDay(const QDate &date, const QStringList &evening, const QStringList &morning = {}) {
+    JournalEntry entry;
+    entry.date = date;
+    entry.eveningThoughts = evening;
+    entry.morningThoughts = morning;
+    return entry;
+}
+
+// So many days written one after the other, with a thought on those named by
+// their place, the first being 0.
+QList<JournalEntry> daysFrom(const QDate &first, int count, const QMap<QString, QList<int>> &evenings) {
+    QList<JournalEntry> days;
+    for (int i = 0; i < count; ++i) {
+        QStringList came;
+        for (auto it = evenings.cbegin(); it != evenings.cend(); ++it) {
+            if (it.value().contains(i))
+                came << it.key();
+        }
+        days << markedDay(first.addDays(i), came);
+    }
+    return days;
+}
+
+// What is said of each thought marked on these days, which come oldest first.
+QMap<QString, QString> toldOf(QList<JournalEntry> days, Archdiocese archdiocese = Archdiocese::Antiochian) {
+    std::reverse(days.begin(), days.end());
+    QMap<QString, QString> told;
+    for (const Thoughts::Rhythm &rhythm : Thoughts::rhythms(days, CalendarStyle::RevisedJulian, archdiocese))
+        told.insert(rhythm.key, Thoughts::inWords(rhythm));
+    return told;
 }
 
 // The app's real window, on a journal in a folder of its own.
@@ -543,6 +577,187 @@ private slots:
         QCOMPARE(loaded.reflectionBody, entry.reflectionBody);
         QCOMPARE(loaded.quoteAuthor, entry.quoteAuthor);
         QVERIFY(loaded.wordCount() > 30);
+    }
+
+    void theThoughtsStandAtTheTopOfTheDaysFile() {
+        QTemporaryDir dir;
+        JournalStore store(dir.path());
+        const QDate day(2026, 12, 21);
+        const QString path = dir.path() + "/2026-12-21.md";
+
+        // A day without them says nothing of them.
+        JournalEntry entry = store.load(day);
+        entry.morningGratitude = QStringLiteral("Snow.");
+        QVERIFY(store.save(entry));
+        QVERIFY(!read(path).contains("thoughts"));
+
+        entry.morningThoughts = {QStringLiteral("anger")};
+        entry.eveningThoughts = {QStringLiteral("vainglory"), QStringLiteral("anger")};
+        QVERIFY(store.save(entry));
+        QVERIFY2(read(path).contains("\nmorning_thoughts: [anger]\nevening_thoughts: [vainglory, anger]\n"), read(path).constData());
+        const JournalEntry loaded = store.load(day);
+        QCOMPARE(loaded.morningThoughts, entry.morningThoughts);
+        QCOMPARE(loaded.eveningThoughts, entry.eveningThoughts);
+        QCOMPARE(loaded.toMarkdown(), entry.toMarkdown());
+
+        // Marking one is enough to have written that half of the day.
+        JournalEntry marked;
+        marked.date = day;
+        marked.eveningThoughts = {QStringLiteral("pride")};
+        QVERIFY(marked.hasEvening() && !marked.hasMorning() && marked.hasContent());
+        std::swap(marked.morningThoughts, marked.eveningThoughts);
+        QVERIFY(marked.hasMorning() && !marked.hasEvening() && marked.hasContent());
+
+        // Written by hand: a list of lines, capitals, and a word of their own.
+        const JournalEntry byHand = JournalEntry::fromMarkdown(
+            day, "---\nmorning_thoughts: [Anger, \"Envy\"]\nevening_thoughts:\n  - Pride\n  - despair\ntags: [lent]\n---\n");
+        QCOMPARE(byHand.morningThoughts, QStringList({"anger", "Envy"}));
+        QCOMPARE(byHand.eveningThoughts, QStringList({"pride", "despair"}));
+        QCOMPARE(byHand.extraFrontmatterLines, QStringList("tags: [lent]"));
+        QVERIFY(byHand.toMarkdown().contains("\nmorning_thoughts: [anger, Envy]\nevening_thoughts: [pride, despair]\n"));
+    }
+
+    void theEightThoughtsAreToldInEvagriussWords() {
+        QCOMPARE(Thoughts::keys(), QStringList({"gluttony", "lust", "avarice", "sadness", "anger", "acedia", "vainglory", "pride"}));
+        int chapter = 7;
+        for (const Thoughts::Thought &thought : Thoughts::all()) {
+            QVERIFY2(thought.text.size() > 80, qPrintable(thought.key));
+            QCOMPARE(thought.reference,
+                     QStringLiteral("Evagrius of Pontus, Praktikos %1, tr. Luke Dysinger, O.S.B.").arg(chapter++));
+            // Each has a name of its own, and not only the word in the file.
+            QVERIFY2(Thoughts::name(thought.key) != thought.key, qPrintable(thought.key));
+        }
+        QCOMPARE(Thoughts::name("avarice"), QString("Love of money"));
+        QCOMPARE(Thoughts::name("despair"), QString("despair"));
+        QCOMPARE(Thoughts::saying().author, QString("Abba Poemen"));
+        QVERIFY(Thoughts::saying().text.contains("prevent thy thoughts from coming"));
+        QVERIFY(!Thoughts::saying().source.isEmpty() && !Thoughts::saying().link.isEmpty());
+
+        // A day's own, and how many days each came on.
+        const JournalEntry monday = markedDay({2026, 12, 21}, {"pride", "envy", "anger"}, {"lust", "anger"});
+        QCOMPARE(Thoughts::on(monday, false), QStringList({"anger", "pride", "envy"}));
+        QCOMPARE(Thoughts::on(monday, true), QStringList({"lust", "anger", "pride", "envy"}));
+        const QList<JournalEntry> days{monday, markedDay({2026, 12, 20}, {"pride"}), markedDay({2026, 12, 19}, {}, {"pride"})};
+        const auto counted = [&days](bool morningsToo) {
+            QStringList all;
+            for (const Thoughts::Count &count : Thoughts::count(days, morningsToo))
+                all << QStringLiteral("%1 %2").arg(count.key).arg(count.days);
+            return all.join(", ");
+        };
+        QCOMPARE(counted(false), QString("anger 1, pride 2, envy 1"));
+        QCOMPARE(counted(true), QString("lust 1, anger 1, pride 3, envy 1"));
+    }
+
+    // The days are in the fall of 2026, when only Wednesdays, Fridays and the
+    // Exaltation of the Cross are fast days, until the Nativity Fast.
+    void aThoughtIsToldOnlyOnceItIsAPattern() {
+        const QDate monday(2026, 8, 31);
+        using Told = QMap<QString, QString>;
+
+        // Twice is nothing yet. Three times is told, without a reason that isn't there.
+        QCOMPARE(toldOf(daysFrom(monday, 30, {{"anger", {0, 10}}})), Told());
+        QCOMPARE(toldOf(daysFrom(monday, 30, {{"anger", {0, 10, 19}}})), Told({{"anger", "Marked on 3 days."}}));
+
+        // Morning and evening are compared only by someone who marks both.
+        QList<JournalEntry> days = daysFrom(monday, 30, {{"anger", {0, 10, 19, 24}}});
+        days[3].morningThoughts = days[8].morningThoughts = days[15].morningThoughts = QStringList("pride");
+        QCOMPARE(toldOf(days), Told({{"anger", "Marked on 4 days, mostly in the evening."},
+                                     {"pride", "Marked on 3 days, mostly in the morning."}}));
+        // Three evenings against two mornings is neither. A day marked twice is one day.
+        days = daysFrom(monday, 30, {{"anger", {0, 10, 19}}});
+        days[0].morningThoughts = days[5].morningThoughts = QStringList("anger");
+        QCOMPARE(toldOf(days), Told({{"anger", "Marked on 4 days."}}));
+        for (JournalEntry &day : days)
+            std::swap(day.morningThoughts, day.eveningThoughts);
+        QCOMPARE(toldOf(days), Told({{"anger", "Marked on 4 days."}}));
+
+        // The same weekday, and the fast it falls on isn't told as well.
+        QCOMPARE(toldOf(daysFrom(monday, 70, {{"anger", {4, 11, 18, 25, 32, 39}}})),
+                 Told({{"anger", "Marked on 6 days. More often on a Friday than on other days."}}));
+
+        // On fasts, whatever the weekday: two weeks of the Nativity Fast, after
+        // two weeks that weren't. The Greeks keep the same fast.
+        const QList<JournalEntry> fast = daysFrom({2026, 11, 2}, 28, {{"pride", {0}}, {"acedia", {14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27}}});
+        const QString onFasts = "Marked on 14 days. More often on fast days than on others.";
+        QCOMPARE(toldOf(fast), Told({{"acedia", onFasts}}));
+        QCOMPARE(toldOf(fast, Archdiocese::Greek), Told({{"acedia", onFasts}}));
+        QCOMPARE(toldOf(daysFrom(monday, 56, {{"gluttony", {0, 1, 3, 12, 13, 17, 21, 26, 29, 36, 41, 55}}})),
+                 Told({{"gluttony", "Marked on 12 days. More often on days without a fast."}}));
+
+        // After Pascha only the Greeks fast on Wednesdays and Fridays.
+        const QList<JournalEntry> bright = daysFrom({2026, 4, 20}, 31, {{"pride", {2, 4, 9, 11, 16, 18, 23, 25, 30}}});
+        const QString onWednesdays = "Marked on 9 days. More often on a Wednesday than on other days.";
+        QCOMPARE(toldOf(bright), Told({{"pride", onWednesdays}}));
+        QCOMPARE(toldOf(bright, Archdiocese::Greek), Told({{"pride", onWednesdays + " More often on fast days than on others."}}));
+
+        // What the day after brings that wasn't there yet.
+        QCOMPARE(toldOf(daysFrom(monday, 40, {{"anger", {0, 8, 17, 27, 38}}, {"sadness", {1, 9, 18, 28, 39}}})),
+                 Told({{"anger", "Marked on 5 days. The next day often brings: Sadness."}, {"sadness", "Marked on 5 days."}}));
+        // The next written day isn't the next day.
+        days = daysFrom(monday, 40, {{"anger", {0, 8, 17, 27}}, {"sadness", {2, 10, 19, 29}}});
+        for (int skipped : {28, 18, 9, 1})
+            days.removeAt(skipped);
+        QCOMPARE(toldOf(days), Told({{"anger", "Marked on 4 days."}, {"sadness", "Marked on 4 days."}}));
+        // Nor is it news when it was there already.
+        QCOMPARE(toldOf(daysFrom(monday, 40, {{"anger", {0, 8, 17, 27}}, {"sadness", {0, 1, 8, 9, 17, 18, 27, 28}}})).value("anger"),
+                 QString("Marked on 4 days."));
+    }
+
+    void thePatternsFollowTheCalendarInTheSettings() {
+        QTemporaryDir dir;
+        for (const JournalEntry &day : daysFrom({2026, 11, 2}, 28, {{"pride", {0}}, {"acedia", {14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27}}}))
+            QVERIFY(write(dir.path() + '/' + day.date.toString(Qt::ISODate) + ".md", day.toMarkdown().toUtf8() + "\nWritten.\n"));
+        Backend backend(dir.path(), QDate(2026, 11, 29));
+        backend.setPatternsRange("all");
+        QCOMPARE(backend.totalEntries(), 28);
+        const auto words = [&backend] { return backend.thoughtPatterns().value("rhythms").toList().first().toMap().value("words").toString(); };
+        const QString onFasts = "Marked on 14 days. More often on fast days than on others.";
+        QCOMPARE(words(), onFasts);
+        // By the Old Calendar the fast has only just begun.
+        QSignalSpy changed(&backend, &Backend::patternsChanged);
+        backend.setCalendarStyle("julian");
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(words(), QString("Marked on 14 days."));
+        backend.setArchdiocese("greek");
+        QCOMPARE(changed.size(), 2);
+        backend.setCalendarStyle("revised_julian");
+        QCOMPARE(words(), onFasts);
+    }
+
+    // Months written before anyone marked a thought, or after the last time,
+    // don't say that none came.
+    void theDaysAroundTheMarkedOnesTellNothing() {
+        const QList<int> inTheFast{77, 79, 82, 84, 87, 89, 92, 94, 95, 98};
+        const QString alone = "Marked on 10 days.";
+        QCOMPARE(toldOf(daysFrom({2026, 8, 31}, 99, {{"acedia", inTheFast}})).value("acedia"), alone);
+        QCOMPARE(toldOf(daysFrom({2026, 11, 16}, 91, {{"acedia", {0, 2, 5, 7, 10, 12, 15, 17, 18, 21}}})).value("acedia"), alone);
+        // With one marked in the summer and one long after Christmas, they do.
+        QCOMPARE(toldOf(daysFrom({2026, 8, 31}, 168, {{"acedia", inTheFast}, {"pride", {0, 167}}})).value("acedia"),
+                 QString("Marked on 10 days. More often on fast days than on others."));
+    }
+
+    // Thoughts that come on no day in particular are seldom told as if they did.
+    void chanceIsNotToldAsAPattern() {
+        int journals = 0;
+        QStringList mistaken;
+        for (quint32 seed = 1; seed <= 300; ++seed) {
+            QRandomGenerator dice(seed);
+            QMap<QString, QList<int>> marked;
+            for (const char *key : {"anger", "acedia"}) {
+                for (int day = 0; day < 90; ++day) {
+                    if (dice.bounded(100) < 20)
+                        marked[key] << day;
+                }
+            }
+            const QMap<QString, QString> told = toldOf(daysFrom({2026, 9, 1}, 90, marked));
+            for (const QString &words : told) {
+                ++journals;
+                if (words.count('.') > 1)
+                    mistaken << words;
+            }
+        }
+        QVERIFY(journals > 590);
+        QVERIFY2(mistaken.size() < journals / 20, qPrintable(QString::number(mistaken.size()) + '\n' + mistaken.join('\n')));
     }
 
     void emptyDateCreatesNoGhostFile() {
@@ -1840,6 +2055,7 @@ private slots:
         const QString summary = backend.formatConfessionSummary();
         QVERIFY(summary.contains(QStringLiteral("Impatience and distraction.")));
         QVERIFY(summary.contains(QStringLiteral("Spoke impatiently")));
+        QVERIFY(summary.contains(QStringLiteral("\nRecurring states: Restless (2), Distracted (1)\n")));
 
         // Marking confessed advances bookmark and clears notes, while preserving daily journal files.
         backend.markConfessedToday(true);
@@ -1847,6 +2063,60 @@ private slots:
         QVERIFY(backend.confessionNotes().isEmpty());
         QCOMPARE(backend.confessionItems().size(), 0);
         QCOMPARE(backend.totalEntries(), 2);
+    }
+
+    void confessionTellsWhichThoughtsCame() {
+        QTemporaryDir dir;
+        const QDate today(2026, 12, 21);
+        Backend backend(dir.path(), today);
+        const auto counted = [&backend] {
+            QStringList all;
+            for (const QVariant &count : backend.confessionThoughtCounts())
+                all << count.toMap().value("label").toString() + ' ' + count.toMap().value("count").toString();
+            return all.join(", ");
+        };
+
+        backend.toggleEveningThought("anger");
+        backend.toggleEveningThought("pride");
+        backend.setEveningExamination("Spoke impatiently.");
+        backend.previousDay();
+        // A day with nothing but a thought marked is gathered too.
+        backend.toggleEveningThought("anger");
+        backend.previousDay();
+        backend.toggleMorningThought("love");
+        backend.toggleMorningThought("avarice");
+        backend.goToToday();
+
+        QCOMPARE(backend.confessionItems().size(), 2);
+        QCOMPARE(backend.confessionItems().at(0).toMap().value("thoughts").toStringList(), QStringList({"Anger", "Pride"}));
+        QCOMPARE(backend.confessionItems().at(1).toMap().value("thoughts").toStringList(), QStringList("Anger"));
+        QCOMPARE(counted(), QString("Anger 2, Pride 1"));
+        QCOMPARE(backend.formatConfessionSummary(),
+                 QString("# Confession Preparation\nWindow: 2026-11-22 to 2026-12-21\n\n"
+                         "Recurring thoughts: Anger (2), Pride (1)\n\n"
+                         "## Examination of Conscience\n\n"
+                         "### 2026-12-21\nThoughts: Anger, Pride\nSpoke impatiently.\n\n"
+                         "### 2026-12-20\nThoughts: Anger\n"));
+
+        // What there was to guard against belongs to the mornings.
+        QSignalSpy changed(&backend, &Backend::confessionChanged);
+        backend.setIncludeMorningWatchfulness(true);
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(backend.confessionItems().size(), 3);
+        QCOMPARE(counted(), QString("Love of money 1, Anger 2, Pride 1"));
+
+        // What came before the last confession, or on days to come, isn't counted.
+        QVERIFY(write(dir.path() + "/2026-12-25.md", "---\nevening_thoughts: [lust]\n---\n"));
+        backend.markConfessedToday();
+        QCOMPARE(counted(), QString());
+        QVERIFY(!backend.formatConfessionSummary().contains("houghts"));
+        backend.refreshToday(QDate(2026, 12, 22));
+        backend.goToToday();
+        backend.toggleEveningThought("acedia");
+        QTRY_COMPARE(backend.totalEntries(), 5);
+        QCOMPARE(counted(), QString("Acedia 1"));
+        backend.setConfessionRange("all");
+        QCOMPARE(counted(), QString("Love of money 1, Anger 2, Acedia 1, Pride 1"));
     }
 
     void miniCalendarFiltersAndPatternsSummary() {
@@ -2434,7 +2704,7 @@ private slots:
         QTRY_VERIFY(app.find("sourcesList"));
         app.picture("sources");
         int known = 0;
-        for (const QVariantList &sources : {app.backend.quotedBooks(), app.backend.iconSources()}) {
+        for (const QVariantList &sources : {app.backend.quotedBooks(), QVariantList{app.backend.thoughtsBook()}, app.backend.iconSources()}) {
             for (const QVariant &value : sources) {
                 const QVariantMap source = value.toMap();
                 const QString author = source.value("author").toString();
@@ -2465,6 +2735,215 @@ private slots:
         }
         app.click(toggle);
         QTRY_VERIFY(!app.find("sourcesList"));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    void thoughtsAreMarkedOnThePage() {
+        QTemporaryDir dir;
+        const QDate today(2026, 12, 21);
+        const QString file = dir.path() + "/entries/2026-12-21.md";
+        TestWindow app(dir.path(), today);
+        QVERIFY(app.isReady());
+
+        app.press(Qt::Key_1, Qt::ControlModifier);
+        auto *morning = app.find("morningWatchfulness"), *evening = app.find("eveningExamination");
+        QVERIFY(morning && evening && morning->isVisible());
+        app.click(item(morning, "chip_vainglory"));
+        QCOMPARE(app.backend.morningThoughts(), QStringList("vainglory"));
+        QVERIFY(item(morning, "chip_vainglory")->property("active").toBool());
+        app.press(Qt::Key_2, Qt::ControlModifier);
+        QVERIFY(evening->isVisible());
+        auto *anger = item(evening, "chip_anger");
+        app.click(anger);
+        app.click(item(evening, "chip_pride"));
+        QVERIFY(anger->property("active").toBool() && !item(evening, "chip_vainglory")->property("active").toBool());
+        QVERIFY(!item(morning, "chip_anger")->property("active").toBool());
+        QVERIFY2(read(file).contains("\nmorning_thoughts: [vainglory]\nevening_thoughts: [anger, pride]\n"), read(file).constData());
+
+        // Resting on one shows what Evagrius says of it.
+        const auto words = [](QQuickItem *chip) { return chip->findChild<QObject *>("hoverWords"); };
+        QVERIFY(!words(item(evening, "chip_acedia")));
+        QTest::mouseMove(app.window, item(evening, "chip_acedia")->mapToScene(QPointF(8, 8)).toPoint());
+        QTRY_VERIFY(words(item(evening, "chip_acedia")) && words(item(evening, "chip_acedia"))->property("opened").toBool());
+        app.picture("hover-words");
+        const Thoughts::Thought &acedia = Thoughts::all().at(5);
+        QCOMPARE(words(item(evening, "chip_acedia"))->property("words").toString(), acedia.text);
+        QCOMPARE(words(item(evening, "chip_acedia"))->property("reference").toString(), acedia.reference);
+        // The states of the heart have none, and leaving takes them away.
+        auto *peaceful = item(app.find("eveningStateSelector"), "chip_peaceful");
+        QTest::mouseMove(app.window, peaceful->mapToScene(QPointF(8, 8)).toPoint());
+        QTRY_VERIFY(!words(item(evening, "chip_acedia")));
+        QTest::qWait(600);
+        QVERIFY(!words(peaceful));
+
+        // In the narrowest window they still fit, over the first chip and the last.
+        app.window->resize(app.window->minimumSize());
+        QTRY_COMPARE(app.window->contentItem()->width(), qreal(app.window->minimumWidth()));
+        app.find("mainFlick")->setProperty("contentY", 260);
+        for (const QString key : {"gluttony", "pride"}) {
+            auto *chip = item(evening, "chip_" + key);
+            QVERIFY(QQuickTest::qWaitForPolish(app.window));
+            QTest::mouseMove(app.window, chip->mapToScene(QPointF(8, 8)).toPoint());
+            QTRY_VERIFY(words(chip) && words(chip)->property("opened").toBool());
+            auto *shown = words(chip)->property("background").value<QQuickItem *>();
+            const QRectF place = shown->mapRectToScene(QRectF(0, 0, shown->width(), shown->height()));
+            QVERIFY(QRectF(QPointF(), app.window->size()).contains(place));
+            QVERIFY(!place.contains(chip->mapToScene(QPointF(8, 8))));
+            app.picture("hover-words-" + key);
+        }
+        app.window->resize(1140, 800);
+
+        // The list of days is in sight of anyone, so it tells of none, nor of
+        // anything else that is kept for confession.
+        app.backend.previousDay();
+        app.backend.toggleEveningThought("lust");
+        app.backend.setEveningExamination("Looked back.");
+        app.backend.setMorningWatchfulness("The road past the inn.");
+        QVERIFY(app.backend.saveNow());
+        const auto listed = [&app] { return app.backend.entries().at(1).toMap(); };
+        QCOMPARE(listed().value("dateIso").toString(), QString("2026-12-20"));
+        QVERIFY(listed().value("states").toStringList().isEmpty() && listed().value("excerpt").toString().isEmpty());
+        QVERIFY(listed().value("hasEvening").toBool());
+        app.backend.setEveningEntrusting("Tomorrow is Yours.");
+        QVERIFY(app.backend.saveNow());
+        QCOMPARE(listed().value("excerpt").toString(), QString("Tomorrow is Yours."));
+
+        // Another day shows its own, and each comes back with its day.
+        QTRY_VERIFY(!anger->property("active").toBool());
+        app.press(Qt::Key_T, Qt::ControlModifier);
+        QTRY_VERIFY(anger->property("active").toBool());
+        // Another click takes the mark away again.
+        app.click(anger);
+        QCOMPARE(app.backend.eveningThoughts(), QStringList("pride"));
+        app.click(item(evening, "chip_pride"));
+        QVERIFY2(!read(file).contains("evening_thoughts"), read(file).constData());
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    void patternsTellWhenTheThoughtsCome() {
+        QTemporaryDir dir;
+        const QDate today(2026, 12, 21);
+        TestWindow app(dir.path(), today);
+        QVERIFY(app.isReady());
+        auto *told = app.find("thoughtRhythms");
+        QVERIFY(told);
+        const auto words = [&app] {
+            return app.backend.thoughtPatterns().value("rhythms").toList().value(0).toMap().value("words").toString();
+        };
+
+        // Nothing is said, nor asked for, before anything is marked.
+        app.backend.setMorningGratitude("Snow.");
+        QVERIFY(app.backend.saveNow());
+        app.press(Qt::Key_M, Qt::ControlModifier);
+        QVERIFY(app.find("patternsView")->isVisible() && !told->isVisible());
+        app.backend.toggleMorningThought("anger");
+        QVERIFY(told->isVisible() && app.find("noRhythmYet")->isVisible());
+        app.backend.toggleMorningThought("anger");
+        QVERIFY(!told->isVisible());
+        for (int daysAgo : {0, 1, 3}) {
+            app.backend.selectDate(today.addDays(-daysAgo).toString(Qt::ISODate));
+            app.backend.toggleEveningThought("anger");
+            QVERIFY(told->isVisible());
+            QCOMPARE(app.find("noRhythmYet")->isVisible(), daysAgo < 3);
+        }
+        QCOMPARE(words(), QString("Marked on 3 days."));
+        app.picture("rhythms");
+
+        // It keeps to the range that is chosen.
+        app.backend.refreshToday(QDate(2027, 1, 18));
+        QCOMPARE(app.backend.thoughtPatterns().value("rhythms").toList().size(), 0);
+        QVERIFY(app.find("noRhythmYet")->isVisible());
+        app.backend.setPatternsRange("month");
+        QVERIFY(!told->isVisible());
+        app.backend.setPatternsRange("all");
+        QCOMPARE(words(), QString("Marked on 3 days."));
+        QVERIFY(told->isVisible() && !app.find("noRhythmYet")->isVisible());
+
+        // It follows the language, and so does the summary for confession.
+        app.backend.setConfessionRange("all");
+        QVERIFY(write(dir.path() + "/language", "da\n"));
+        QTRY_COMPARE(words(), QString("Markeret på 3 dage."));
+        QVERIFY2(app.backend.formatConfessionSummary().contains("\nTilbagevendende tanker: Vrede (3)\n"),
+                 qPrintable(app.backend.formatConfessionSummary()));
+        QCOMPARE(app.find("chip_anger")->property("label").toString(), QString("Vrede"));
+        QCOMPARE(app.find("chip_peaceful")->property("label").toString(), QString("Fredfyldt"));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    void confessionStaysCovered() {
+        QTemporaryDir dir;
+        const QDate today(2026, 12, 21);
+        {
+            Backend earlier(dir.path() + "/entries", today);
+            earlier.setEveningExamination("Spoke impatiently.");
+            earlier.toggleEveningThought("anger");
+            earlier.setConfessionNotes("Haste.");
+            QVERIFY(earlier.settle());
+        }
+        TestWindow app(dir.path(), today);
+        QVERIFY(app.isReady());
+        auto *view = app.find("confessionView"), *page = app.find("confessionPage"), *cover = app.find("confessionCover"),
+             *notes = app.find("confessionNotesEditor"), *gathered = app.find("gatheredExaminations");
+        QVERIFY(view && page && cover && notes && gathered);
+
+        // On arriving. What lies over the page gets the Space first.
+        app.press(Qt::Key_K, Qt::ControlModifier);
+        QVERIFY(view->isVisible() && cover->isVisible() && !page->isVisible());
+        auto *help = app.window->findChild<QObject *>("help");
+        app.press(Qt::Key_F1);
+        QTRY_VERIFY(help->property("opened").toBool());
+        app.press(Qt::Key_Space);
+        QVERIFY(!page->isVisible());
+        app.press(Qt::Key_Escape);
+        QTRY_VERIFY(!help->property("visible").toBool());
+        app.press(Qt::Key_Space);
+        QVERIFY(page->isVisible() && !cover->isVisible() && !gathered->isVisible());
+        app.click(app.find("gatheredToggle"));
+        QVERIFY(gathered->isVisible());
+        QCOMPARE(app.find("thoughtsTally")->property("text").toString(), QString("Anger · 1"));
+        app.picture("confession-gathered");
+
+        // On leaving, so it is when coming back.
+        app.press(Qt::Key_K, Qt::ControlModifier);
+        app.press(Qt::Key_K, Qt::ControlModifier);
+        QVERIFY(view->isVisible() && !page->isVisible());
+        // A click anywhere on the page lifts it too.
+        auto *flick = app.find("mainFlick");
+        QTest::mouseClick(app.window, Qt::LeftButton, {}, flick->mapToScene(QPointF(flick->width() / 2, flick->height() - 40)).toPoint());
+        QVERIFY(page->isVisible() && !gathered->isVisible());
+
+        // Not while it is in use, however long that takes.
+        view->setProperty("coverAfter", 60);
+        notes->forceActiveFocus();
+        notes->setProperty("cursorPosition", notes->property("text").toString().size());
+        app.type(" And pride");
+        QTest::qWait(200);
+        QVERIFY(page->isVisible() && notes->hasActiveFocus());
+        // But a while after turning to another window. The pen is put down, so
+        // the Space that lifts the cover isn't written, nor anything before it.
+        QWindow other;
+        other.resize(200, 200);
+        other.show();
+        other.requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(&other));
+        QTRY_VERIFY(!page->isVisible());
+        app.window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(app.window));
+        app.type("xyz");
+        app.press(Qt::Key_Space);
+        QVERIFY(page->isVisible());
+        QCOMPARE(app.backend.confessionNotes(), QString("Haste. And pride"));
+        QCOMPARE(notes->property("text").toString(), QString("Haste. And pride"));
+        // Coming back in time leaves it open.
+        view->setProperty("coverAfter", 400);
+        other.requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(&other));
+        app.window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(app.window));
+        QTest::qWait(600);
+        QVERIFY(page->isVisible());
+        QVERIFY(app.backend.settle());
+        QCOMPARE(read(dir.path() + "/confession-prep.md").trimmed(), QByteArray("Haste. And pride"));
         QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
     }
 
@@ -2590,12 +3069,14 @@ private slots:
         QTest::keyClick(window, Qt::Key_K, Qt::ControlModifier);
         auto *gathered = item(window->contentItem(), "gatheredExaminations");
         auto *toggle = item(window->contentItem(), "gatheredToggle");
-        QVERIFY(gathered && toggle && !gathered->isVisible());
-        QTest::mouseClick(window, Qt::LeftButton, {}, toggle->mapToScene(QPointF(5, 5)).toPoint());
+        QTest::keyClick(window, Qt::Key_Space);
+        QVERIFY(gathered && toggle && toggle->isVisible() && !gathered->isVisible());
+        app.click(toggle);
         QVERIFY(gathered->isVisible());
         QTest::keyClick(window, Qt::Key_Escape);
         QTest::keyClick(window, Qt::Key_K, Qt::ControlModifier);
-        QVERIFY(!gathered->isVisible());
+        QTest::keyClick(window, Qt::Key_Space);
+        QVERIFY(toggle->isVisible() && !gathered->isVisible());
 
         // Resetting the prompts also clears a field the user has typed in.
         QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);

@@ -257,14 +257,14 @@ Rectangle {
                     spacing: root.winRoot.px(5)
 
                     Repeater {
-                        model: ["peaceful", "grateful", "watchful", "hopeful", "distracted", "restless", "heavy"]
+                        model: root.winRoot.heartStates
                         delegate: Pill {
                             winRoot: root.winRoot
                             small: true
-                            required property string modelData
-                            label: root.winRoot.stateLabel(modelData)
-                            active: backend.stateFilter === modelData
-                            onClicked: backend.setStateFilter(active ? "" : modelData)
+                            required property var modelData
+                            label: modelData.label
+                            active: backend.stateFilter === modelData.key
+                            onClicked: backend.setStateFilter(active ? "" : modelData.key)
                         }
                     }
                 }

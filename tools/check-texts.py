@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """Compare every text the app quotes with the page it is quoted from.
 
-usage: tools/check-texts.py [--cache DIR] [NUMBER…]
+usage: tools/check-texts.py [--cache DIR] [TEXT…]
 
-Opens the page each text names and looks for it there word for word. Run it when
-a text changes; the numbers check only those texts. It needs the internet, and
-takes several minutes the first time: CCEL asks for ten seconds between pages.
+Opens the page each text names and looks for it there word for word: the sayings,
+by their numbers, and what Evagrius says of the eight thoughts, by their names
+("anger"). Run it when a text changes, with or without the ones to check. It needs
+the internet, and takes several minutes the first time: CCEL asks for ten seconds
+between pages.
 
-Two kinds of page are read. CCEL's are typed out, so a text must stand on them
-exactly. The Internet Archive's are photographs with a machine's reading of them,
-which slips now and then, so each book is read in every copy listed for it, and a
-word counts when one copy reads it so in its own place. Where none does, look at
-the photograph, and say so in LOOKED_AT. The text must begin on the page whose
-printed number is given.
+Two kinds of page are read. CCEL's and Fr. Luke Dysinger's are typed out, so a text
+must stand on them exactly. The Internet Archive's are photographs with a machine's
+reading of them, which slips now and then, so each book is read in every copy listed
+for it, and a word counts when one copy reads it so in its own place. Where none
+does, look at the photograph, and say so in LOOKED_AT. The text must begin on the
+page whose printed number is given.
 
 Case, accents, punctuation and hyphens are not compared. "…" stands for words
 left out, and the parts around it must follow each other on the page.
@@ -105,8 +107,25 @@ class Library:
         return body
 
 
+def dysingers_page(library, url):
+    """The words of one of Fr. Luke Dysinger's pages, which have the Greek beside the
+    English. What he adds in brackets, and the terms he explains, are left out."""
+    page, _, chapter = url.partition("#")
+    page = library.get(page).decode("cp1252", "replace")
+    # From the chapter's own mark to the next one's.
+    marks = [m for m in re.finditer(r'<a\b[^>]*\bname="?([^">]+)', page, flags=re.I)]
+    at = next((i for i, mark in enumerate(marks) if mark[1] == chapter), None)
+    if at is None:
+        raise ValueError(f"no chapter {chapter} on this page")
+    after = next((mark.start() for mark in marks[at:] if mark[1] != chapter), len(page))
+    page = html.unescape(re.sub(r"<[^>]*>", "", page[marks[at].start():after]))
+    return words(re.sub(r"\[[^\]]*\]-?|\([^)]*\)", " ", page))
+
+
 def typed_page(library, url):
     """The words of a CCEL page, without its notes."""
+    if urlsplit(url).hostname == "www.ldysinger.com":
+        return dysingers_page(library, url)
     page = library.get(url).decode("utf-8", "replace")
     start = page.find('class="book-content"')
     if start < 0:
@@ -309,15 +328,19 @@ def main():
     parser = argparse.ArgumentParser(description="Compare the texts the app quotes with their pages.")
     parser.add_argument("--cache", type=Path, default=Path.home() / ".cache" / "nepsis-texts",
                         help="folder that keeps the pages fetched")
-    parser.add_argument("numbers", nargs="*", type=int, help="check only the texts with these numbers")
+    parser.add_argument("texts", nargs="*", metavar="TEXT", help="check only these, by number or name")
     args = parser.parse_args()
 
-    books = json.loads((DATA / "books.json").read_text(encoding="utf-8"))
-    texts = json.loads((DATA / "sayings.json").read_text(encoding="utf-8"))["sayings"]
-    if args.numbers:
-        if unknown := set(args.numbers) - {t["id"] for t in texts}:
+    def read(name):
+        return json.loads((DATA / name).read_text(encoding="utf-8"))
+
+    books = read("books.json")
+    texts = read("sayings.json")["sayings"]
+    texts += [{"id": thought["key"], **thought} for thought in read("thoughts.json")["thoughts"]]
+    if args.texts:
+        if unknown := set(args.texts) - {str(t["id"]) for t in texts}:
             parser.error(f"there is no text {min(unknown)}")
-        texts = [t for t in texts if t["id"] in args.numbers]
+        texts = [t for t in texts if str(t["id"]) in args.texts]
     library = Library(args.cache)
     scans = {}
 
@@ -342,7 +365,7 @@ def main():
         results = [r for site in pool.map(check, sites) for r in site]
 
     wrong = 0
-    for entry, problems in sorted(results, key=lambda r: r[0]["id"]):
+    for entry, problems in sorted(results, key=lambda r: str(r[0]["id"])):
         problems = [p for p in problems if (entry["id"], p) not in LOOKED_AT]
         if problems:
             wrong += 1

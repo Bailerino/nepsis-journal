@@ -44,6 +44,9 @@ PatristicQuote forDay(const QDate &date, CalendarStyle style = CalendarStyle::Re
 QVector<PatristicQuote> roundFor(const QDate &date, CalendarStyle style = CalendarStyle::RevisedJulian,
                                  const QVector<PatristicQuote> &own = {});
 
+// The saying with this number, or an empty one.
+PatristicQuote numbered(int id);
+
 // The page a day's saying stands on. Empty unless it is one of the app's.
 QString linkFor(int id, const QString &text);
 

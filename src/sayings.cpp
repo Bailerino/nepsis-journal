@@ -246,6 +246,14 @@ const QVector<QuotedBook> &books() {
     return collection().books;
 }
 
+PatristicQuote numbered(int id) {
+    for (const PatristicQuote &quote : all()) {
+        if (quote.id == id)
+            return quote;
+    }
+    return {};
+}
+
 PatristicQuote forDay(const QDate &date, CalendarStyle style) {
     const LiturgicalDay day = Liturgical::dayInfo(date, style);
     return withIconOf(day, all().at(openingOn(day, style)));

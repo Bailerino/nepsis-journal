@@ -13,6 +13,10 @@ ColumnLayout {
     property string editorObjectName: ""
     property int minEditorHeight: winRoot.px(64)
     property string actionLabel: ""
+    // What can be answered with a chip, before any words.
+    property var choices: []
+    property var chosen: []
+    signal choiceToggled(string key)
     signal edited(string value)
     signal actionClicked()
     signal writingStarted()
@@ -59,6 +63,17 @@ ColumnLayout {
         wrapMode: Text.Wrap
         // A step quieter than the answer, which is the user's own.
         color: root.winRoot.textSecondary
+    }
+
+    Chips {
+        Layout.fillWidth: true
+        Layout.topMargin: root.winRoot.px(4)
+        visible: root.choices.length > 0
+        winRoot: root.winRoot
+        small: true
+        choices: root.choices
+        chosen: root.chosen
+        onToggled: function(key) { root.choiceToggled(key) }
     }
 
     Item {

@@ -59,6 +59,7 @@ ApplicationWindow {
     property string activeView: typeof initialView !== "undefined" ? initialView : "journal"
     // The journal and the Church's day are each open on a date of their own.
     readonly property bool onTheDay: activeView === "day"
+    readonly property bool confessionCovered: activeView === "confession" && confessionView.covered
     readonly property date shownDate: onTheDay ? backend.churchDay.date : backend.currentDate
     // Beside the page when there is room for both. In a narrow window it is a
     // drawer over the page instead, closed until asked for.
@@ -72,10 +73,15 @@ ApplicationWindow {
     property real drawerSlide: drawerOpen ? 0 : 1
     Behavior on drawerSlide { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
-    // A new page fades in, so a change of day or view doesn't flash. The pen is
-    // put down first: an editor out of sight would still take what is typed.
-    onActiveViewChanged: {
+    // The page takes the keyboard: an editor out of sight would still take what
+    // is typed.
+    function putDownPen() {
         mainFlick.forceActiveFocus()
+    }
+
+    // A new page fades in, so a change of day or view doesn't flash.
+    onActiveViewChanged: {
+        putDownPen()
         pageFade.restart()
     }
     onModeChanged: pageFade.restart()
@@ -181,17 +187,20 @@ ApplicationWindow {
         return backend.formatShortDate(dateObj, withYear === true)
     }
 
+    // The chips, named in the desktop's language.
+    readonly property var heartStates: {
+        void(translator.language)
+        return backend.heartStates
+    }
+    readonly property var eightThoughts: {
+        void(translator.language)
+        return backend.eightThoughts
+    }
+
+    // A word of the user's own, put in a file by hand, is its own label.
     function stateLabel(key) {
-        switch (key) {
-        case "peaceful": return qsTr("Peaceful")
-        case "grateful": return qsTr("Grateful")
-        case "watchful": return qsTr("Watchful")
-        case "hopeful": return qsTr("Hopeful")
-        case "distracted": return qsTr("Distracted")
-        case "restless": return qsTr("Restless")
-        case "heavy": return qsTr("Heavy")
-        default: return key
-        }
+        const known = heartStates.find(function(state) { return state.key === key })
+        return known ? known.label : key
     }
 
     // Nepsis was started again while this window is open: show what was asked
@@ -252,8 +261,7 @@ ApplicationWindow {
     Shortcut {
         sequence: "Escape"
         // The sidebar's search closes first, by its own key.
-        enabled: (win.activeView !== "journal" || win.drawerOpen) && !sidebar.typing
-                 && !iconLightbox.opened && !helpOverlay.opened && !unsavedDialog.opened
+        enabled: (win.activeView !== "journal" || win.drawerOpen) && !sidebar.typing && win.inFront
         onActivated: win.drawerOpen ? win.drawerOpen = false : win.openJournalView()
     }
     Shortcut { sequence: "Ctrl+B"; onActivated: win.toggleSidebar() }
@@ -274,9 +282,14 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+?"; onActivated: helpOverlay.opened ? helpOverlay.close() : helpOverlay.open() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: win.close() }
 
+    // Nothing lies over the page: no icon, list of shortcuts, or question.
+    readonly property bool inFront: !iconLightbox.opened && !helpOverlay.opened && !unsavedDialog.opened
+
+    Shortcut { sequence: "Space"; enabled: win.confessionCovered && win.inFront; onActivated: confessionView.covered = false }
+
     // The Day is read and not written on, so there the bare keys turn the page.
     // The sidebar's search, while it is typed in, keeps them for itself.
-    readonly property bool reading: onTheDay && !iconLightbox.opened && !helpOverlay.opened && !unsavedDialog.opened
+    readonly property bool reading: onTheDay && inFront
     Shortcut { sequences: ["Space", "PgDown"]; enabled: win.reading; onActivated: win.scrollBy(mainFlick.height * 0.85) }
     Shortcut { sequences: ["Shift+Space", "PgUp"]; enabled: win.reading; onActivated: win.scrollBy(-mainFlick.height * 0.85) }
     Shortcut { sequence: "Down"; enabled: win.reading; onActivated: win.scrollBy(win.px(72)) }
@@ -574,12 +587,14 @@ ApplicationWindow {
                         policy: ScrollBar.AsNeeded
                     }
 
-                    // A click on the bare page puts the pen down.
+                    // A click on the bare page puts the pen down, and one on the
+                    // cover of the confession lifts it.
                     MouseArea {
+                        objectName: "barePage"
                         width: mainFlick.width
                         height: Math.max(mainFlick.height, mainFlick.contentHeight)
-                        enabled: win.activeView === "journal"
-                        onClicked: mainFlick.forceActiveFocus()
+                        enabled: win.activeView === "journal" || win.confessionCovered
+                        onClicked: win.confessionCovered ? confessionView.covered = false : win.putDownPen()
                     }
 
                     // The day's page.
@@ -832,7 +847,9 @@ ApplicationWindow {
                         Item { Layout.fillWidth: true }
 
                         Label {
-                            text: win.onTheDay ? qsTr("Space Read On  ·  F1 Shortcuts") : qsTr("Ctrl+I Contemplate Icon  ·  F1 Shortcuts")
+                            text: win.onTheDay ? qsTr("Space Read On  ·  F1 Shortcuts")
+                                : win.confessionCovered ? qsTr("Space Uncover  ·  F1 Shortcuts")
+                                : qsTr("Ctrl+I Contemplate Icon  ·  F1 Shortcuts")
                             font.pixelSize: win.textCaption
                             color: win.textMuted
                         }

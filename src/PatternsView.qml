@@ -7,7 +7,12 @@ ColumnLayout {
     required property var winRoot
     signal openDateRequested(string dateIso)
 
-    readonly property var summary: backend.patternsData
+    // Each looks through the whole journal, so only while the page is open.
+    readonly property var summary: visible ? backend.patternsData : ({})
+    readonly property var thoughts: {
+        void(translator.language)
+        return visible ? backend.thoughtPatterns : { marked: false, rhythms: [] }
+    }
 
     spacing: winRoot.px(30)
 
@@ -153,6 +158,89 @@ ColumnLayout {
                     color: root.winRoot.textMuted
                 }
             }
+        }
+    }
+
+    Hairline {
+        winRoot: root.winRoot
+        visible: eightThoughts.visible
+    }
+
+    // When each of the eight thoughts tends to come: told in words, and in the
+    // order the Fathers name them, never ranked.
+    ColumnLayout {
+        id: eightThoughts
+        objectName: "thoughtRhythms"
+        Layout.fillWidth: true
+        visible: root.thoughts.marked
+        spacing: root.winRoot.px(12)
+
+        Eyebrow {
+            winRoot: root.winRoot
+            text: qsTr("THE EIGHT THOUGHTS")
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.bottomMargin: root.winRoot.px(6)
+            spacing: root.winRoot.px(4)
+
+            Label {
+                Layout.fillWidth: true
+                text: backend.thoughtsSaying.text
+                font.family: root.winRoot.serifFont
+                font.pixelSize: root.winRoot.textWriting
+                font.italic: true
+                wrapMode: Text.Wrap
+                color: root.winRoot.textSecondary
+            }
+            PageLink {
+                Layout.fillWidth: true
+                text: qsTr("%1 · %2").arg(backend.thoughtsSaying.author).arg(backend.thoughtsSaying.source)
+                link: backend.thoughtsSaying.link
+                font.pixelSize: root.winRoot.px(12)
+                restingColor: root.winRoot.textMuted
+            }
+        }
+
+        Repeater {
+            model: root.thoughts.rhythms
+
+            delegate: RowLayout {
+                id: rhythm
+                required property var modelData
+                Layout.fillWidth: true
+                spacing: root.winRoot.px(14)
+
+                Label {
+                    Layout.preferredWidth: root.winRoot.px(104)
+                    Layout.alignment: Qt.AlignBaseline
+                    text: rhythm.modelData.name
+                    font.family: root.winRoot.serifFont
+                    font.pixelSize: root.winRoot.px(17)
+                    wrapMode: Text.Wrap
+                    color: theme.foreground
+                }
+                Label {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignBaseline
+                    text: rhythm.modelData.words
+                    font.pixelSize: root.winRoot.textUi
+                    lineHeight: 1.25
+                    wrapMode: Text.Wrap
+                    color: root.winRoot.textSecondary
+                }
+            }
+        }
+
+        Label {
+            objectName: "noRhythmYet"
+            Layout.fillWidth: true
+            visible: root.thoughts.rhythms.length === 0
+            text: qsTr("Once a thought has been marked on three days, this page says when it tends to come.")
+            font.pixelSize: root.winRoot.textUi
+            wrapMode: Text.Wrap
+            color: root.winRoot.textMuted
         }
     }
 

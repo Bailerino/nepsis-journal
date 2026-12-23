@@ -22,6 +22,8 @@
         <file alias="Hairline.qml">Hairline.qml</file>
         <file alias="RemoveMark.qml">RemoveMark.qml</file>
         <file alias="PromptCard.qml">PromptCard.qml</file>
+        <file alias="Chips.qml">Chips.qml</file>
+        <file alias="HoverWords.qml">HoverWords.qml</file>
         <file alias="PromptSection.qml">PromptSection.qml</file>
         <file alias="IntercessionsView.qml">IntercessionsView.qml</file>
         <file alias="ConfessionPrepView.qml">ConfessionPrepView.qml</file>
@@ -45,6 +47,7 @@
         <file alias="data/saints.json">data/saints.json</file>
         <file alias="data/sayings.json">data/sayings.json</file>
         <file alias="data/scripture.txt">data/scripture.txt</file>
+        <file alias="data/thoughts.json">data/thoughts.json</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/da.json">i18n/da.json</file>
     </qresource>

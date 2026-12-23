@@ -13,12 +13,14 @@
 #include "sayings.h"
 #include "settingsfile.h"
 #include "textfile.h"
+#include "thoughts.h"
 
 #include <QDate>
 #include <QElapsedTimer>
 #include <QFileSystemWatcher>
 #include <QMap>
 #include <QObject>
+#include <QSpan>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
@@ -59,8 +61,15 @@ class Backend : public QObject {
     Q_PROPERTY(QString appointedReadings READ appointedReadings NOTIFY liturgicalChanged)
     Q_PROPERTY(ChurchDay *churchDay READ churchDay CONSTANT)
 
+    // The chips a day is marked with, each { key, label }, and a thought with
+    // the words and the reference it is described by.
+    Q_PROPERTY(QVariantList heartStates READ heartStates CONSTANT)
+    Q_PROPERTY(QVariantList eightThoughts READ eightThoughts CONSTANT)
+
     Q_PROPERTY(QStringList morningStates READ morningStates NOTIFY entryChanged)
     Q_PROPERTY(QStringList eveningStates READ eveningStates NOTIFY entryChanged)
+    Q_PROPERTY(QStringList morningThoughts READ morningThoughts NOTIFY entryChanged)
+    Q_PROPERTY(QStringList eveningThoughts READ eveningThoughts NOTIFY entryChanged)
 
     Q_PROPERTY(QString morningGratitude READ morningGratitude WRITE setMorningGratitude NOTIFY entryChanged)
     Q_PROPERTY(QString morningWatchfulness READ morningWatchfulness WRITE setMorningWatchfulness NOTIFY entryChanged)
@@ -118,8 +127,9 @@ class Backend : public QObject {
     Q_PROPERTY(QString eveningReminderTime READ eveningReminderTime NOTIFY remindersChanged)
     Q_PROPERTY(QString reminderError READ reminderError NOTIFY remindersChanged)
 
-    // Where the sayings and the icons come from.
+    // Where the sayings, the words on the thoughts and the icons come from.
     Q_PROPERTY(QVariantList quotedBooks READ quotedBooks CONSTANT)
+    Q_PROPERTY(QVariantMap thoughtsBook READ thoughtsBook CONSTANT)
     Q_PROPERTY(QVariantList iconSources READ iconSources CONSTANT)
 
     // Confession Preparation
@@ -130,10 +140,15 @@ class Backend : public QObject {
     Q_PROPERTY(bool confessionNotesLocked READ confessionNotesLocked NOTIFY confessionNotesChanged)
     Q_PROPERTY(QVariantList confessionItems READ confessionItems NOTIFY confessionChanged)
     Q_PROPERTY(QVariantList confessionStateCounts READ confessionStateCounts NOTIFY confessionChanged)
+    Q_PROPERTY(QVariantList confessionThoughtCounts READ confessionThoughtCounts NOTIFY confessionChanged)
 
     // Looking Back Patterns
     Q_PROPERTY(QString patternsRange READ patternsRange WRITE setPatternsRange NOTIFY patternsChanged)
     Q_PROPERTY(QVariantMap patternsData READ patternsData NOTIFY patternsChanged)
+    // { marked, rhythms }: whether any thought was marked in the range, and the
+    // { name, words } of each that has come often enough to say when.
+    Q_PROPERTY(QVariantMap thoughtPatterns READ thoughtPatterns NOTIFY patternsChanged)
+    Q_PROPERTY(QVariantMap thoughtsSaying READ thoughtsSaying CONSTANT)
 
 public:
     explicit Backend(const QString &storageDirectory = JournalStore::defaultDirectory(),
@@ -164,8 +179,12 @@ public:
     QString appointedReadings() const { return ChurchDay::readingsInShort(m_liturgical, m_calendarStyle, m_archdiocese); }
     ChurchDay *churchDay() { return &m_churchDay; }
 
+    QVariantList heartStates() const;
+    QVariantList eightThoughts() const;
     QStringList morningStates() const { return m_entry.morningStates; }
     QStringList eveningStates() const { return m_entry.eveningStates; }
+    QStringList morningThoughts() const { return m_entry.morningThoughts; }
+    QStringList eveningThoughts() const { return m_entry.eveningThoughts; }
 
     QString morningGratitude() const { return m_entry.morningGratitude; }
     QString morningWatchfulness() const { return m_entry.morningWatchfulness; }
@@ -216,6 +235,7 @@ public:
     QString reminderError() const { return m_reminders.errorMessage(); }
 
     QVariantList quotedBooks() const;
+    QVariantMap thoughtsBook() const;
     QVariantList iconSources() const;
 
     QString lastConfessionDate() const { return m_lastConfessionDate.isValid() ? m_lastConfessionDate.toString(Qt::ISODate) : QString(); }
@@ -225,9 +245,12 @@ public:
     bool confessionNotesLocked() const { return !m_notes.problem().isEmpty(); }
     QVariantList confessionItems() const;
     QVariantList confessionStateCounts() const;
+    QVariantList confessionThoughtCounts() const;
 
     QString patternsRange() const { return m_patternsRange; }
     QVariantMap patternsData() const;
+    QVariantMap thoughtPatterns() const;
+    QVariantMap thoughtsSaying() const;
 
     Q_INVOKABLE void selectDate(const QString &isoDate);
     Q_INVOKABLE void previousDay();
@@ -246,6 +269,8 @@ public:
 
     Q_INVOKABLE void toggleMorningState(const QString &stateKey);
     Q_INVOKABLE void toggleEveningState(const QString &stateKey);
+    Q_INVOKABLE void toggleMorningThought(const QString &key);
+    Q_INVOKABLE void toggleEveningThought(const QString &key);
 
     Q_INVOKABLE void setMorningGratitude(const QString &text);
     Q_INVOKABLE void setMorningWatchfulness(const QString &text);
@@ -338,7 +363,7 @@ private:
     void loadDate(const QDate &date);
     bool leaveDay();
     void setAnswer(QString JournalEntry::*answer, const QString &text);
-    void toggleState(QStringList JournalEntry::*states, const QString &stateKey);
+    void toggleChip(QStringList JournalEntry::*marked, const QStringList &chips, const QString &key);
 
     bool unsaved() const;
     void scheduleSave();
@@ -372,7 +397,11 @@ private:
     void report(const QString &path, bool saving, const QString &why);
     void reportFailure(const QString &path, const QString &why);
 
+    // The written days from this one to today, the latest first. From the very
+    // first when there is no date.
+    QSpan<const JournalEntry> daysSince(const QDate &start) const;
     QDate confessionWindowStart() const;
+    QDate patternsWindowStart() const;
     const QVector<CommemorationEntry> *pomyanikListFor(const QString &category) const;
 
     JournalStore m_store;
