@@ -57,7 +57,7 @@ Popup {
                 Layout.fillWidth: true
                 flow: root.wide ? GridLayout.TopToBottom : GridLayout.LeftToRight
                 columns: root.wide ? 2 : 1
-                rows: root.wide ? 10 : 19
+                rows: root.wide ? 10 : 20
                 columnSpacing: root.winRoot.px(24)
                 rowSpacing: root.winRoot.px(9)
 
@@ -65,6 +65,7 @@ Popup {
                     model: [
                         { keys: "Ctrl+1 / 2 / 3", action: qsTr("Morning, Evening, or Reflection") },
                         { keys: "Tab", action: qsTr("Start writing") },
+                        { keys: "Arrows / Space", action: qsTr("Go along the buttons, and press one") },
                         { keys: "Alt+Left / Right", action: qsTr("Previous or next day") },
                         { keys: "Ctrl+T", action: qsTr("Return to today") },
                         { keys: "Ctrl+G", action: qsTr("The Day: feast, fast, and readings") },

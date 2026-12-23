@@ -32,7 +32,8 @@ Rectangle {
     // nothing out of sight keeps hiding days from the list.
     function closeSearch() {
         searchField.text = ""
-        searchField.focus = false
+        if (typing)
+            winRoot.putDownPen()
         backend.setHistoryFilter("all")
         backend.setStateFilter("")
         searchOpen = false
@@ -91,7 +92,12 @@ Rectangle {
             visible: !root.searchOpen || root.height >= root.winRoot.px(760)
             spacing: 0
 
+            Steps {
+                id: navSteps
+                buttons: navItems
+            }
             Repeater {
+                id: navItems
                 model: [
                     { key: "journal", objName: "navJournal", label: qsTr("Journal"), keys: "Esc" },
                     { key: "day", objName: "navDay", label: qsTr("The Day"), keys: "Ctrl+G" },
@@ -99,12 +105,14 @@ Rectangle {
                     { key: "intercessions", objName: "navIntercessions", label: qsTr("Intercessions"), keys: "Ctrl+P" },
                     { key: "confession", objName: "navConfession", label: qsTr("Confession"), keys: "Ctrl+K" },
                     { key: "patterns", objName: "navPatterns", label: qsTr("Patterns"), keys: "Ctrl+M" },
-                    { key: "settings", objName: "navSettings", label: qsTr("Rule"), keys: "Ctrl+," }
+                    { key: "settings", objName: "navSettings", label: qsTr("Rule & Settings"), keys: "Ctrl+," }
                 ]
 
                 delegate: Item {
                     id: navItem
                     required property var modelData
+                    required property int index
+                    readonly property alias press: navPress
                     readonly property bool active: root.winRoot.activeView === modelData.key
                     objectName: modelData.objName
                     Layout.fillWidth: true
@@ -148,10 +156,22 @@ Rectangle {
                     }
 
                     HoverHandler { id: navHover }
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.viewSelected(navItem.modelData.key)
+                    Press {
+                        id: navPress
+                        winRoot: root.winRoot
+                        outside: 0
+                        name: navItem.modelData.label
+                        role: Accessible.PageTab
+                        on: navItem.active
+                        steps: navSteps
+                        place: navItem.index
+                        onClicked: {
+                            // The keyboard goes on to the page, also when it is
+                            // open already.
+                            if (activeFocus)
+                                root.winRoot.putDownPen()
+                            root.viewSelected(navItem.modelData.key)
+                        }
                     }
                 }
             }
@@ -218,6 +238,8 @@ Rectangle {
                         selectedTextColor: theme.accentForeground
                         font.pixelSize: root.winRoot.textUi
                         clip: true
+                        activeFocusOnTab: true
+                        Accessible.name: qsTr("Search reflections…")
                         onTextChanged: {
                             backend.setSearchQuery(text)
                             historyList.currentIndex = -1
@@ -248,7 +270,7 @@ Rectangle {
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
                         height: 1
-                        color: searchField.activeFocus ? theme.accent : root.winRoot.borderStrong
+                        color: searchField.activeFocus ? theme.accent : theme.outline
                     }
                 }
 
@@ -256,7 +278,12 @@ Rectangle {
                     Layout.fillWidth: true
                     spacing: root.winRoot.px(5)
 
+                    Steps {
+                        id: filterSteps
+                        buttons: filters
+                    }
                     Repeater {
+                        id: filters
                         model: [
                             { key: "all", label: qsTr("All") },
                             { key: "morning", label: qsTr("Morning") },
@@ -268,6 +295,10 @@ Rectangle {
                             small: true
                             required property var modelData
                             label: modelData.label
+                            required property int index
+                            role: Accessible.RadioButton
+                            steps: filterSteps
+                            place: index
                             active: backend.historyFilter === modelData.key
                             onClicked: backend.setHistoryFilter(modelData.key)
                         }
@@ -278,13 +309,22 @@ Rectangle {
                     Layout.fillWidth: true
                     spacing: root.winRoot.px(5)
 
+                    Steps {
+                        id: stateSteps
+                        buttons: states
+                    }
                     Repeater {
+                        id: states
                         model: root.winRoot.heartStates
                         delegate: Pill {
                             winRoot: root.winRoot
                             small: true
                             required property var modelData
                             label: modelData.label
+                            required property int index
+                            role: Accessible.CheckBox
+                            steps: stateSteps
+                            place: index
                             active: backend.stateFilter === modelData.key
                             onClicked: backend.setStateFilter(active ? "" : modelData.key)
                         }
@@ -306,6 +346,22 @@ Rectangle {
                     model: backend.entries
                     currentIndex: -1
 
+                    // Tab reaches the list as one, and the arrows go from day to
+                    // day. Left again, it has no day picked.
+                    activeFocusOnTab: count > 0
+                    onActiveFocusChanged: currentIndex = activeFocus ? Math.max(0, currentIndex) : -1
+                    Keys.onShortcutOverride: function(event) {
+                        event.accepted = [Qt.Key_Space, Qt.Key_Up, Qt.Key_Down].includes(event.key) && event.modifiers === Qt.NoModifier
+                    }
+                    Keys.onReturnPressed: openFromKeyboard()
+                    Keys.onEnterPressed: openFromKeyboard()
+                    Keys.onSpacePressed: openFromKeyboard()
+                    function openFromKeyboard() {
+                        const entry = model[currentIndex]
+                        root.winRoot.putDownPen()
+                        root.entrySelected(entry)
+                    }
+
                     delegate: Column {
                         id: entry
                         required property var modelData
@@ -313,8 +369,13 @@ Rectangle {
                         readonly property string passage: modelData.passage || ""
                         readonly property bool open: root.winRoot.activeView === "journal"
                                                      && modelData.dateIso === backend.currentDateIso
-                        readonly property bool picked: ListView.isCurrentItem && root.typing
+                        readonly property bool picked: ListView.isCurrentItem && (root.typing || ListView.view.activeFocus)
                         width: ListView.view.width
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: dayLabel.text + ", " + (passage.replace(/<[^>]*>/g, "") || excerpt.text)
+                        Accessible.focusable: true
+                        Accessible.selected: open
+                        Accessible.onPressAction: root.entrySelected(modelData)
 
                         Label {
                             objectName: "opensSayings"
@@ -348,6 +409,7 @@ Rectangle {
                                 spacing: 0
 
                                 Label {
+                                    id: dayLabel
                                     Layout.fillWidth: true
                                     text: entry.modelData.isToday
                                         ? qsTr("%1 · Today").arg(root.winRoot.formatShortDate(entry.modelData.date))
@@ -373,6 +435,7 @@ Rectangle {
                                 }
 
                                 Label {
+                                    id: excerpt
                                     Layout.fillWidth: true
                                     visible: entry.passage.length === 0
                                     text: {

@@ -24,6 +24,9 @@ Item {
         reflectionBody: reflectionCard
     })
 
+    // Where the pen is taken up: the first question of the page that is open.
+    readonly property var firstCard: [morningGratitudeCard, eveningThanksgivingCard, reflectionCard][mode]
+
     StackLayout {
         id: stack
         anchors.fill: parent

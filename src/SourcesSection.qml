@@ -57,6 +57,7 @@ ColumnLayout {
         TextLink {
             objectName: "sourcesToggle"
             winRoot: root.winRoot
+            byKeyboard: true
             text: root.unfolded ? qsTr("Hide") : qsTr("Show")
             onClicked: root.unfolded = !root.unfolded
         }

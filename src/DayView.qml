@@ -269,6 +269,7 @@ ColumnLayout {
         objectName: "writeOnThisDay"
         visible: backend.churchDay.canWrite
         winRoot: root.winRoot
+        byKeyboard: true
         text: qsTr("Write on this day")
         onClicked: root.writeRequested(backend.churchDay.dateIso)
     }

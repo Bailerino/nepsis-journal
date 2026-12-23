@@ -16,6 +16,8 @@
         <file alias="TextLink.qml">TextLink.qml</file>
         <file alias="PageLink.qml">PageLink.qml</file>
         <file alias="Pill.qml">Pill.qml</file>
+        <file alias="Press.qml">Press.qml</file>
+        <file alias="Steps.qml">Steps.qml</file>
         <file alias="LineField.qml">LineField.qml</file>
         <file alias="LinkWords.qml">LinkWords.qml</file>
         <file alias="PageHeader.qml">PageHeader.qml</file>

@@ -24,7 +24,10 @@ ColumnLayout {
         displayYear = Number(selectedIso.slice(0, 4))
         displayMonth = Number(selectedIso.slice(5, 7))
     }
-    onSelectedIsoChanged: showSelectedMonth()
+    onSelectedIsoChanged: {
+        showSelectedMonth()
+        Qt.callLater(rest)
+    }
     Component.onCompleted: showSelectedMonth()
 
     function stepMonth(delta) {
@@ -35,6 +38,30 @@ ColumnLayout {
         displayYear = y
         displayMonth = m
     }
+
+    // Six weeks, as the backend counts them. Always as many, so a day keeps the
+    // keyboard when the journal is saved and the month is told anew.
+    readonly property var days: {
+        void(refreshTick)
+        void(translator.language)
+        return backend.calendarMonthDays(displayYear, displayMonth)
+    }
+    // Only the weeks that hold a day of this month are shown.
+    readonly property int shownDays: {
+        let end = days.length
+        while (end > 7 && !days[end - 7].inMonth)
+            end -= 7
+        return end
+    }
+    // Tab reaches the day of the open page, or else the first of the month.
+    function rest() {
+        let day = days.findIndex(function(day) { return day.dateIso === selectedIso })
+        if (day < 0 || day >= shownDays)
+            day = days.findIndex(function(day) { return day.inMonth })
+        daySteps.at = day
+    }
+    onDisplayYearChanged: Qt.callLater(rest)
+    onDisplayMonthChanged: Qt.callLater(rest)
 
     Connections {
         target: backend
@@ -47,6 +74,7 @@ ColumnLayout {
 
     component StepLabel: Label {
         id: step
+        required property string name
         signal clicked()
         visible: root.expanded
         font.pixelSize: root.winRoot.px(16)
@@ -55,9 +83,10 @@ ColumnLayout {
         rightPadding: root.winRoot.px(6)
 
         HoverHandler { id: stepHover }
-        MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
+        Press {
+            winRoot: root.winRoot
+            outside: 0
+            name: step.name
             onClicked: step.clicked()
         }
     }
@@ -69,6 +98,7 @@ ColumnLayout {
         spacing: 0
 
         Label {
+            id: monthLabel
             Layout.fillWidth: true
             text: {
                 void(translator.language)
@@ -79,20 +109,25 @@ ColumnLayout {
             color: monthHover.hovered ? theme.foreground : root.winRoot.textSecondary
 
             HoverHandler { id: monthHover; enabled: root.roomy }
-            MouseArea {
-                anchors.fill: parent
+            Press {
+                objectName: "monthPress"
                 enabled: root.roomy
-                cursorShape: Qt.PointingHandCursor
+                winRoot: root.winRoot
+                name: monthLabel.text
+                role: Accessible.CheckBox // unfolded or not
+                on: root.expanded
                 onClicked: backend.setMiniCalendarExpanded(!backend.miniCalendarExpanded)
             }
         }
 
         StepLabel {
             text: root.winRoot.rightToLeft ? "›" : "‹"
+            name: qsTr("Previous month")
             onClicked: root.stepMonth(-1)
         }
         StepLabel {
             text: root.winRoot.rightToLeft ? "‹" : "›"
+            name: qsTr("Next month")
             onClicked: root.stepMonth(1)
         }
     }
@@ -100,6 +135,12 @@ ColumnLayout {
     Grid {
         visible: root.expanded
         columns: 7
+
+        Steps {
+            id: daySteps
+            buttons: dayCells
+            across: 7
+        }
 
         Repeater {
             model: {
@@ -120,24 +161,18 @@ ColumnLayout {
         }
 
         Repeater {
-            model: {
-                void(root.refreshTick)
-                void(translator.language)
-                // Only the weeks that hold a day of this month.
-                const days = backend.calendarMonthDays(root.displayYear, root.displayMonth)
-                let end = days.length
-                while (end > 7 && !days[end - 7].inMonth)
-                    end -= 7
-                return days.slice(0, end)
-            }
+            id: dayCells
+            model: root.days.length
 
             delegate: Item {
                 id: cell
-                required property var modelData
                 required property int index
+                readonly property var modelData: root.days[index]
+                readonly property alias press: press
                 readonly property bool selected: modelData.dateIso === root.selectedIso
                 readonly property bool reachable: !modelData.isFuture || root.lookingAhead
                 objectName: "day_" + index
+                visible: index < root.shownDays
                 width: root.cellWidth
                 height: root.winRoot.px(25)
 
@@ -150,7 +185,7 @@ ColumnLayout {
                         : (cellHover.hovered && cell.reachable ? Qt.alpha(theme.foreground, 0.08) : "transparent")
                     border.width: 1
                     border.color: cell.selected ? theme.accent
-                        : (cell.modelData.isToday ? root.winRoot.borderStrong : "transparent")
+                        : (cell.modelData.isToday ? theme.outline : "transparent")
                 }
 
                 // Great feasts are written in gold.
@@ -178,11 +213,27 @@ ColumnLayout {
                 HoverHandler { id: cellHover }
                 ToolTip.visible: cellHover.hovered && cell.modelData.tooltip.length > 0
                 ToolTip.text: cell.modelData.tooltip
-                MouseArea {
-                    anchors.fill: parent
+                Press {
+                    id: press
                     enabled: cell.reachable
-                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    onClicked: root.datePicked(cell.modelData.dateIso)
+                    winRoot: root.winRoot
+                    outside: 0
+                    name: {
+                        void(translator.language)
+                        const date = root.winRoot.formatLongDate(new Date(cell.modelData.dateIso + "T12:00"))
+                        const words = [date, cell.modelData.tooltip, cell.modelData.written ? qsTr("Recorded reflection") : ""]
+                        return words.filter(function(word) { return word.length > 0 }).join(", ")
+                    }
+                    role: Accessible.RadioButton
+                    on: cell.selected
+                    steps: daySteps
+                    place: cell.index
+                    onClicked: {
+                        // The keyboard goes on to the page that opens.
+                        if (activeFocus)
+                            root.winRoot.putDownPen()
+                        root.datePicked(cell.modelData.dateIso)
+                    }
                 }
             }
         }

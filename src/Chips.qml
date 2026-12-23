@@ -1,7 +1,9 @@
 import QtQuick
+import QtQuick.Controls
 
 // Chips to mark a day with. Resting the pointer on one shows the words it is
-// described by, when it has some.
+// described by, when it has some. Tab reaches them as one, and the arrows go from
+// chip to chip.
 Flow {
     id: root
     required property var winRoot
@@ -12,15 +14,25 @@ Flow {
 
     spacing: winRoot.px(small ? 6 : 8)
 
+    Steps {
+        id: chipSteps
+        buttons: chips
+    }
+
     Repeater {
+        id: chips
         model: root.choices
 
         delegate: Pill {
             id: chip
             required property var modelData
+            required property int index
             objectName: "chip_" + modelData.key
             winRoot: root.winRoot
             small: root.small
+            role: Accessible.CheckBox
+            steps: chipSteps
+            place: index
             label: modelData.label
             active: root.chosen.indexOf(modelData.key) !== -1
             onClicked: root.toggled(modelData.key)

@@ -1,0 +1,9 @@
+Nepsis began from starter files of the Omarchy app templates (Omacut, Monologue,
+and the other Omarchy apps), Copyright (c) David Heinemeier Hansson, under the
+MIT License. Its text is in omacut.txt.
+
+orthocal.txt    The table of fasts and readings is made from orthocal, by Brian Glass.
+grecal.txt      The name days are checked against grecal's list.
+
+The typeface, EB Garamond, is under the SIL Open Font License, in
+src/fonts/OFL.txt, installed beside this file as EBGaramond-OFL.txt.

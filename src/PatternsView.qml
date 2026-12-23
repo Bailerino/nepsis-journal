@@ -9,6 +9,7 @@ ColumnLayout {
 
     // Each looks through the whole journal, so only while the page is open.
     readonly property var summary: visible ? backend.patternsData : ({})
+    readonly property bool empty: !root.summary.daysPracticed
     readonly property var thoughts: {
         void(translator.language)
         return visible ? backend.thoughtPatterns : { marked: false, rhythms: [] }
@@ -40,6 +41,7 @@ ColumnLayout {
                 required property var modelData
                 winRoot: root.winRoot
                 label: modelData.label
+                role: Accessible.RadioButton
                 active: backend.patternsRange === modelData.key
                 onClicked: backend.setPatternsRange(modelData.key)
             }
@@ -60,9 +62,25 @@ ColumnLayout {
         color: theme.foreground
     }
 
+    // Before there is anything to look back on, rows of zeros say nothing.
+    Label {
+        objectName: "nothingToLookBackOn"
+        Layout.fillWidth: true
+        visible: root.empty
+        text: backend.totalEntries === 0 || backend.patternsRange === "all"
+            ? qsTr("Write for a few days and your patterns will appear here.")
+            : qsTr("Nothing is written in this period yet. Choose “All time” to look further back.")
+        font.family: root.winRoot.serifFont
+        font.pixelSize: root.winRoot.textWriting
+        wrapMode: Text.Wrap
+        color: root.winRoot.textSecondary
+    }
+
     // The figures, plainly.
     GridLayout {
+        objectName: "patternFigures"
         Layout.fillWidth: true
+        visible: !root.empty
         columns: root.width < root.winRoot.px(520) ? 2 : backend.showStreaks ? 4 : 3
         columnSpacing: root.winRoot.px(16)
         rowSpacing: root.winRoot.px(16)
@@ -111,10 +129,15 @@ ColumnLayout {
         }
     }
 
-    Hairline { winRoot: root.winRoot }
+    Hairline {
+        winRoot: root.winRoot
+        visible: !root.empty
+    }
 
     ColumnLayout {
+        objectName: "patternStates"
         Layout.fillWidth: true
+        visible: !root.empty
         spacing: root.winRoot.px(8)
 
         Eyebrow {
@@ -326,9 +349,9 @@ ColumnLayout {
                 }
 
                 HoverHandler { id: memoryHover }
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
+                Press {
+                    winRoot: root.winRoot
+                    name: root.winRoot.formatLongDate(memory.modelData.date)
                     onClicked: {
                         backend.selectDate(memory.modelData.dateIso)
                         root.openDateRequested(memory.modelData.dateIso)

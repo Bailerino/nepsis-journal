@@ -1,5 +1,8 @@
 #include "bulletfile.h"
 
+#include <algorithm>
+#include <cstdlib>
+
 namespace {
 
 int indentation(const QString &line) {
@@ -44,14 +47,45 @@ void BulletFile::readBullets() {
     }
 }
 
-QStringList BulletFile::take(int index) {
+QStringList BulletFile::take(int index, Place *from) {
     if (index < 0 || index >= m_bullets.size())
         return {};
     const Bullet bullet = m_bullets[index];
     const QStringList taken = m_lines.mid(bullet.line, bullet.count);
     m_lines.remove(bullet.line, bullet.count);
     readBullets();
+    if (from)
+        *from = {bullet.line, lineAt(bullet.line - 1), lineAt(bullet.line)};
     return taken;
+}
+
+void BulletFile::putBack(const QStringList &lines, const Place &place) {
+    // Someone may have edited the file since. Between the same two lines is
+    // best, then beside one of them; an empty line alone marks no place.
+    int at = -1;
+    int best = 0;
+    for (int i = 0; i <= m_lines.size(); ++i) {
+        const bool above = lineAt(i - 1) == place.above;
+        const bool below = lineAt(i) == place.below;
+        const int fit = above && below ? 2
+            : (above && !place.above.trimmed().isEmpty()) || (below && !place.below.trimmed().isEmpty()) ? 1 : 0;
+        const bool splitsABullet = std::any_of(m_bullets.cbegin(), m_bullets.cend(), [i](const Bullet &bullet) {
+            return i > bullet.line && i < bullet.line + bullet.count;
+        });
+        if (fit == 0 || splitsABullet)
+            continue;
+        if (fit > best || (fit == best && std::abs(i - place.line) < std::abs(at - place.line))) {
+            at = i;
+            best = fit;
+        }
+    }
+    if (at == -1) {
+        add(lines, [](const QString &) { return true; }, QString());
+        return;
+    }
+    for (const QString &line : lines)
+        m_lines.insert(at++, line);
+    readBullets();
 }
 
 void BulletFile::rewrite(int index, const QString &text) {

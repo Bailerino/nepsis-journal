@@ -93,6 +93,28 @@ ApplicationWindow {
     function putDownPen() {
         mainFlick.forceActiveFocus()
     }
+    // So it does when an editor lets go of it, or a button that had it is gone.
+    onActiveFocusItemChanged: Qt.callLater(keepTheKeyboard)
+    function keepTheKeyboard() {
+        if (activeFocusItem === contentItem)
+            putDownPen()
+    }
+
+    // What the keyboard has reached is brought into view, when it is on the page.
+    function keepInSight(reached) {
+        for (let item = reached; item; item = item.parent) {
+            if (item === mainFlick.contentItem)
+                return ensureCursorVisible(reached, Qt.rect(0, 0, reached.width, reached.height))
+        }
+    }
+
+    // Tab starts at the first question of the day, and Shift+Tab goes back from it
+    // to the chips and the headings above. The other pages start at their head.
+    function enterPage() {
+        const first = activeView === "journal" && promptSection.enabled ? promptSection.firstCard.input
+                                                                        : mainFlick.nextItemInFocusChain(true)
+        first.forceActiveFocus(Qt.TabFocusReason)
+    }
 
     // A new page fades in, so a change of day or view doesn't flash.
     onActiveViewChanged: {
@@ -404,9 +426,35 @@ ApplicationWindow {
     Shortcut { sequence: "Home"; enabled: win.reading; onActivated: win.scrollTo(0) }
     Shortcut { sequence: "End"; enabled: win.reading; onActivated: win.scrollTo(mainFlick.contentHeight) }
 
+    // A button at the head of the window, which says what it does under the pointer
+    // and to those who hear it.
+    component HeaderButton: ToolButton {
+        id: headerButton
+        required property string hint
+        focusPolicy: Qt.TabFocus
+        Material.roundedScale: theme.radius
+        ToolTip.visible: (hovered || visualFocus) && enabled
+        ToolTip.text: hint
+        Accessible.name: hint
+        Keys.onShortcutOverride: function(event) { event.accepted = event.key === Qt.Key_Space }
+        Keys.onReturnPressed: clicked()
+        Keys.onEnterPressed: clicked()
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: win.px(5)
+            visible: headerButton.visualFocus
+            color: "transparent"
+            radius: Math.min(4, theme.radius)
+            border.width: 2
+            border.color: theme.foreground
+        }
+    }
+
     Item {
         anchors.fill: parent
         LayoutMirroring.enabled: win.rightToLeft
+        Keys.onEscapePressed: win.putDownPen()
         LayoutMirroring.childrenInherit: true
 
         Item {
@@ -477,16 +525,13 @@ ApplicationWindow {
                         text: win.formatLongDate(win.shownDate)
                     }
 
-                    ToolButton {
+                    HeaderButton {
                         id: sidebarButton
                         objectName: "sidebarButton"
                         anchors.left: parent.left
                         anchors.leftMargin: win.px(12)
                         anchors.verticalCenter: parent.verticalCenter
-                        focusPolicy: Qt.NoFocus
-                        Material.roundedScale: theme.radius
-                        ToolTip.visible: hovered
-                        ToolTip.text: qsTr("Toggle sidebar (Ctrl+B)")
+                        hint: qsTr("Toggle sidebar (Ctrl+B)")
                         onClicked: win.toggleSidebar()
                         contentItem: Item {
                             implicitWidth: win.px(16)
@@ -510,16 +555,13 @@ ApplicationWindow {
                         visible: win.activeView === "journal" || win.onTheDay || win.bookTitle.length > 0
                         spacing: win.px(4)
 
-                        ToolButton {
+                        HeaderButton {
                             id: prevDay
                             objectName: "prevDayButton"
                             anchors.verticalCenter: parent.verticalCenter
-                            focusPolicy: Qt.NoFocus
                             enabled: !win.onTheBook || backend.book.earlier.length > 0
                             opacity: enabled ? 1.0 : 0.32
-                            Material.roundedScale: theme.radius
-                            ToolTip.visible: hovered && enabled
-                            ToolTip.text: win.onTheBook ? qsTr("%1 (Alt+Left)").arg(backend.book.earlier) : qsTr("Previous day (Alt+Left)")
+                            hint: win.onTheBook ? qsTr("%1 (Alt+Left)").arg(backend.book.earlier) : qsTr("Previous day (Alt+Left)")
                             onClicked: win.stepDay(-1)
                             contentItem: Label {
                                 text: win.rightToLeft ? "›" : "‹"
@@ -544,16 +586,13 @@ ApplicationWindow {
                             Behavior on opacity { NumberAnimation { duration: 180 } }
                         }
 
-                        ToolButton {
+                        HeaderButton {
                             id: nextDay
                             objectName: "nextDayButton"
                             anchors.verticalCenter: parent.verticalCenter
-                            focusPolicy: Qt.NoFocus
                             enabled: win.onTheDay || (win.onTheBook ? backend.book.later.length > 0 : backend.canGoNext)
                             opacity: enabled ? 1.0 : 0.32
-                            Material.roundedScale: theme.radius
-                            ToolTip.visible: hovered && enabled
-                            ToolTip.text: win.onTheBook ? qsTr("%1 (Alt+Right)").arg(backend.book.later) : qsTr("Next day (Alt+Right)")
+                            hint: win.onTheBook ? qsTr("%1 (Alt+Right)").arg(backend.book.later) : qsTr("Next day (Alt+Right)")
                             onClicked: win.stepDay(1)
                             contentItem: Label {
                                 text: win.rightToLeft ? "‹" : "›"
@@ -582,13 +621,10 @@ ApplicationWindow {
                             onClicked: win.goToToday()
                         }
 
-                        ToolButton {
+                        HeaderButton {
                             objectName: "helpButton"
                             anchors.verticalCenter: parent.verticalCenter
-                            focusPolicy: Qt.NoFocus
-                            Material.roundedScale: theme.radius
-                            ToolTip.visible: hovered
-                            ToolTip.text: qsTr("Keyboard shortcuts (F1)")
+                            hint: qsTr("Keyboard shortcuts (F1)")
                             onClicked: helpOverlay.open()
                             contentItem: Label {
                                 text: "?"
@@ -598,6 +634,41 @@ ApplicationWindow {
                                 verticalAlignment: Text.AlignVCenter
                             }
                         }
+                    }
+                }
+
+                // The calendar and the fasts are only a guess until the user has
+                // seen which they are. Asked once.
+                Banner {
+                    objectName: "practiceBanner"
+                    visible: !backend.practiceConfirmed && (win.activeView === "journal" || win.onTheDay)
+                    winRoot: win
+                    text: {
+                        void(translator.language)
+                        const old = backend.calendarStyle === "julian"
+                        return backend.archdiocese === "greek"
+                            ? (old ? qsTr("Showing the Old Calendar and the fasts of the Greek Archdiocese.")
+                                   : qsTr("Showing the New Calendar and the fasts of the Greek Archdiocese."))
+                            : (old ? qsTr("Showing the Old Calendar and the fasts of the Antiochian Archdiocese.")
+                                   : qsTr("Showing the New Calendar and the fasts of the Antiochian Archdiocese."))
+                    }
+                    Pill {
+                        objectName: "changePractice"
+                        winRoot: win
+                        outline: win.textMuted
+                        label: qsTr("Change")
+                        active: false
+                        onClicked: {
+                            win.showView("settings")
+                            backend.confirmPractice()
+                        }
+                    }
+                    Pill {
+                        objectName: "keepPractice"
+                        winRoot: win
+                        label: qsTr("Keep")
+                        active: true
+                        onClicked: backend.confirmPractice()
                     }
                 }
 
@@ -618,6 +689,7 @@ ApplicationWindow {
                     text: qsTr("This day was also changed outside Nepsis. The version you don't choose is kept in backups/replaced.")
                     Pill {
                         winRoot: win
+                        outline: win.textMuted
                         label: qsTr("Use the other one")
                         active: false
                         onClicked: backend.reloadFromDisk()
@@ -638,6 +710,7 @@ ApplicationWindow {
                     text: qsTr("%1 can't be read, so Nepsis is leaving it alone: %2").arg(backend.currentDateIso + ".md").arg(backend.fileProblem)
                     Pill {
                         winRoot: win
+                        outline: win.textMuted
                         label: qsTr("Try again")
                         active: false
                         onClicked: backend.reloadFromDisk()
@@ -653,6 +726,7 @@ ApplicationWindow {
                     text: some ? qsTr("%1 has two versions and waits for you to choose one.").arg(win.formatLongDate(backend.waitingDay)) : ""
                     Pill {
                         winRoot: win
+                        outline: win.textMuted
                         label: qsTr("Open day")
                         active: false
                         onClicked: {
@@ -670,6 +744,7 @@ ApplicationWindow {
                     text: backend.notice
                     Pill {
                         winRoot: win
+                        outline: win.textMuted
                         label: qsTr("Close")
                         active: false
                         onClicked: backend.dismissNotice()
@@ -691,6 +766,7 @@ ApplicationWindow {
                     Pill {
                         objectName: "closeSavedBook"
                         winRoot: win
+                        outline: win.textMuted
                         label: qsTr("Close")
                         active: false
                         onClicked: backend.bookSaver.forget()
@@ -704,6 +780,7 @@ ApplicationWindow {
                     text: backend.bookSaver.problem
                     Pill {
                         winRoot: win
+                        outline: win.textMuted
                         label: qsTr("Close")
                         active: false
                         onClicked: backend.bookSaver.forget()
@@ -718,6 +795,17 @@ ApplicationWindow {
                     Layout.fillHeight: true
                     clip: true
                     contentWidth: width
+                    focus: true
+                    Keys.onTabPressed: function(event) {
+                        event.accepted = activeFocus
+                        if (activeFocus)
+                            win.enterPage()
+                    }
+                    Keys.onBacktabPressed: function(event) {
+                        event.accepted = activeFocus
+                        if (activeFocus)
+                            nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
+                    }
                     // As tall as the view that is showing.
                     readonly property var views: ({
                         journal: mainColumn,
@@ -797,7 +885,12 @@ ApplicationWindow {
                                 anchors.left: parent.left
                                 spacing: win.px(28)
 
+                                Steps {
+                                    id: tabSteps
+                                    buttons: tabs
+                                }
                                 Repeater {
+                                    id: tabs
                                     model: [
                                         { idx: 0, objName: "tabMorning", title: qsTr("Morning"), done: backend.hasMorning },
                                         { idx: 1, objName: "tabEvening", title: qsTr("Evening"), done: backend.hasEvening },
@@ -807,6 +900,7 @@ ApplicationWindow {
                                     delegate: Item {
                                         id: tab
                                         required property var modelData
+                                        readonly property alias press: tabPress
                                         readonly property bool selected: win.mode === modelData.idx
                                         objectName: modelData.objName
                                         implicitWidth: tabContent.implicitWidth
@@ -844,9 +938,14 @@ ApplicationWindow {
                                         }
 
                                         HoverHandler { id: tabHover }
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            cursorShape: Qt.PointingHandCursor
+                                        Press {
+                                            id: tabPress
+                                            winRoot: win
+                                            name: tab.modelData.title
+                                            role: Accessible.PageTab
+                                            on: tab.selected
+                                            steps: tabSteps
+                                            place: tab.modelData.idx
                                             onClicked: win.mode = tab.modelData.idx
                                         }
                                     }

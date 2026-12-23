@@ -21,6 +21,8 @@ class Theme : public QObject {
     // only as far as its contrast allows, whatever the theme.
     Q_PROPERTY(QColor secondaryText READ secondaryText NOTIFY changed)
     Q_PROPERTY(QColor mutedText READ mutedText NOTIFY changed)
+    // The outline of what can be pressed or written on, found the same way.
+    Q_PROPERTY(QColor outline READ outline NOTIFY changed)
     Q_PROPERTY(QVariantMap colors READ colors NOTIFY changed)
     Q_PROPERTY(bool light READ light NOTIFY changed)
     Q_PROPERTY(int radius READ radius NOTIFY changed)
@@ -39,6 +41,7 @@ public:
     QColor foreground() const { return color("foreground"); }
     QColor secondaryText() const { return fadedForeground(0.70, 6.5); }
     QColor mutedText() const { return fadedForeground(0.48, 5.0); }
+    QColor outline() const { return fadedForeground(0.30, 3.4); }
     QVariantMap colors() const;
     bool light() const { return m_light; }
     int radius() const { return m_radius; }

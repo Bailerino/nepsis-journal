@@ -1,3 +1,4 @@
+#include <QAccessible>
 #include <QClipboard>
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -3008,6 +3009,75 @@ private slots:
                             "- \"Hurry slowly.\" \u2014 Grandmother\n"));
     }
 
+    void aRemovedSayingGoesBackWhereItStood() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/custom-quotes.md";
+        const QByteArray before("# Sayings\n\nFrom Fr. Thomas:\n* Begin again. - Fr. Thomas\n  - said at Pascha\n- \"Be still.\"\n\n"
+                                "From books:\n- \"Hurry slowly.\" \u2014 Grandmother\n");
+        QVERIFY(write(path, before));
+        Backend backend(dir.path(), QDate(2026, 12, 22));
+        const int all = backend.customQuotes().size();
+        const auto text = [&backend](int index) { return backend.customQuotes().value(index).toMap().value("text").toString(); };
+        QVERIFY(backend.removedQuote().isEmpty());
+        backend.restoreCustomQuote(); // nothing to put back
+        QCOMPARE(read(path), before);
+
+        // Word for word, with the lines under it, wherever it stood.
+        for (int i = 0; i < all; ++i) {
+            const QString words = text(i);
+            backend.removeCustomQuote(i);
+            QCOMPARE(backend.customQuotes().size(), all - 1);
+            QCOMPARE(backend.removedQuote().value("text").toString(), words);
+            QCOMPARE(backend.removedQuote().value("index").toInt(), i);
+            backend.restoreCustomQuote();
+            QCOMPARE(read(path), before);
+            QVERIFY(backend.removedQuote().isEmpty());
+        }
+
+        // Several come back one by one, the last removed first.
+        while (!backend.customQuotes().isEmpty())
+            backend.removeCustomQuote(0);
+        QCOMPARE(text(0), QString());
+        for (int i = 0; i < all; ++i)
+            backend.restoreCustomQuote();
+        QCOMPARE(read(path), before);
+
+        // The file may have been written in since, above the place and beside it.
+        backend.removeCustomQuote(1);
+        backend.addCustomQuote("Give thanks.", "Fr. Thomas");
+        QVERIFY(write(path, "A line of mine\n\n" + read(path)));
+        backend.restoreCustomQuote();
+        QCOMPARE(read(path), "A line of mine\n\n" + before + "- \"Give thanks.\" \u2014 Fr. Thomas\n");
+
+        // Or be gone altogether.
+        backend.removeCustomQuote(0);
+        QVERIFY(QFile::remove(path));
+        backend.restoreCustomQuote();
+        QCOMPARE(read(path), QByteArray("# Custom Sayings\n\n* Begin again. - Fr. Thomas\n  - said at Pascha\n"));
+
+        backend.removeCustomQuote(0);
+        backend.forgetRemovedQuotes();
+        QVERIFY(backend.removedQuote().isEmpty());
+        backend.restoreCustomQuote();
+        QCOMPARE(backend.customQuotes().size(), 0);
+    }
+
+    // What can't be put back yet isn't forgotten either.
+    void aRemovedSayingWaitsForAFileThatCanBeRead() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/custom-quotes.md";
+        QVERIFY(write(path, "- \"Be still.\"\n"));
+        Backend backend(dir.path(), QDate(2026, 12, 22));
+        backend.removeCustomQuote(0);
+        QVERIFY(QFile::remove(path) && QDir().mkpath(path));
+        backend.restoreCustomQuote();
+        QCOMPARE(backend.removedQuote().value("text").toString(), QString("Be still."));
+        QVERIFY(QDir().rmdir(path) && write(path, "\n"));
+        backend.restoreCustomQuote();
+        QCOMPARE(backend.customQuotes().size(), 1);
+        QVERIFY(backend.removedQuote().isEmpty());
+    }
+
     void listsAndSettingsThatCannotBeReadAreLeftAlone() {
         QTemporaryDir dir;
         const QByteArray names("## For the Living\n- Ren\xe9\n");
@@ -5077,12 +5147,16 @@ private slots:
 
         backend.setConfessionNotes(QStringLiteral("Impatience and distraction."));
         QVERIFY(backend.saveNow());
-        const QString summary = backend.formatConfessionSummary();
+        const QString summary = backend.formatConfessionSummary(true, true);
         QVERIFY(summary.contains(QStringLiteral("Impatience and distraction.")));
         QVERIFY(summary.contains(QStringLiteral("Spoke impatiently")));
         QVERIFY(summary.contains(QStringLiteral("\nRecurring states: Restless (2), Distracted (1)\n")));
 
-        // Marking confessed advances bookmark and clears notes, while preserving daily journal files.
+        // Marking confessed advances the bookmark. The notes are erased only when
+        // that is asked, and the daily journal files never.
+        backend.markConfessedToday();
+        QCOMPARE(backend.lastConfessionDate(), QStringLiteral("2026-12-21"));
+        QCOMPARE(backend.confessionNotes(), QStringLiteral("Impatience and distraction."));
         backend.markConfessedToday(true);
         QCOMPARE(backend.lastConfessionDate(), QStringLiteral("2026-12-21"));
         QVERIFY(backend.confessionNotes().isEmpty());
@@ -5116,7 +5190,7 @@ private slots:
         QCOMPARE(backend.confessionItems().at(0).toMap().value("thoughts").toStringList(), QStringList({"Anger", "Pride"}));
         QCOMPARE(backend.confessionItems().at(1).toMap().value("thoughts").toStringList(), QStringList("Anger"));
         QCOMPARE(counted(), QString("Anger 2, Pride 1"));
-        QCOMPARE(backend.formatConfessionSummary(),
+        QCOMPARE(backend.formatConfessionSummary(false, true),
                  QString("# Confession Preparation\nWindow: 2026-11-22 to 2026-12-21\n\n"
                          "Recurring thoughts: Anger (2), Pride (1)\n\n"
                          "## Examination of Conscience\n\n"
@@ -5256,6 +5330,34 @@ private slots:
             QVERIFY(Theme::contrast(theme.mutedText(), theme.background()) >= 4.5);
             QVERIFY(Theme::contrast(theme.secondaryText(), theme.background())
                     >= Theme::contrast(theme.mutedText(), theme.background()));
+        }
+    }
+
+    // A button is seen by its outline alone, on the page, in the sidebar and,
+    // with the stronger one, on the tint of a banner.
+    void outlinesStandOutInEveryTheme() {
+        const auto over = [](const QColor &front, double opacity, const QColor &back) {
+            const auto mix = [opacity](float f, float b) { return float(f * opacity + b * (1 - opacity)); };
+            return QColor::fromRgbF(mix(front.redF(), back.redF()), mix(front.greenF(), back.greenF()), mix(front.blueF(), back.blueF()));
+        };
+        // Omarchy's own, dark and light: Tokyo Night, Kanagawa, Matte Black,
+        // Catppuccin Latte, Rosé Pine and White.
+        const QList<QList<QByteArray>> themes = {
+            {"#1a1b26", "#a9b1d6", "#7aa2f7"}, {"#1f1f28", "#dcd7ba", "#dcd7ba"}, {"#121212", "#bebebe", "#e68e0d"},
+            {"#eff1f5", "#4c4f69", "#1e66f5"}, {"#faf4ed", "#575279", "#56949f"}, {"#ffffff", "#000000", "#6e6e6e"},
+        };
+        for (const auto &colors : themes) {
+            QTemporaryDir dir;
+            QVERIFY(QDir(dir.path()).mkpath("theme"));
+            QVERIFY(write(dir.path() + "/theme/colors.toml", "background = \"" + colors[0] + "\"\nforeground = \"" + colors[1]
+                                                                 + "\"\naccent = \"" + colors[2] + "\"\n"));
+            Theme theme(dir.path());
+            const QColor page = theme.background();
+            QCOMPARE(page, QColor(QString(colors[0])));
+            const QColor sidebar = over(theme.light() ? Qt::black : Qt::white, 0.028, page);
+            QVERIFY2(Theme::contrast(theme.outline(), page) >= 3, colors[0].constData());
+            QVERIFY2(Theme::contrast(theme.outline(), sidebar) >= 3, colors[0].constData());
+            QVERIFY2(Theme::contrast(theme.mutedText(), over(theme.accent(), 0.16, page)) >= 3, colors[0].constData());
         }
     }
 
@@ -5498,6 +5600,83 @@ private slots:
         for (auto it = files.cbegin(); it != files.cend(); ++it)
             QCOMPARE(read(dir.path() + it.key()), it.value());
         QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    // Which calendar and fasts are shown is asked once, and seeing the question
+    // writes nothing.
+    void theCalendarIsAskedAboutOnce() {
+        QTemporaryDir dir;
+        const auto asked = [](TestWindow &app) { return app.find("practiceBanner")->isVisible(); };
+        const auto files = [&dir] { return QDir(dir.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden); };
+        {
+            TestWindow app(dir.path(), QDate(2026, 12, 23));
+            QVERIFY(app.isReady());
+            QVERIFY(asked(app));
+            QCOMPARE(app.find("practiceBanner")->property("text").toString(),
+                     QString("Showing the New Calendar and the fasts of the Antiochian Archdiocese."));
+            app.picture("first-opening");
+            // It stands where the calendar is seen, and not over the settings.
+            app.press(Qt::Key_G, Qt::ControlModifier);
+            QVERIFY(asked(app));
+            app.press(Qt::Key_Comma, Qt::ControlModifier);
+            QVERIFY(!asked(app));
+            app.press(Qt::Key_Escape);
+            QVERIFY(asked(app));
+        }
+        QCOMPARE(files(), QStringList());
+        // Not answered, it is asked again.
+        {
+            TestWindow app(dir.path(), QDate(2026, 12, 23));
+            QVERIFY(app.isReady());
+            QVERIFY(asked(app));
+            app.click(app.find("keepPractice"));
+            QVERIFY(!asked(app));
+            QCOMPARE(app.window->property("activeView").toString(), QString("journal"));
+            QCOMPARE(app.backend.calendarStyle(), QString("revised_julian"));
+            QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+        }
+        {
+            TestWindow app(dir.path(), QDate(2026, 12, 23));
+            QVERIFY(app.isReady());
+            QVERIFY(!asked(app));
+        }
+
+        // "Change" leads to the choice, and is an answer too.
+        QTemporaryDir other;
+        {
+            TestWindow app(other.path(), QDate(2026, 12, 23));
+            QVERIFY(app.isReady());
+            app.click(app.find("changePractice"));
+            QCOMPARE(app.window->property("activeView").toString(), QString("settings"));
+            QVERIFY(app.find("calendar_julian")->isVisible());
+            app.press(Qt::Key_Escape);
+            QVERIFY(!asked(app));
+        }
+        TestWindow app(other.path(), QDate(2026, 12, 23));
+        QVERIFY(app.isReady());
+        QVERIFY(!asked(app));
+    }
+
+    // One who has used Nepsis before is asked too, about what they have chosen,
+    // unless they choose in the settings first.
+    void thoseWhoChoseBeforeAreAskedOnce() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.path() + "/nepsis.json", R"({"calendarStyle": "julian", "archdiocese": "greek", "showStreaks": true})"));
+        TestWindow app(dir.path(), QDate(2026, 12, 23));
+        QVERIFY(app.isReady());
+        QCOMPARE(app.find("practiceBanner")->property("text").toString(),
+                 QString("Showing the Old Calendar and the fasts of the Greek Archdiocese."));
+        // The choice that is already made can be made again.
+        app.press(Qt::Key_Comma, Qt::ControlModifier);
+        app.click(app.find("calendar_julian"));
+        QVERIFY(app.backend.practiceConfirmed());
+        QCOMPARE(app.backend.calendarStyle(), QString("julian"));
+        QVERIFY(app.backend.showStreaks());
+        app.press(Qt::Key_Escape);
+        QVERIFY(!app.find("practiceBanner")->isVisible());
+        Backend later(dir.path() + "/entries", QDate(2026, 12, 23));
+        QVERIFY(later.practiceConfirmed());
+        QCOMPARE(later.archdiocese(), QString("greek"));
     }
 
     // What the window says about files it leaves alone, and before it would
@@ -6229,6 +6408,7 @@ private slots:
     void theSearchLeadsToThePassage() {
         QTemporaryDir dir;
         TestWindow app(dir.path(), QDate(2026, 12, 22));
+        app.backend.confirmPractice(); // the banner would take some of the window
         QVERIFY(app.isReady());
         QVERIFY(app.resize({1000, 640}));
         QString pages;
@@ -6781,6 +6961,236 @@ private slots:
         QCOMPARE(app.find("chip_anger")->property("label").toString(), QString("Vrede"));
         QCOMPARE(app.find("chip_peaceful")->property("label").toString(), QString("Fredfyldt"));
         QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    void anEmptyJournalSaysWhatPatternsAreFor() {
+        QTemporaryDir dir;
+        const QDate today(2026, 12, 21);
+        TestWindow app(dir.path(), today);
+        QVERIFY(app.isReady());
+        app.press(Qt::Key_M, Qt::ControlModifier);
+        auto *nothing = app.find("nothingToLookBackOn");
+        auto *figures = app.find("patternFigures"), *states = app.find("patternStates");
+        QVERIFY(nothing && figures && states);
+        const QString first("Write for a few days and your patterns will appear here.");
+        for (const QString range : {"month", "30d", "all"}) {
+            app.backend.setPatternsRange(range);
+            QVERIFY(nothing->isVisible() && !figures->isVisible() && !states->isVisible());
+            QCOMPARE(nothing->property("text").toString(), first);
+        }
+        app.picture("patterns-empty");
+
+        // A range with nothing in it is not an empty journal.
+        app.backend.selectDate("2026-10-01");
+        app.backend.setMorningGratitude("Rain.");
+        QVERIFY(app.backend.saveNow());
+        QVERIFY(!nothing->isVisible() && figures->isVisible() && states->isVisible());
+        app.backend.setPatternsRange("month");
+        QVERIFY(nothing->isVisible() && !figures->isVisible() && !states->isVisible());
+        QVERIFY(nothing->property("text").toString().contains("All time"));
+        app.picture("patterns-empty-month");
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    void summarySharesOnlyTheWritingChosenForThisCopy() {
+        QTemporaryDir dir;
+        TestWindow app(dir.path(), QDate(2026, 12, 21));
+        QVERIFY(app.isReady());
+        QVERIFY(app.resize({1140, 1200}));
+        app.backend.setConfessionNotes("Private scratchpad");
+        app.backend.setEveningExamination("Private examination");
+        app.backend.setMorningWatchfulness("Private morning");
+        app.backend.toggleEveningThought("anger");
+        app.backend.setIncludeMorningWatchfulness(true);
+        QVERIFY(app.backend.saveNow());
+        auto *clipboard = QGuiApplication::clipboard();
+        QVERIFY(clipboard);
+        QVERIFY(app.backend.copyConfessionSummary());
+        const QString counts = clipboard->text();
+        QVERIFY(counts.contains("Anger (1)"));
+        QVERIFY(!counts.contains("Private"));
+        QVERIFY(!counts.contains("### "));
+        app.press(Qt::Key_K, Qt::ControlModifier);
+        app.press(Qt::Key_Space);
+        auto *open = app.find("openSummary"), *confirm = app.find("confirmSummary");
+        auto *notes = app.find("includeSummaryNotes"), *days = app.find("includeSummaryDays");
+        QVERIFY(open && confirm && notes && days);
+        clipboard->setText("Unchanged");
+        app.click(open);
+        QVERIFY(confirm->isVisible());
+        app.click(notes);
+        app.click(days);
+        QVERIFY(notes->property("checked").toBool() && days->property("checked").toBool());
+        app.click(app.find("cancelSummary"));
+        QCOMPARE(clipboard->text(), QString("Unchanged"));
+        for (int choice : {3, 0, 1, 2}) {
+            app.click(open);
+            QVERIFY(confirm->isVisible());
+            QVERIFY(!notes->property("checked").toBool() && !days->property("checked").toBool());
+            if (choice & 1)
+                app.click(notes);
+            if (choice & 2)
+                app.click(days);
+            app.click(confirm);
+            QVERIFY(!confirm->isVisible());
+            const QString copied = clipboard->text();
+            QVERIFY(copied.startsWith(counts));
+            QCOMPARE(copied.contains("Private scratchpad"), bool(choice & 1));
+            QCOMPARE(copied.contains("Private examination"), bool(choice & 2));
+            QCOMPARE(copied.contains("Private morning"), bool(choice & 2));
+        }
+        app.click(open);
+        app.click(notes);
+        app.find("confessionView")->setProperty("covered", true);
+        app.press(Qt::Key_Space);
+        QVERIFY(open->isVisible() && !confirm->isVisible());
+        app.click(open);
+        QVERIFY(!notes->property("checked").toBool());
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    void confessionNotesAreErasedOnlyWhenAsked() {
+        QTemporaryDir dir;
+        TestWindow app(dir.path(), QDate(2026, 12, 21));
+        QVERIFY(app.isReady());
+        QVERIFY(app.resize({1140, 1000}));
+        app.backend.setConfessionNotes("A made-up note.");
+        app.press(Qt::Key_K, Qt::ControlModifier);
+        app.press(Qt::Key_Space);
+        auto *mark = app.find("markConfessedButton"), *box = app.find("eraseNotesBox");
+        QVERIFY(mark && box);
+        const auto ticked = [box] { return box->property("checked").toBool(); };
+
+        // Ticked and then called off, it isn't ticked the next time.
+        app.click(mark);
+        QVERIFY(box->isVisible() && !ticked());
+        app.picture("confession-question");
+        app.click(box);
+        QVERIFY(ticked());
+        app.click(app.find("cancelMark"));
+        QVERIFY(!box->isVisible());
+        QCOMPARE(app.backend.confessionNotes(), QString("A made-up note."));
+        QVERIFY(app.backend.lastConfessionDate().isEmpty());
+        app.click(mark);
+        QVERIFY(box->isVisible() && !ticked());
+
+        // Nor after the page was left with the question open.
+        app.click(box);
+        QVERIFY(ticked());
+        app.press(Qt::Key_Escape);
+        app.press(Qt::Key_K, Qt::ControlModifier);
+        app.press(Qt::Key_Space);
+        app.click(mark);
+        QVERIFY(box->isVisible() && !ticked());
+
+        app.click(app.find("confirmMark"));
+        QCOMPARE(app.backend.lastConfessionDate(), QString("2026-12-21"));
+        QCOMPARE(app.backend.confessionNotes(), QString("A made-up note."));
+
+        app.click(mark);
+        app.click(box);
+        app.click(app.find("confirmMark"));
+        QCOMPARE(app.backend.confessionNotes(), QString());
+        app.click(mark);
+        QVERIFY(!ticked());
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    void settingsAskOrUndoBeforeAnythingIsLost() {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/custom-quotes.md";
+        const QByteArray sayings("- \"Begin again.\" \u2014 Fr. Thomas\n- \"Be still.\" \u2014 Anna\n- \"Hurry slowly.\" \u2014 Grandmother\n");
+        QVERIFY(write(path, sayings));
+        TestWindow app(dir.path(), QDate(2026, 12, 21));
+        QVERIFY(app.isReady());
+        QVERIFY(app.resize({1140, 1700}));
+        app.backend.setCustomPrompt("eveningThanksgiving", "What was good?");
+        app.press(Qt::Key_Comma, Qt::ControlModifier);
+
+        // The user's own questions are replaced only once that is confirmed.
+        auto *question = app.find("resetQuestion"), *reset = app.find("resetPrompts");
+        QVERIFY(question && reset && !question->isVisible());
+        app.click(reset);
+        QVERIFY(question->isVisible() && !reset->isVisible() && app.backend.hasCustomPrompts());
+        app.picture("reset-question");
+        app.click(app.find("cancelReset"));
+        QVERIFY(!question->isVisible() && reset->isVisible() && app.backend.hasCustomPrompts());
+        app.click(reset);
+        app.press(Qt::Key_Escape);
+        app.press(Qt::Key_Comma, Qt::ControlModifier);
+        QVERIFY(!question->isVisible() && app.backend.hasCustomPrompts());
+
+        // Even the one still being written, which would be saved on leaving it.
+        app.click(reset);
+        auto *prompt = app.find("customPrompt_morningGratitude");
+        prompt->forceActiveFocus();
+        app.type("What is good");
+        app.click(app.find("confirmReset"));
+        QVERIFY(!app.backend.hasCustomPrompts() && !question->isVisible());
+        QCOMPARE(prompt->property("text").toString(), QString());
+        app.press(Qt::Key_Escape);
+        QVERIFY(!app.backend.hasCustomPrompts());
+        app.press(Qt::Key_Comma, Qt::ControlModifier);
+
+        // A saying can be taken out without looking for the mark, and put back
+        // from where it stood.
+        const auto undo = [&app]() -> QQuickItem * {
+            if (!QQuickTest::qWaitForPolish(app.window))
+                return nullptr;
+            QQuickItem *shown = nullptr;
+            const std::function<void(QQuickItem *)> look = [&](QQuickItem *in) {
+                if (in->isVisible() && in->objectName() == "undoRemove")
+                    shown = in;
+                for (QQuickItem *child : in->childItems())
+                    look(child);
+            };
+            look(app.window->contentItem());
+            return shown;
+        };
+        QVERIFY(!undo());
+        for (int i = 0; i < 3; ++i) {
+            auto *cross = app.find("removeQuote_" + QString::number(i));
+            QVERIFY(cross && cross->isVisible());
+            QCOMPARE(cross->opacity(), 1.0);
+            const qreal stood = cross->mapToScene({}).y();
+            app.click(cross);
+            QCOMPARE(app.backend.customQuotes().size(), 2);
+            auto *back = undo();
+            QVERIFY(back);
+            QVERIFY(qAbs(back->mapToScene({}).y() - stood) < 40);
+            if (i == 1)
+                app.picture("saying-removed");
+            app.click(back);
+            QCOMPARE(read(path), sayings);
+            QVERIFY(!undo());
+        }
+
+        // Leaving the page ends it.
+        app.click(app.find("removeQuote_1"));
+        QVERIFY(undo());
+        app.press(Qt::Key_Escape);
+        app.press(Qt::Key_Comma, Qt::ControlModifier);
+        QVERIFY(!undo());
+        QCOMPARE(app.backend.customQuotes().size(), 2);
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    // The way to the settings is named in full, in either language.
+    void settingsAreNamedInTheSidebar() {
+        const QMap<QByteArray, QString> names = {{"en", "Rule & Settings"}, {"da", "Regel og indstillinger"}};
+        for (auto it = names.cbegin(); it != names.cend(); ++it) {
+            QTemporaryDir dir;
+            QVERIFY(write(dir.path() + "/language", it.key() + '\n'));
+            TestWindow app(dir.path(), QDate(2026, 12, 21));
+            QVERIFY(app.isReady());
+            QVERIFY(app.resize({1140, 900}));
+            bool named = false;
+            for (QQuickItem *child : app.find("navSettings")->childItems())
+                named = named || (child->property("text").toString() == it.value() && !child->property("truncated").toBool());
+            QVERIFY2(named, qPrintable(it.value()));
+            app.picture("sidebar-" + it.key());
+            QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+        }
     }
 
     void confessionStaysCovered() {
@@ -7502,6 +7912,130 @@ private slots:
         auto *help = app.window->findChild<QObject *>("help");
         QTRY_VERIFY(help->property("opened").toBool());
         QVERIFY(item(help->property("contentItem").value<QQuickItem *>(), "shortcut_Tab"));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    // A morning is written, a page is changed and an earlier day is opened, and
+    // the mouse is never touched.
+    void theJournalIsKeptWithoutAMouse() {
+        QTemporaryDir dir;
+        QVERIFY(QDir().mkpath(dir.path() + "/entries"));
+        QVERIFY(write(dir.path() + "/entries/2026-12-20.md", "## Morning\n\n### Gratitude\nThe first snow.\n"));
+        QVERIFY(write(dir.path() + "/entries/2026-12-18.md", "## Morning\n\n### Gratitude\nBread.\n"));
+        TestWindow app(dir.path(), QDate(2026, 12, 23));
+        app.backend.confirmPractice();
+        QVERIFY(app.isReady());
+        QVERIFY(app.resize({1200, 900}));
+        const auto on = [&app] { return app.window->activeFocusItem(); };
+        const auto named = [&] { return on() ? QAccessible::queryAccessibleInterface(on())->text(QAccessible::Name) : QString(); };
+        const auto role = [&] { return QAccessible::queryAccessibleInterface(on())->role(); };
+        const auto outlined = [&] { return item(on(), "keyboardOutline") && item(on(), "keyboardOutline")->isVisible(); };
+        // Tab until the keyboard is on something of that name.
+        const auto reach = [&](const QString &name, int key = Qt::Key_Tab) {
+            for (int i = 0; i < 60; ++i) {
+                app.press(key, key == Qt::Key_Backtab ? Qt::ShiftModifier : Qt::NoModifier);
+                if (named() == name)
+                    return true;
+            }
+            return false;
+        };
+
+        // The first question, and back from it the state of the heart. In the
+        // evening the app opens on the evening.
+        app.press(Qt::Key_1, Qt::ControlModifier);
+        app.press(Qt::Key_Tab);
+        QVERIFY(app.find("morningGratitudeEditor")->hasActiveFocus());
+        QVERIFY(named().startsWith("What gift from God"));
+        app.type("Snow.");
+        app.press(Qt::Key_Backtab, Qt::ShiftModifier);
+        QCOMPARE(role(), QAccessible::CheckBox);
+        QVERIFY(outlined());
+        app.picture("keyboard-chip");
+        const QString heart = named();
+        app.press(Qt::Key_Right);
+        QVERIFY(named() != heart);
+        QVERIFY(!QAccessible::queryAccessibleInterface(on())->state().checked);
+        app.press(Qt::Key_Space);
+        QCOMPARE(app.backend.morningStates().size(), 1);
+        QVERIFY(QAccessible::queryAccessibleInterface(on())->state().checked);
+        QVERIFY(outlined());
+
+        // The headings above, as one stop, with the arrows between them.
+        app.press(Qt::Key_Backtab, Qt::ShiftModifier);
+        QCOMPARE(role(), QAccessible::PageTab);
+        app.press(Qt::Key_Right);
+        app.press(Qt::Key_Return);
+        QCOMPARE(app.window->property("mode").toInt(), 1);
+        QVERIFY(outlined());
+        app.picture("keyboard-tab");
+
+        // The month in the sidebar: a day the journal is saved under the hand of.
+        QVERIFY(reach("Previous month", Qt::Key_Backtab));
+        app.press(Qt::Key_Tab);
+        app.press(Qt::Key_Tab);
+        QVERIFY2(named().contains("December 23"), qPrintable(named()));
+        QVERIFY(app.backend.saveNow());
+        QTRY_VERIFY(named().contains("Recorded reflection"));
+        app.press(Qt::Key_Up);
+        QVERIFY(named().contains("December 16"));
+        app.press(Qt::Key_Right);
+        app.press(Qt::Key_Right);
+        QVERIFY(named().contains("December 18"));
+        app.picture("keyboard-month");
+        app.press(Qt::Key_Return);
+        QCOMPARE(app.backend.currentDateIso(), QString("2026-12-18"));
+        QVERIFY(app.find("mainFlick")->hasActiveFocus());
+
+        // The list of days: the arrows go along it and Enter opens one.
+        auto *list = app.find("historyList");
+        for (int i = 0; i < 60 && !list->hasActiveFocus(); ++i)
+            app.press(Qt::Key_Backtab, Qt::ShiftModifier);
+        QVERIFY(list->hasActiveFocus());
+        QCOMPARE(list->property("currentIndex").toInt(), 0);
+        app.press(Qt::Key_Down);
+        app.picture("keyboard-history");
+        app.press(Qt::Key_Return);
+        QCOMPARE(app.backend.currentDateIso(), QString("2026-12-20"));
+        QCOMPARE(list->property("currentIndex").toInt(), -1);
+
+        // The views are one stop too, with the settings last. Then home again.
+        app.press(Qt::Key_1, Qt::ControlModifier);
+        QVERIFY(reach("Journal", Qt::Key_Backtab));
+        for (int i = 0; i < 6; ++i)
+            app.press(Qt::Key_Down);
+        QCOMPARE(named(), QString("Rule & Settings"));
+        QVERIFY(outlined());
+        app.press(Qt::Key_Space);
+        QCOMPARE(app.window->property("activeView").toString(), QString("settings"));
+        app.press(Qt::Key_Tab);
+        QVERIFY2(on()->isVisible() && on() != app.find("mainFlick"), qPrintable(named()));
+        QCOMPARE(role(), QAccessible::RadioButton);
+        app.press(Qt::Key_Escape);
+        QCOMPARE(app.window->property("activeView").toString(), QString("journal"));
+        app.press(Qt::Key_Tab);
+        QVERIFY(app.find("morningGratitudeEditor")->hasActiveFocus());
+        QVERIFY(read(dir.path() + "/entries/2026-12-23.md").contains("Snow."));
+        QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
+    }
+
+    // A click leaves no outline behind, and what can't be pressed is passed over.
+    void theOutlineBelongsToTheKeyboard() {
+        QTemporaryDir dir;
+        TestWindow app(dir.path(), QDate(2026, 12, 23));
+        QVERIFY(app.isReady());
+        app.click(app.find("tabEvening"));
+        QCOMPARE(app.window->property("mode").toInt(), 1);
+        QVERIFY(app.find("mainFlick")->hasActiveFocus());
+        // The days to come can't be written on.
+        auto *day = item(app.find("day_24"), "keyboardOutline")->parentItem();
+        QVERIFY(day->isEnabled());
+        QVERIFY(!item(app.find("day_25"), "keyboardOutline")->parentItem()->isEnabled());
+        day->forceActiveFocus(Qt::TabFocusReason);
+        app.press(Qt::Key_Right);
+        QVERIFY(day->hasActiveFocus());
+        // The heading's own buttons say what they do.
+        for (const char *name : {"sidebarButton", "prevDayButton", "nextDayButton", "helpButton"})
+            QVERIFY2(!QAccessible::queryAccessibleInterface(app.find(name))->text(QAccessible::Name).isEmpty(), name);
         QVERIFY2(app.warnings.isEmpty(), qPrintable(app.warnings.join('\n')));
     }
 

@@ -36,6 +36,7 @@ ColumnLayout {
             objectName: "backUpNow"
             winRoot: root.winRoot
             enabled: !backend.backups.busy
+            byKeyboard: true
             text: qsTr("Back up now")
             onClicked: backend.backUpNow()
         }
@@ -86,6 +87,7 @@ ColumnLayout {
                     objectName: "putBack_" + copy.index
                     winRoot: root.winRoot
                     enabled: !backend.backups.busy
+                    byKeyboard: true
                     text: qsTr("Put back")
                     onClicked: root.asking = root.asking === copy.modelData.name ? "" : copy.modelData.name
                 }
@@ -113,6 +115,7 @@ ColumnLayout {
                     Item { Layout.fillWidth: true }
                     TextLink {
                         winRoot: root.winRoot
+                        byKeyboard: true
                         text: qsTr("Cancel")
                         onClicked: root.asking = ""
                     }

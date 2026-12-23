@@ -117,6 +117,9 @@ class Backend : public QObject {
     Q_PROPERTY(QString historyFilter READ historyFilter WRITE setHistoryFilter NOTIFY historyChanged)
     Q_PROPERTY(QString stateFilter READ stateFilter WRITE setStateFilter NOTIFY historyChanged)
     Q_PROPERTY(bool miniCalendarExpanded READ miniCalendarExpanded WRITE setMiniCalendarExpanded NOTIFY settingsChanged)
+    // Whether the user has seen which calendar and fasts are shown, and kept or
+    // changed them.
+    Q_PROPERTY(bool practiceConfirmed READ practiceConfirmed NOTIFY settingsChanged)
     Q_PROPERTY(bool showStreaks READ showStreaks WRITE setShowStreaks NOTIFY settingsChanged)
     Q_PROPERTY(int streakDays READ streakDays NOTIFY historyChanged)
     Q_PROPERTY(int longestStreakDays READ longestStreakDays NOTIFY historyChanged)
@@ -129,6 +132,9 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantMap customPrompts READ customPrompts NOTIFY settingsChanged)
     Q_PROPERTY(bool hasCustomPrompts READ hasCustomPrompts NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList customQuotes READ customQuotes NOTIFY customQuotesChanged)
+    // The saying last removed, with its `text` and the `index` it had, while it
+    // can still be put back. Empty when there is none.
+    Q_PROPERTY(QVariantMap removedQuote READ removedQuote NOTIFY removedQuoteChanged)
     Q_PROPERTY(bool morningReminderEnabled READ morningReminderEnabled NOTIFY remindersChanged)
     Q_PROPERTY(QString morningReminderTime READ morningReminderTime NOTIFY remindersChanged)
     Q_PROPERTY(bool eveningReminderEnabled READ eveningReminderEnabled NOTIFY remindersChanged)
@@ -231,6 +237,7 @@ public:
     QString historyFilter() const { return m_historyFilter; }
     QString stateFilter() const { return m_stateFilter; }
     bool miniCalendarExpanded() const { return m_miniCalendarExpanded; }
+    bool practiceConfirmed() const { return m_practiceConfirmed; }
     bool showStreaks() const { return m_showStreaks; }
     int streakDays() const { return m_streakDays; }
     int longestStreakDays() const { return m_longestStreakDays; }
@@ -240,6 +247,7 @@ public:
     QVariantMap customPrompts() const { return m_customPrompts; }
     bool hasCustomPrompts() const;
     QVariantList customQuotes() const;
+    QVariantMap removedQuote() const;
     bool morningReminderEnabled() const { return m_morningReminderEnabled; }
     QString morningReminderTime() const { return m_morningReminderTime; }
     bool eveningReminderEnabled() const { return m_eveningReminderEnabled; }
@@ -274,6 +282,7 @@ public:
     Q_INVOKABLE void setCalendarStyle(const QString &styleKey);
     Q_INVOKABLE void toggleCalendarStyle();
     Q_INVOKABLE void setArchdiocese(const QString &key);
+    Q_INVOKABLE void confirmPractice();
     Q_INVOKABLE void setShowStreaks(bool show);
 
     Q_INVOKABLE void cycleQuote();
@@ -337,6 +346,9 @@ public:
     Q_INVOKABLE void resetCustomPrompts();
     Q_INVOKABLE void addCustomQuote(const QString &text, const QString &author, const QString &source = {});
     Q_INVOKABLE void removeCustomQuote(int index);
+    // Puts back the saying last removed, then the one before it, and so on.
+    Q_INVOKABLE void restoreCustomQuote();
+    Q_INVOKABLE void forgetRemovedQuotes();
     Q_INVOKABLE bool setReminders(bool morningEnabled, const QString &morningTime,
                                   bool eveningEnabled, const QString &eveningTime);
     Q_INVOKABLE void testReminder(const QString &period);
@@ -345,9 +357,10 @@ public:
     Q_INVOKABLE void setConfessionRange(const QString &range);
     Q_INVOKABLE void setIncludeMorningWatchfulness(bool include);
     Q_INVOKABLE void setConfessionNotes(const QString &notes);
-    Q_INVOKABLE QString formatConfessionSummary() const;
-    Q_INVOKABLE bool copyConfessionSummary() const;
-    Q_INVOKABLE void markConfessedToday(bool clearNotes = true);
+    Q_INVOKABLE QString formatConfessionSummary(bool includeNotes = false, bool includeDays = false) const;
+    Q_INVOKABLE bool copyConfessionSummary(bool includeNotes = false, bool includeDays = false) const;
+    // The notes are in no backup, so they are erased only when that is asked.
+    Q_INVOKABLE void markConfessedToday(bool clearNotes = false);
 
     // Patterns actions
     Q_INVOKABLE void setPatternsRange(const QString &range);
@@ -368,6 +381,7 @@ signals:
     void historyChanged();
     void settingsChanged();
     void customQuotesChanged();
+    void removedQuoteChanged();
     void remindersChanged();
     void confessionChanged();
     void confessionNotesChanged();
@@ -439,6 +453,12 @@ private:
     bool m_refreshing = false;
     bool m_refreshAgain = false;
     QVector<PatristicQuote> m_customQuotes;
+    struct RemovedQuote {
+        QString text;
+        int index = 0;
+        CustomQuoteStore::Removed from;
+    };
+    QVector<RemovedQuote> m_removedQuotes; // the last one last
     QVariantMap m_customPrompts;
 
     bool m_morningReminderEnabled = false;
@@ -450,6 +470,7 @@ private:
     QString m_historyFilter = QStringLiteral("all");
     QString m_stateFilter;
     bool m_miniCalendarExpanded = true;
+    bool m_practiceConfirmed = false;
     bool m_showStreaks = false;
 
     QDate m_lastConfessionDate;

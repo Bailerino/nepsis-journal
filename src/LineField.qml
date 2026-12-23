@@ -50,6 +50,6 @@ Item {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: 1
-        color: input.activeFocus ? theme.accent : root.winRoot.borderStrong
+        color: input.activeFocus ? theme.accent : theme.outline
     }
 }

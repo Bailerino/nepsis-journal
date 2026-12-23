@@ -62,6 +62,7 @@ ColumnLayout {
             objectName: root.objectName + "Action"
             winRoot: root.winRoot
             visible: root.actionLabel.length > 0
+            byKeyboard: true
             text: root.actionLabel
             onClicked: root.actionClicked()
         }
@@ -110,12 +111,13 @@ ColumnLayout {
             wrapMode: TextEdit.Wrap
             selectByMouse: true
             activeFocusOnTab: true
+            Accessible.name: root.question || root.placeholder
             color: theme.foreground
             selectionColor: theme.accent
             selectedTextColor: theme.accentForeground
             font.family: root.winRoot.serifFont
             font.pixelSize: root.winRoot.textWriting
-            Keys.onEscapePressed: focus = false
+            Keys.onEscapePressed: root.winRoot.putDownPen()
             onTextChanged: {
                 if (!root.syncing) {
                     root.edited(text)
@@ -153,7 +155,7 @@ ColumnLayout {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             height: 1
-            color: editor.activeFocus ? theme.accent : root.winRoot.borderSubtle
+            color: editor.activeFocus ? theme.accent : theme.outline
         }
     }
 }

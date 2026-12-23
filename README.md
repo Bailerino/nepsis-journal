@@ -2,9 +2,46 @@
 
 ![Nepsis daily journal](docs/screenshot-dark.png)
 
-**Nepsis** (*watchfulness / spiritual sobriety*) is a native Linux daily journaling app for Omarchy rooted in Eastern Orthodox spirituality, real historical Orthodox iconography, and the sayings of the Church Fathers.
+**Nepsis** (Greek for *watchfulness*) is a quiet daily journal for Orthodox Christians on Linux.
 
-## What it does
+- **Write** a few lines each morning and evening, with a question to begin from.
+- **See the day** as the Church keeps it: its feast, saints, fast, and readings, on the New or the Old Calendar.
+- **Read** a saying of the Fathers beside a historical icon.
+- **Remember** the names you pray for, with their name days and memorials.
+- **Keep it all yourself**: plain text files on your own computer, with no account and no internet needed.
+
+It is made for [Omarchy](https://omarchy.org), and follows its theme.
+
+## Install
+
+On Omarchy or another Arch Linux, install what it is built with:
+
+```bash
+sudo pacman -S --needed git base-devel cmake dbus qt6-base qt6-declarative qt6-svg
+```
+
+Then fetch, build, and install Nepsis for yourself:
+
+```bash
+git clone https://github.com/Bailerino/nepsis-journal.git
+cd nepsis-journal
+./bin/build
+cmake --install build --prefix ~/.local
+```
+
+It is now in your launcher, and `~/.local/bin/nepsis` starts it from a terminal. The first time, it says which calendar and fasts it shows, and you keep them or choose others.
+
+To update, run `git pull` in that folder, then the last two commands again. To remove it, turn off any reminders in its settings and delete the files listed in `build/install_manifest.txt`; your journal in `~/.local/share/nepsis` stays.
+
+## A Look Inside
+
+| The Day | The book, saved as a PDF |
+| --- | --- |
+| ![The Day, with its saints, its fast, and the Epistle](docs/screenshot-day.png) | ![Two printed pages of a journal kept through the Nativity Fast](docs/screenshot-book.png) |
+| **Contemplating the icon** | **Intercessions, in a light theme** |
+| ![An icon filling the window](docs/screenshot-icon.png) | ![Intercessions in a light theme](docs/screenshot-light.png) |
+
+## In Detail
 
 - **Daily Iconography, Liturgical Rhythm & Patristic Sayings**: Each day opens with an icon and a saying from the Desert Fathers, St. John Chrysostom, St. Basil the Great, St. Isaac the Syrian, St. John of Kronstadt, and others. The 171 sayings are quoted word for word from printed books, with the page beneath each one a click away, and feasts, saints' days, and Great Lent have their own. Includes a 100% offline Orthodox calendar, New or Old, that names each day's feast or season and its fast as the Antiochian or the Greek Archdiocese keeps it. Press `Ctrl+I` (or click the icon) to contemplate it alone, filling the window; `Space` brings the next icon and `Esc` returns to the page.
 - **The Day** (`Ctrl+G`, or click the gold line above the date): One page for the day as the Church keeps it: its feast or Sunday, its saints, the tone, what may be eaten and why, and the Epistle and Gospel in full, or the Old Testament readings of Great Lent. It knows every day from 2000 to 2099, on either calendar, as the Antiochian or the Greek Archdiocese appoints it, and opens a day in the journal with one click.
@@ -21,18 +58,12 @@
   - **Name days**: Nepsis suggests the usual one for the name, or type a saint, a feast, or a date to find another. The ones that move with Pascha move, so St. George is never kept in Great Lent.
   - **Memorials**: Give the date of repose, and Nepsis knows the third, ninth, and fortieth days, then every year, and the Saturdays of Souls. It says when one falls on a day that has no memorial service.
   - Whoever is remembered today is named on the journal page and on The Day. The list stays plain Markdown in `~/.local/share/nepsis/intercessions.md`, days included: `- Nicholas — my brother [name day: 12-06]`, `- Maria [reposed: 2026-11-14]`.
-- **Confession Preparation** (`Ctrl+K`): Gathers your Evening *Examination of Conscience* entries and how often each thought and *State of the Heart* came since your last marked confession, alongside a private scratchpad (`confession-prep.md`) and one-click summary copy—never deleting daily entries. The page is covered when you open it, when you leave it, and after a minute in another window; `Space` or a click uncovers it. Past examinations stay folded until you choose *Show*, and the list of days in the sidebar never quotes them.
+- **Confession Preparation** (`Ctrl+K`): Gathers your Evening *Examination of Conscience* entries and how often each thought and *State of the Heart* came since your last marked confession, alongside a private scratchpad (`confession-prep.md`) and a summary you can copy. The summary includes the date range and counts by default. Personal notes and daily details are separate choices each time. Clipboard history may retain anything you copy. Marking a confession keeps your notes unless you choose to erase them. Daily entries are always preserved. The page is covered when you open it, when you leave it, and after a minute in another window; `Space` or a click uncovers it. Past examinations stay folded until you choose *Show*, and the list of days in the sidebar never quotes them.
 - **Mini Month Calendar, Filters & "Looking Back" Patterns** (`Ctrl+M`): Collapsible monthly calendar in the sidebar with great feasts in gold, *Notes* and *State of the Heart* filters, and a calm reflection view showing state distributions, Morning → Evening settling shifts, when each of the eight thoughts tends to come (told in words once it was marked on three days, and never scored), and *"On This Day"*: this date in every past year, and the same feast or day of Great Lent, so that Pascha brings back Pascha.
 - **Personal Rule & Settings** (`Ctrl+,`): Customize any of the Morning/Evening prompt questions, add personal sayings (`custom-quotes.md`) rotated alongside the Church Fathers, switch calendars, optionally enable gentle Morning/Evening desktop reminders via `systemd --user` timers, and see every book, calendar, and icon the app draws on under *Sources*.
 - **Plain Markdown Storage & External Sync**: Entries are saved atomically (`QSaveFile`) to `~/.local/share/nepsis/entries/YYYY-MM-DD.md` (override with `NEPSIS_DATA_DIR`), preserve unknown YAML frontmatter, roll over cleanly at midnight, and watch for external sync edits (Syncthing/Git) without clobbering active typing.
 - **Nothing Lost**: What you add to a day's file by hand, in sections of your own or above the headings, stays where you put it. When a day changes on disk while you write, you choose which version to keep, and the other goes to `backups/replaced`. Once a week, when something has changed, the journal, the lists, and the settings are copied to `~/.local/share/nepsis/backups/`, and the last eight copies are kept; restore one from the settings page. Confession notes are left out of the copies on purpose. They guard against mistakes, not against a failed disk.
 - **Native Omarchy Integration**: Follows your desktop theme (dark/light colors, accent, Hyprland corner rounding) and language live, with full right-to-left mirroring support.
-
-| The Day | The book, saved as a PDF |
-| --- | --- |
-| ![The Day, with its saints, its fast, and the Epistle](docs/screenshot-day.png) | ![Two printed pages of a journal kept through the Nativity Fast](docs/screenshot-book.png) |
-| **Contemplating the icon** | **Intercessions, in a light theme** |
-| ![An icon filling the window](docs/screenshot-icon.png) | ![Intercessions in a light theme](docs/screenshot-light.png) |
 
 ## Keyboard Shortcuts
 
@@ -40,6 +71,8 @@
 | --- | --- |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Switch between Morning, Evening, and Reflection |
 | `Tab` | Start writing, at the first question on the page |
+| `Tab` / `Shift+Tab` | Go on to the next question, link, or row of buttons, or back |
+| Arrows, then `Space` or `Enter` | Go along a row of buttons, the month, or the earlier days, and choose one |
 | `Alt+Left` / `Alt+Right` | Previous or next day, or page of the book |
 | `Ctrl+T` | Return to today |
 | `Ctrl+G` | The Day: feast, fast, and readings |
@@ -77,7 +110,7 @@ nepsis today --json               # for other programs
 
 ## The Day on Your Bar
 
-`share/omarchy-plugin/` holds a widget for Omarchy's bar. It asks the installed `nepsis` for the day, so [install that](#building--testing) first:
+`share/omarchy-plugin/` holds a widget for Omarchy's bar. It asks the installed `nepsis` for the day, so [install that](#install) first:
 
 ```bash
 cp -rT share/omarchy-plugin ~/.config/omarchy/plugins/bailerino.nepsis
@@ -86,12 +119,12 @@ omarchy bar put bailerino.nepsis --section right
 
 A click opens The Day. The widget turns at midnight, and follows the calendar and archdiocese in Nepsis's settings. `omarchy bar set bailerino.nepsis words false` leaves the cross by itself, with the words on hovering, and `omarchy plugin disable bailerino.nepsis` takes it off the bar.
 
-## Building & Testing
+## Testing
+
+The tests also need `noto-fonts` and `poppler`. They write only to temporary folders, never to your journal.
 
 ```bash
-./bin/build
 ./bin/test -V
-cmake --install build --prefix ~/.local
 ```
 
 ## Typeface
@@ -134,3 +167,7 @@ The icons are public-domain photographs of historical Orthodox icons, mosaics, a
 - [*St. Basil the Great*](https://commons.wikimedia.org/wiki/File:Basil_of_Caesarea.jpg) — 11th c. mosaic, Saint Sophia Cathedral, Kyiv
 - [*St. John Climacus*](https://commons.wikimedia.org/wiki/File:%C5%9Awi%C4%99ci_Jan_Klimak,_Jerzy_Zwyci%C4%99ski_i_B%C5%82a%C5%BCej._Nowogrodzka_Szko%C5%82a_Malarstwa_Ikonowego,_XIII_wiek.jpg) — 13th c. Novgorod icon, with St. George and St. Blaise, Russian Museum, St. Petersburg
 - [*St. Gregory Palamas*](https://commons.wikimedia.org/wiki/File:Grigorij_Palama.JPG) — 14th c. fresco, Chapel of the Holy Anargyroi, Vatopedi Monastery, Mount Athos
+
+## License
+
+Nepsis is under the [MIT License](LICENSE). What it takes from others, and on what terms, is in [`licenses/`](licenses/credits.txt).

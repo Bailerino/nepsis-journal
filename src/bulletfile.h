@@ -16,6 +16,12 @@ public:
         int line = 0;
         int count = 1; // with the indented lines below it, which belong to it
     };
+    // Where a bullet stood: its line, and the lines it stood between.
+    struct Place {
+        int line = 0;
+        QString above;
+        QString below;
+    };
     using Accepts = std::function<bool(const QString &heading)>;
 
     explicit BulletFile(const QString &markdown);
@@ -24,7 +30,11 @@ public:
     QString markdown() const { return m_lines.join('\n'); }
 
     // Takes a bullet out and returns its lines, to put elsewhere or forget.
-    QStringList take(int index);
+    QStringList take(int index, Place *from = nullptr);
+
+    // Puts lines that were taken back where they stood, or after the last
+    // bullet when the file has changed so much that the place is gone.
+    void putBack(const QStringList &lines, const Place &place);
 
     // Writes other words after a bullet. The bullet itself, and the lines that
     // belong to it, stay as they are.
@@ -37,6 +47,7 @@ public:
 
 private:
     void readBullets();
+    QString lineAt(qsizetype line) const { return m_lines.value(line); }
 
     QStringList m_lines;
     QVector<Bullet> m_bullets;

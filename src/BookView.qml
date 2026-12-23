@@ -48,6 +48,7 @@ ColumnLayout {
                     objectName: "span_" + modelData.key
                     winRoot: root.winRoot
                     label: modelData.label
+                    role: Accessible.RadioButton
                     active: backend.book.span === modelData.key
                     onClicked: backend.book.span = modelData.key
                 }
@@ -57,6 +58,7 @@ ColumnLayout {
             objectName: "withExaminations"
             winRoot: root.winRoot
             label: qsTr("Include examinations")
+            role: Accessible.CheckBox
             active: backend.book.withExaminations
             onClicked: backend.book.withExaminations = !active
         }

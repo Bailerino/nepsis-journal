@@ -16,9 +16,17 @@ Label {
     opacity: enabled ? 1 : 0.5
 
     activeFocusOnTab: byKeyboard
+    onActiveFocusChanged: if (activeFocus) winRoot.keepInSight(root)
+    // On The Day and in the book it would turn the page.
+    Keys.onShortcutOverride: function(event) { event.accepted = event.key === Qt.Key_Space }
     Keys.onReturnPressed: clicked()
     Keys.onEnterPressed: clicked()
     Keys.onSpacePressed: clicked()
+
+    Accessible.role: Accessible.Button
+    Accessible.name: text
+    Accessible.focusable: byKeyboard
+    Accessible.onPressAction: clicked()
 
     HoverHandler { id: hover }
     MouseArea {

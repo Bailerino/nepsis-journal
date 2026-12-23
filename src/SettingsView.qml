@@ -8,6 +8,15 @@ ColumnLayout {
     required property var winRoot
 
     property bool reminderSavedFlash: false
+    property bool confirmResetOpen: false
+
+    // What was asked or could be undone here is over once the page is left.
+    onVisibleChanged: {
+        if (!visible) {
+            confirmResetOpen = false
+            backend.forgetRemovedQuotes()
+        }
+    }
 
     Timer {
         id: savedTimer
@@ -50,8 +59,10 @@ ColumnLayout {
                 ]
                 delegate: Pill {
                     required property var modelData
+                    objectName: "calendar_" + modelData.key
                     winRoot: root.winRoot
                     label: modelData.label
+                    role: Accessible.RadioButton
                     active: backend.calendarStyle === modelData.key
                     onClicked: backend.setCalendarStyle(modelData.key)
                 }
@@ -78,6 +89,7 @@ ColumnLayout {
                     objectName: "fastsOf_" + modelData.key
                     winRoot: root.winRoot
                     label: modelData.label
+                    role: Accessible.RadioButton
                     active: backend.archdiocese === modelData.key
                     onClicked: backend.setArchdiocese(modelData.key)
                 }
@@ -140,9 +152,52 @@ ColumnLayout {
             TextLink {
                 objectName: "resetPrompts"
                 winRoot: root.winRoot
-                visible: backend.hasCustomPrompts
+                visible: backend.hasCustomPrompts && !root.confirmResetOpen
+                byKeyboard: true
                 text: qsTr("Reset defaults")
-                onClicked: backend.resetCustomPrompts()
+                onClicked: root.confirmResetOpen = true
+            }
+        }
+
+        // Asked in place, before the user's own questions are gone.
+        ColumnLayout {
+            objectName: "resetQuestion"
+            Layout.fillWidth: true
+            visible: root.confirmResetOpen
+            spacing: root.winRoot.px(10)
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Replace your questions with the built-in ones?")
+                font.family: root.winRoot.serifFont
+                font.pixelSize: root.winRoot.textWriting
+                wrapMode: Text.Wrap
+                color: theme.foreground
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: root.winRoot.px(16)
+
+                Item { Layout.fillWidth: true }
+                TextLink {
+                    objectName: "cancelReset"
+                    winRoot: root.winRoot
+                    byKeyboard: true
+                    text: qsTr("Cancel")
+                    onClicked: root.confirmResetOpen = false
+                }
+                Pill {
+                    objectName: "confirmReset"
+                    winRoot: root.winRoot
+                    label: qsTr("Replace")
+                    active: true
+                    onClicked: {
+                        // A field left later would save its old words again.
+                        root.winRoot.putDownPen()
+                        backend.resetCustomPrompts()
+                        root.confirmResetOpen = false
+                    }
+                }
             }
         }
 
@@ -199,6 +254,34 @@ ColumnLayout {
             quoteTextField.focusInput()
         }
 
+        // Stands where the saying stood. Its action keeps clear of the ✕ on the
+        // line that moves up, so a double click doesn't undo what it did.
+        component RemovedSaying: RowLayout {
+            spacing: root.winRoot.px(12)
+
+            Label {
+                Layout.fillWidth: true
+                Layout.maximumWidth: Math.ceil(implicitWidth)
+                text: qsTr("Removed “%1”").arg(backend.removedQuote.text || "")
+                textFormat: Text.PlainText
+                font.pixelSize: root.winRoot.textUi
+                color: root.winRoot.textMuted
+                elide: Text.ElideRight
+            }
+            TextLink {
+                objectName: "undoRemove"
+                winRoot: root.winRoot
+                color: theme.accent
+                byKeyboard: true
+                text: qsTr("Undo")
+                onClicked: backend.restoreCustomQuote()
+            }
+            Item {
+                Layout.fillWidth: true
+                Layout.minimumWidth: root.winRoot.px(40)
+            }
+        }
+
         Eyebrow {
             winRoot: root.winRoot
             text: qsTr("CUSTOM SAYINGS")
@@ -209,17 +292,19 @@ ColumnLayout {
         Repeater {
             model: backend.customQuotes
 
-            delegate: Item {
+            delegate: ColumnLayout {
                 id: quote
                 required property var modelData
                 required property int index
                 Layout.fillWidth: true
-                implicitHeight: quoteRow.implicitHeight
+                spacing: sayings.spacing
 
+                RemovedSaying {
+                    Layout.fillWidth: true
+                    visible: backend.removedQuote.index === quote.index
+                }
                 RowLayout {
-                    id: quoteRow
-                    anchors.left: parent.left
-                    anchors.right: parent.right
+                    Layout.fillWidth: true
                     spacing: root.winRoot.px(12)
 
                     ColumnLayout {
@@ -247,14 +332,17 @@ ColumnLayout {
                         }
                     }
                     RemoveMark {
+                        objectName: "removeQuote_" + quote.index
+                        what: quote.modelData.text
                         winRoot: root.winRoot
-                        opacity: quoteHover.hovered ? 1 : 0
                         onClicked: backend.removeCustomQuote(quote.index)
                     }
                 }
-
-                HoverHandler { id: quoteHover }
             }
+        }
+        RemovedSaying {
+            Layout.fillWidth: true
+            visible: backend.removedQuote.index >= backend.customQuotes.length
         }
 
         LineField {
@@ -342,6 +430,7 @@ ColumnLayout {
             }
             TextLink {
                 winRoot: root.winRoot
+                byKeyboard: true
                 text: qsTr("Test")
                 onClicked: backend.testReminder(reminder.period)
             }

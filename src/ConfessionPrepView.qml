@@ -9,8 +9,11 @@ ColumnLayout {
     signal openDateRequested(string dateIso)
 
     property bool copiedFeedback: false
+    property bool confirmCopyOpen: false
     property bool confirmMarkOpen: false
-    property bool clearNotesOnMark: true
+    // Erasing the notes is chosen anew each time it is asked.
+    property bool clearNotesOnMark: false
+    onConfirmMarkOpenChanged: clearNotesOnMark = false
     // Past failings stay folded until asked for, and fold again on leaving.
     property bool gatheredShown: false
 
@@ -27,8 +30,12 @@ ColumnLayout {
         }
     }
     onCoveredChanged: {
-        if (covered)
+        if (covered) {
+            confirmCopyOpen = false
+            confirmMarkOpen = false
+            gatheredShown = false
             winRoot.putDownPen()
+        }
     }
 
     Timer {
@@ -133,6 +140,7 @@ ColumnLayout {
                 TextLink {
                     objectName: "gatheredToggle"
                     winRoot: root.winRoot
+                    byKeyboard: true
                     text: root.gatheredShown ? qsTr("Hide") : qsTr("Show")
                     onClicked: root.gatheredShown = !root.gatheredShown
                 }
@@ -159,6 +167,7 @@ ColumnLayout {
                             required property var modelData
                             winRoot: root.winRoot
                             label: modelData.label
+                            role: Accessible.RadioButton
                             active: backend.confessionRange === modelData.key
                             onClicked: backend.setConfessionRange(modelData.key)
                         }
@@ -166,6 +175,7 @@ ColumnLayout {
                     Pill {
                         winRoot: root.winRoot
                         label: qsTr("Include morning watchfulness")
+                        role: Accessible.CheckBox
                         active: backend.includeMorningWatchfulness
                         onClicked: backend.setIncludeMorningWatchfulness(!backend.includeMorningWatchfulness)
                     }
@@ -274,17 +284,14 @@ ColumnLayout {
 
         RowLayout {
             Layout.fillWidth: true
-            visible: !root.confirmMarkOpen
+            visible: !root.confirmMarkOpen && !root.confirmCopyOpen
 
             TextLink {
+                objectName: "openSummary"
                 winRoot: root.winRoot
+                byKeyboard: true
                 text: root.copiedFeedback ? qsTr("Copied summary") : qsTr("Copy summary")
-                onClicked: {
-                    if (backend.copyConfessionSummary()) {
-                        root.copiedFeedback = true
-                        copiedTimer.restart()
-                    }
-                }
+                onClicked: root.confirmCopyOpen = true
             }
             Item { Layout.fillWidth: true }
             Pill {
@@ -293,6 +300,63 @@ ColumnLayout {
                 label: qsTr("Mark confessed today")
                 active: true
                 onClicked: root.confirmMarkOpen = true
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: root.confirmCopyOpen
+            spacing: root.winRoot.px(10)
+            onVisibleChanged: {
+                if (!visible) {
+                    includeNotes.checked = false
+                    includeDays.checked = false
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Copy the date range and counts of states and thoughts. Clipboard history may keep a copy.")
+                font.pixelSize: root.winRoot.textUi
+                wrapMode: Text.Wrap
+                color: theme.foreground
+            }
+            CheckBox {
+                id: includeNotes
+                objectName: "includeSummaryNotes"
+                text: qsTr("Include personal confession notes")
+                font.pixelSize: root.winRoot.textUi
+            }
+            CheckBox {
+                id: includeDays
+                objectName: "includeSummaryDays"
+                text: qsTr("Include daily examinations and selected reflections")
+                font.pixelSize: root.winRoot.textUi
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: root.winRoot.px(16)
+                Item { Layout.fillWidth: true }
+                TextLink {
+                    objectName: "cancelSummary"
+                    winRoot: root.winRoot
+                    byKeyboard: true
+                    text: qsTr("Cancel")
+                    onClicked: root.confirmCopyOpen = false
+                }
+                TextLink {
+                    objectName: "confirmSummary"
+                    winRoot: root.winRoot
+                    byKeyboard: true
+                    text: qsTr("Copy")
+                    onClicked: {
+                        if (backend.copyConfessionSummary(includeNotes.checked, includeDays.checked)) {
+                            root.confirmCopyOpen = false
+                            root.copiedFeedback = true
+                            copiedTimer.restart()
+                        }
+                    }
+                }
             }
         }
 
@@ -311,9 +375,10 @@ ColumnLayout {
                 color: theme.foreground
             }
             CheckBox {
+                objectName: "eraseNotesBox"
                 Layout.fillWidth: true
                 checked: root.clearNotesOnMark
-                text: qsTr("Also clear personal confession notes")
+                text: qsTr("Also erase my confession notes (no copy is kept)")
                 font.pixelSize: root.winRoot.textUi
                 onToggled: root.clearNotesOnMark = checked
             }
@@ -323,11 +388,14 @@ ColumnLayout {
 
                 Item { Layout.fillWidth: true }
                 TextLink {
+                    objectName: "cancelMark"
                     winRoot: root.winRoot
+                    byKeyboard: true
                     text: qsTr("Cancel")
                     onClicked: root.confirmMarkOpen = false
                 }
                 Pill {
+                    objectName: "confirmMark"
                     winRoot: root.winRoot
                     label: qsTr("Confirm")
                     active: true

@@ -524,7 +524,8 @@ void Backend::refreshToday(const QDate &now) {
 void Backend::setCalendarStyle(const QString &styleKey) {
     const CalendarStyle next = Liturgical::calendarStyleFromKey(styleKey);
     if (m_calendarStyle == next)
-        return;
+        return confirmPractice();
+    m_practiceConfirmed = true;
     m_calendarStyle = next;
     saveSettings();
     updateLiturgical();
@@ -535,6 +536,7 @@ void Backend::setCalendarStyle(const QString &styleKey) {
         m_savedEntry = m_entry.toMarkdown();
         emit entryChanged();
     }
+    emit settingsChanged();
     emit historyChanged();
     emit patternsChanged();
 }
@@ -548,11 +550,22 @@ void Backend::toggleCalendarStyle() {
 void Backend::setArchdiocese(const QString &key) {
     const Archdiocese next = ChurchYear::archdioceseFromKey(key);
     if (m_archdiocese == next)
-        return;
+        return confirmPractice();
+    m_practiceConfirmed = true;
     m_archdiocese = next;
     saveSettings();
     updateLiturgical();
+    emit settingsChanged();
     emit patternsChanged();
+}
+
+// The calendar and the fasts are the user's: the window needn't ask again.
+void Backend::confirmPractice() {
+    if (m_practiceConfirmed)
+        return;
+    m_practiceConfirmed = true;
+    saveSettings();
+    emit settingsChanged();
 }
 
 void Backend::setShowStreaks(bool show) {
@@ -925,6 +938,7 @@ void Backend::restoreBackup(const QString &name) {
     };
     connect(&m_backups, &Backups::restored, this, [this, confessed, reminders, before = reminders()] {
         readChanges();
+        forgetRemovedQuotes(); // the copy may have brought them back already
         // Older settings don't undo a confession, and the timers follow them.
         if (confessed.isValid() && !(m_lastConfessionDate >= confessed)) {
             m_lastConfessionDate = confessed;
@@ -1045,10 +1059,43 @@ void Backend::removeCustomQuote(int index) {
     if (index < 0 || index >= m_customQuotes.size())
         return;
     QString problem;
-    const bool removed = m_customQuoteStore.remove(index, m_customQuotes.at(index), &problem);
+    RemovedQuote quote{m_customQuotes.at(index).text, index, {}};
+    const bool removed = m_customQuoteStore.remove(index, m_customQuotes.at(index), &problem, &quote.from);
     loadSayings();
-    if (!removed)
+    if (!removed) {
         reportFailure(m_customQuoteStore.filePath(), problem);
+        return;
+    }
+    m_removedQuotes.append(quote);
+    emit removedQuoteChanged();
+}
+
+QVariantMap Backend::removedQuote() const {
+    if (m_removedQuotes.isEmpty())
+        return {};
+    return {{QStringLiteral("text"), m_removedQuotes.last().text},
+            {QStringLiteral("index"), m_removedQuotes.last().index}};
+}
+
+void Backend::restoreCustomQuote() {
+    if (m_removedQuotes.isEmpty())
+        return;
+    QString problem;
+    const bool restored = m_customQuoteStore.putBack(m_removedQuotes.last().from, &problem);
+    loadSayings();
+    if (!restored) {
+        reportFailure(m_customQuoteStore.filePath(), problem);
+        return;
+    }
+    m_removedQuotes.removeLast();
+    emit removedQuoteChanged();
+}
+
+void Backend::forgetRemovedQuotes() {
+    if (m_removedQuotes.isEmpty())
+        return;
+    m_removedQuotes.clear();
+    emit removedQuoteChanged();
 }
 
 void Backend::loadSayings() {
@@ -1110,7 +1157,7 @@ void Backend::setConfessionNotes(const QString &notes) {
 }
 
 // In the desktop's language, like the page it is copied from.
-QString Backend::formatConfessionSummary() const {
+QString Backend::formatConfessionSummary(bool includeNotes, bool includeDays) const {
     const QString today = m_today.toString(Qt::ISODate);
     const QDate start = confessionWindowStart();
     QStringList out;
@@ -1136,10 +1183,10 @@ QString Backend::formatConfessionSummary() const {
     if (!thoughts.isEmpty())
         out << tr("Recurring thoughts: %1").arg(thoughts.join(QStringLiteral(", ")));
 
-    if (!m_notes.text().trimmed().isEmpty())
+    if (includeNotes && !m_notes.text().trimmed().isEmpty())
         out << QStringLiteral("## ") + tr("Personal Notes") + QLatin1Char('\n') + m_notes.text().trimmed();
 
-    const QVariantList items = confessionItems();
+    const QVariantList items = includeDays ? confessionItems() : QVariantList{};
     if (!items.isEmpty())
         out << QStringLiteral("## ") + tr("Examination of Conscience");
     for (const QVariant &v : items) {
@@ -1159,9 +1206,9 @@ QString Backend::formatConfessionSummary() const {
     return out.join(QStringLiteral("\n\n")) + QLatin1Char('\n');
 }
 
-bool Backend::copyConfessionSummary() const {
+bool Backend::copyConfessionSummary(bool includeNotes, bool includeDays) const {
     if (QClipboard *cb = QGuiApplication::clipboard()) {
-        cb->setText(formatConfessionSummary());
+        cb->setText(formatConfessionSummary(includeNotes, includeDays));
         return true;
     }
     return false;
@@ -1334,6 +1381,7 @@ void Backend::loadSettings() {
 
     m_calendarStyle = Liturgical::calendarStyleFromKey(saved.value(QStringLiteral("calendarStyle")).toString());
     m_archdiocese = ChurchYear::archdioceseFromKey(saved.value(QStringLiteral("archdiocese")).toString());
+    m_practiceConfirmed = saved.value(QStringLiteral("practiceConfirmed")).toBool(false);
     m_showStreaks = saved.value(QStringLiteral("showStreaks")).toBool(false);
     m_lastConfessionDate = QDate::fromString(saved.value(QStringLiteral("lastConfessionDate")).toString(), Qt::ISODate);
     m_miniCalendarExpanded = saved.value(QStringLiteral("miniCalendarExpanded")).toBool(true);
@@ -1364,6 +1412,8 @@ void Backend::saveSettings() {
     const bool saved = m_settings.save([this](QJsonObject &settings) {
         settings.insert(QStringLiteral("calendarStyle"), Liturgical::calendarStyleKey(m_calendarStyle));
         settings.insert(QStringLiteral("archdiocese"), ChurchYear::archdioceseKey(m_archdiocese));
+        if (m_practiceConfirmed)
+            settings.insert(QStringLiteral("practiceConfirmed"), true);
         settings.insert(QStringLiteral("showStreaks"), m_showStreaks);
         if (m_lastConfessionDate.isValid())
             settings.insert(QStringLiteral("lastConfessionDate"), m_lastConfessionDate.toString(Qt::ISODate));
